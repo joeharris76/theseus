@@ -878,15 +878,81 @@ def test_the_carry_digest_uses_full_hashes_not_the_truncated_map() -> None:
     [
         ({"x": "missing"}, {"x": "missing"}),
         ({"x": "1" * 16}, {"x": "missing"}),
-        ({"x": "1" * 16, "y": "2" * 16}, {"x": "1" * 16}),
     ],
-    ids=["both-unread", "now-unread", "file-left"],
+    ids=["both-unread", "now-unread"],
 )
-def test_changed_paths_treat_unread_or_departed_files_as_a_full_change(previous: dict, current: dict) -> None:
+def test_changed_paths_treat_unread_files_as_a_full_change(previous: dict, current: dict) -> None:
     assert protocol.changed_paths(previous, current, ["p.py", "q.py"]) == {"p.py", "q.py"}
 
 
-def _latest(patches: dict[str, str], decision: str = "SHIP") -> protocol.History:
+def _key_map(prints: dict[str, str]) -> dict[str, str]:
+    return protocol.patch_map(prints, list(prints))
+
+
+def test_changed_paths_ignore_departed_files_and_report_only_changed_remaining_ones() -> None:
+    previous = _key_map({"a.py": "1" * 64, "b.py": "2" * 64, "gone.py": "3" * 64})
+    current = _key_map({"a.py": "1" * 64, "b.py": "9" * 64})
+    assert protocol.changed_paths(previous, current, ["a.py", "b.py"]) == {"b.py"}
+
+
+def test_changed_paths_count_a_renamed_file_as_changed() -> None:
+    previous = _key_map({"a.py": "1" * 64, "old.py": "2" * 64})
+    current = _key_map({"a.py": "1" * 64, "new.py": "2" * 64})
+    assert protocol.changed_paths(previous, current, ["a.py", "new.py"]) == {"new.py"}
+
+
+def test_changed_paths_without_a_previous_map_cover_every_path() -> None:
+    current = _key_map({"a.py": "1" * 64, "b.py": "2" * 64})
+    assert protocol.changed_paths(None, current, ["a.py", "b.py"]) == {"a.py", "b.py"}
+
+
+def test_changed_paths_with_only_departures_are_empty_so_the_round_widens() -> None:
+    previous = _key_map({"a.py": "1" * 64, "gone.py": "3" * 64})
+    current = _key_map({"a.py": "1" * 64})
+    assert protocol.changed_paths(previous, current, ["a.py"]) == frozenset()
+    step = protocol.plan_round(
+        _latest(previous, coverage=1),
+        head_sha=HEAD,
+        base_ref="develop",
+        digest="f" * 32,
+        patches=current,
+        paths=["a.py"],
+        strike_count=0,
+        max_do_not_ship=3,
+    )
+    assert step.kind == protocol.FOLLOW_UP and step.changed == {"a.py"}
+    assert "only files left the pull request" in step.reason
+
+
+def test_a_follow_up_that_also_changes_a_file_does_not_say_only_files_left() -> None:
+    previous = _key_map({"a.py": "1" * 64, "gone.py": "3" * 64})
+    current = _key_map({"a.py": "2" * 64})
+    step = protocol.plan_round(
+        _latest(previous, coverage=1),
+        head_sha=HEAD,
+        base_ref="develop",
+        digest="f" * 32,
+        patches=current,
+        paths=["a.py"],
+        strike_count=0,
+        max_do_not_ship=3,
+    )
+    assert step.changed == {"a.py"} and "left" not in step.reason
+
+
+_REPLAY = json.loads((Path(__file__).parent / "data" / "follow_up_scope_replay.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", sorted(_REPLAY))
+def test_recorded_follow_up_maps_scope_to_the_changed_remaining_paths(case: str) -> None:
+    data = _REPLAY[case]
+    assert data["departed"]
+    scoped = protocol.changed_paths(data["previous"], data["current"], data["paths"])
+    assert scoped == set(data["changed"])
+    assert len(scoped) < len(data["paths"])
+
+
+def _latest(patches: dict[str, str], decision: str = "SHIP", coverage: int | None = None) -> protocol.History:
     record = {
         "v": 1,
         "cycle": 1,
@@ -905,6 +971,8 @@ def _latest(patches: dict[str, str], decision: str = "SHIP") -> protocol.History
         "summary": "",
         "patch_map": patches,
     }
+    if coverage is not None:
+        record["coverage"] = coverage
     return protocol.History([record])
 
 

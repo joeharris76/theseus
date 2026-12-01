@@ -226,7 +226,7 @@ def patch_digest(prints: Mapping[str, str]) -> str:
 
 def changed_paths(previous: Mapping[str, str] | None, current: Mapping[str, str], paths: Iterable[str]) -> frozenset:
     every = frozenset(paths)
-    if previous is None or MISSING in previous.values() or MISSING in current.values() or set(previous) - set(current):
+    if previous is None or MISSING in previous.values() or MISSING in current.values():
         return every
     return frozenset(path for path in every if previous.get(_short(path)) != current.get(_short(path)))
 
@@ -732,10 +732,15 @@ def plan_round(
         )
     if latest["decision"] == DO_NOT_SHIP:
         return Round(FIRST, "the patch changed after DO NOT SHIP", restart, 1, latest)
-    changed = (
-        (changed_paths(latest.get("patch_map"), patches, paths) or frozenset(paths))
-        if latest.get("coverage")
-        else frozenset(paths)
+    scoped = changed_paths(latest.get("patch_map"), patches, paths) if latest.get("coverage") else frozenset(paths)
+    changed = scoped or frozenset(paths)
+    previous_map = latest.get("patch_map")
+    only_departures = (
+        not scoped
+        and bool(paths)
+        and previous_map is not None
+        and MISSING not in previous_map.values()
+        and bool(set(previous_map) - set(patches))
     )
     if derived_bound:
         changed = changed | (frozenset(recorded["paths"]) & frozenset(paths))
@@ -757,7 +762,8 @@ def plan_round(
         )
     return Round(
         FOLLOW_UP,
-        f"the patch changed after {LABELS[latest['decision']]}",
+        f"the patch changed after {LABELS[latest['decision']]}"
+        + (": only files left the pull request, so every file is reviewed" if only_departures else ""),
         latest["cycle"],
         latest["round"] + 1,
         latest,
