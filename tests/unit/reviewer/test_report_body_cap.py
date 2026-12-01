@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,21 @@ def test_an_oversized_review_body_is_capped_and_keeps_every_defect(policy: Polic
     assert [item["id"] for item in record["open_defects"]] == [f"D{n}" for n in range(1, 11)]
     assert body.count(protocol.MARKER_OPEN) == 1
     assert protocol.decode_marker(body) == record
+
+
+def test_a_maximum_size_patch_map_keeps_the_review_under_the_github_limit(policy: Policy, tmp_path: Path) -> None:
+    patches = {
+        hashlib.sha256(f"p{index}".encode()).hexdigest()[:8]: hashlib.sha256(f"q{index}".encode()).hexdigest()[:16]
+        for index in range(protocol.MAX_MAPPED_FILES)
+    }
+    plan = _protocol_plan(policy, kind="follow-up", round=2, changed=[CHECKER], next_id=1, patch_map=patches)
+    final = _final(policy, tmp_path, plan, _v("S" * 4000, _big(15, outside=5)))
+    assert final.review is not None
+    body = final.review["body"]
+    assert len(body) <= GITHUB_LIMIT
+    assert _record(final)["patch_map"] == patches
+    for index in range(15):
+        assert f"Distinct problem number {index}" in body
 
 
 def test_the_same_input_uncapped_exceeds_the_github_limit(

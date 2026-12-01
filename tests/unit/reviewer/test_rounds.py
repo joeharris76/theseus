@@ -248,7 +248,7 @@ def test_a_hundred_file_marker_fits_with_its_patch_map() -> None:
 
 
 def test_a_marker_too_large_for_its_patch_map_keeps_only_the_digest() -> None:
-    patches = _hashed(1000)
+    patches = _hashed(protocol.MAX_MAPPED_FILES * 2)
     record = _big_record(patches)
     marker = protocol.encode_marker(record, patches)
     assert len(marker) <= protocol.MARKER_LIMIT
@@ -1047,14 +1047,14 @@ def _boundary(record: Callable[[dict[str, str]], dict[str, Any]]) -> int:
         count += 1
 
 
-def test_the_patch_map_is_kept_up_to_about_two_hundred_files_and_dropped_above() -> None:
+def test_the_patch_map_is_kept_up_to_the_maximum_mapped_files_and_dropped_above() -> None:
     largest = _boundary(_big_record)
     kept, dropped = _hashed(largest), _hashed(largest + 1)
     fits = protocol.decode_marker(protocol.encode_marker(_big_record(kept), kept))
     over = protocol.decode_marker(protocol.encode_marker(_big_record(dropped), dropped))
     assert fits is not None and fits["patch_map"] == kept
     assert over is not None and "patch_map" not in over and over["patch_digest"] == DIGEST
-    assert 190 <= largest <= 210
+    assert largest >= protocol.MAX_MAPPED_FILES
 
 
 def _cjk_text(seed: str, length: int) -> str:

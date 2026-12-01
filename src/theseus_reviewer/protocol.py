@@ -63,6 +63,9 @@ KINDS = (FIRST, FOLLOW_UP, CARRY, REFUSAL)
 UNREAD_DIGEST = "unread-"
 MARKER_VERSION = 1
 MARKER_LIMIT = 4096
+MAX_MAPPED_FILES = 1000
+PATCH_ENTRY_CHARS = 24
+PATCH_MAP_MARKER_LIMIT = MARKER_LIMIT + MAX_MAPPED_FILES * PATCH_ENTRY_CHARS
 MARKER_TRIMS = ((120, 120), (80, 80), (50, 60), (32, 40), (24, 24))
 MARKER_OPEN = "<!-- review-protocol:"
 _MARKER = re.compile(
@@ -234,9 +237,11 @@ def encode_marker(record: Mapping[str, Any], patches: Mapping[str, str] | None =
         packed = base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode("ascii").rstrip("=")
         return f"{MARKER_OPEN} v{MARKER_VERSION} {packed} -->"
 
-    full = render({**record, "patch_map": dict(patches)}) if patches is not None else ""
-    if full and len(full) <= MARKER_LIMIT:
-        return full
+    bare = render(record)
+    if patches is not None and len(bare) <= MARKER_LIMIT:
+        full = render({**record, "patch_map": dict(patches)})
+        if len(full) <= PATCH_MAP_MARKER_LIMIT:
+            return full
     for stripped in (
         {**record},
         {key: value for key, value in record.items() if key != "advisory"},
