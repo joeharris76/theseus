@@ -271,6 +271,10 @@ def _fit(render: Callable[[int | None, int | None], str]) -> str:
     return best if len(best) <= BODY_LIMIT else _hard_cut(best)
 
 
+def _capped(body: str) -> str:
+    return body if len(body) <= BODY_LIMIT else _hard_cut(body)
+
+
 def _hard_cut(body: str) -> str:
     opens = (unavailable.MARKER_OPEN, layout.VERDICT_MARKER_OPEN, protocol.MARKER_OPEN)
     starts = [at for at in (body.rfind(marker) for marker in opens) if at >= 0]
@@ -1114,25 +1118,27 @@ def carried(plan: Mapping[str, Any]) -> Final:
         *_still_open(open_defects),
         *_strike_line(plan, int(previous["strikes_after"])),
     ]
-    body = _close(
-        lines,
-        plan,
-        outcome,
-        _record(
+    body = _capped(
+        _close(
+            lines,
             plan,
-            kind=protocol.CARRY,
-            decision=decision,
-            reviewer=previous["reviewer"],
-            open_defects=open_defects,
-            next_id=int(previous["next_id"]),
-            strikes_after=int(previous["strikes_after"]),
-            summary=previous["summary"],
-            carried=True,
-            coverage=bool(previous.get("coverage")),
-            escalated=previous.get("escalated", ()),
-            adjudicated=previous.get("adjudicated", ()),
-            derived_record=previous.get("derived"),
-        ),
+            outcome,
+            _record(
+                plan,
+                kind=protocol.CARRY,
+                decision=decision,
+                reviewer=previous["reviewer"],
+                open_defects=open_defects,
+                next_id=int(previous["next_id"]),
+                strikes_after=int(previous["strikes_after"]),
+                summary=previous["summary"],
+                carried=True,
+                coverage=bool(previous.get("coverage")),
+                escalated=previous.get("escalated", ()),
+                adjudicated=previous.get("adjudicated", ()),
+                derived_record=previous.get("derived"),
+            ),
+        )
     )
     review = {"commit_id": plan["head_sha"], "event": "COMMENT", "body": body, "comments": []}
     delivered = review if plan.get("findings_delivery") == "review" else None
@@ -1172,24 +1178,26 @@ def adjudicated(plan: Mapping[str, Any]) -> Final:
         *_still_open(open_defects),
         *_strike_line(plan, int(previous["strikes_after"])),
     ]
-    body = _close(
-        lines,
-        plan,
-        outcome,
-        _record(
+    body = _capped(
+        _close(
+            lines,
             plan,
-            kind=protocol.CARRY,
-            decision=decision,
-            reviewer=previous["reviewer"],
-            open_defects=open_defects,
-            next_id=int(previous["next_id"]),
-            strikes_after=int(previous["strikes_after"]),
-            carried=True,
-            coverage=bool(previous.get("coverage")),
-            escalated=escalated,
-            adjudicated=settled,
-            derived_record=previous.get("derived"),
-        ),
+            outcome,
+            _record(
+                plan,
+                kind=protocol.CARRY,
+                decision=decision,
+                reviewer=previous["reviewer"],
+                open_defects=open_defects,
+                next_id=int(previous["next_id"]),
+                strikes_after=int(previous["strikes_after"]),
+                carried=True,
+                coverage=bool(previous.get("coverage")),
+                escalated=escalated,
+                adjudicated=settled,
+                derived_record=previous.get("derived"),
+            ),
+        )
     )
     review = {"commit_id": plan["head_sha"], "event": "COMMENT", "body": body, "comments": []}
     delivered = review if plan.get("findings_delivery") == "review" else None
@@ -1240,19 +1248,21 @@ def refused(plan: Mapping[str, Any]) -> Final:
         "Close this pull request and open a new one with the reworked change. The limit stops review loops; it is"
         " not a security control, and a new pull request starts a new count.",
     ]
-    body = _close(
-        lines,
-        plan,
-        FAILURE,
-        _record(
+    body = _capped(
+        _close(
+            lines,
             plan,
-            kind=protocol.REFUSAL,
-            decision=protocol.REFUSED,
-            reviewer="",
-            open_defects=[],
-            next_id=int(rules.get("next_id", 1)),
-            strikes_after=strikes,
-        ),
+            FAILURE,
+            _record(
+                plan,
+                kind=protocol.REFUSAL,
+                decision=protocol.REFUSED,
+                reviewer="",
+                open_defects=[],
+                next_id=int(rules.get("next_id", 1)),
+                strikes_after=strikes,
+            ),
+        )
     )
     review = {"commit_id": plan["head_sha"], "event": "COMMENT", "body": body, "comments": []}
     delivered = review if plan.get("findings_delivery") == "review" else None
