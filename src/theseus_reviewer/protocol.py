@@ -763,7 +763,11 @@ def plan_round(
     return Round(
         FOLLOW_UP,
         f"the patch changed after {LABELS[latest['decision']]}"
-        + (": only files left the pull request, so every file is reviewed" if only_departures else ""),
+        + (
+            ": no reviewed file changed and some left the reviewed set, so every file is reviewed"
+            if only_departures
+            else ""
+        ),
         latest["cycle"],
         latest["round"] + 1,
         latest,

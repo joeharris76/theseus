@@ -885,6 +885,9 @@ def test_changed_paths_treat_unread_files_as_a_full_change(previous: dict, curre
     assert protocol.changed_paths(previous, current, ["p.py", "q.py"]) == {"p.py", "q.py"}
 
 
+NO_CHANGE_REASON = "no reviewed file changed and some left the reviewed set"
+
+
 def _key_map(prints: dict[str, str]) -> dict[str, str]:
     return protocol.patch_map(prints, list(prints))
 
@@ -921,23 +924,51 @@ def test_changed_paths_with_only_departures_are_empty_so_the_round_widens() -> N
         max_do_not_ship=3,
     )
     assert step.kind == protocol.FOLLOW_UP and step.changed == {"a.py"}
-    assert "only files left the pull request" in step.reason
+    assert NO_CHANGE_REASON in step.reason
 
 
-def test_a_follow_up_that_also_changes_a_file_does_not_say_only_files_left() -> None:
-    previous = _key_map({"a.py": "1" * 64, "gone.py": "3" * 64})
-    current = _key_map({"a.py": "2" * 64})
-    step = protocol.plan_round(
-        _latest(previous, coverage=1),
+def _round_over(previous: dict[str, str], current: dict[str, str], paths: list[str], coverage: int | None = 1):
+    return protocol.plan_round(
+        _latest(previous, coverage=coverage),
         head_sha=HEAD,
         base_ref="develop",
         digest="f" * 32,
         patches=current,
-        paths=["a.py"],
+        paths=paths,
         strike_count=0,
         max_do_not_ship=3,
     )
-    assert step.changed == {"a.py"} and "left" not in step.reason
+
+
+def test_a_follow_up_narrows_to_the_changed_file_when_another_file_left() -> None:
+    previous = _key_map({"a.py": "1" * 64, "b.py": "2" * 64, "gone.py": "3" * 64})
+    current = _key_map({"a.py": "9" * 64, "b.py": "2" * 64})
+    step = _round_over(previous, current, ["a.py", "b.py"])
+    assert step.changed == {"a.py"} and NO_CHANGE_REASON not in step.reason
+
+
+def test_a_file_that_leaves_and_comes_back_counts_as_changed() -> None:
+    previous = _key_map({"a.py": "1" * 64})
+    current = _key_map({"a.py": "1" * 64, "back.py": "2" * 64})
+    assert protocol.changed_paths(previous, current, ["a.py", "back.py"]) == {"back.py"}
+
+
+def test_an_undone_rename_counts_as_changed() -> None:
+    previous = _key_map({"a.py": "1" * 64, "new.py": "2" * 64})
+    current = _key_map({"a.py": "1" * 64, "old.py": "2" * 64})
+    assert protocol.changed_paths(previous, current, ["a.py", "old.py"]) == {"old.py"}
+
+
+def test_the_reason_has_no_departure_suffix_without_coverage() -> None:
+    previous = _key_map({"a.py": "1" * 64, "gone.py": "3" * 64})
+    step = _round_over(previous, _key_map({"a.py": "1" * 64}), ["a.py"], coverage=None)
+    assert step.changed == {"a.py"} and NO_CHANGE_REASON not in step.reason
+
+
+def test_the_reason_has_no_departure_suffix_when_the_previous_map_has_an_unread_file() -> None:
+    previous = {**_key_map({"a.py": "1" * 64}), "deadbeef": protocol.MISSING}
+    step = _round_over(previous, _key_map({"a.py": "1" * 64}), ["a.py"])
+    assert step.changed == {"a.py"} and NO_CHANGE_REASON not in step.reason
 
 
 _REPLAY = json.loads((Path(__file__).parent / "data" / "follow_up_scope_replay.json").read_text(encoding="utf-8"))
