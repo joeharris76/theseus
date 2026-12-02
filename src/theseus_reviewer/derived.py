@@ -64,6 +64,14 @@ class Eligible:
     paths: tuple[str, ...]
     diff: str
 
+    @property
+    def required(self) -> tuple[str, ...]:
+        return (self.entry.summary,)
+
+    @property
+    def home(self) -> str:
+        return self.entry.summary
+
     def to_plan(self) -> dict[str, Any]:
         return {
             "entry": self.entry.name,
@@ -172,6 +180,210 @@ def parse_entries(raw: Any, gate_paths: Sequence[str]) -> tuple[DerivedEntry, ..
     if len(set(names)) != len(names):
         raise DerivedError("evidence derived_paths names must be unique")
     return tuple(entries)
+
+
+VALIDATED_KEYS = frozenset({"name", "added", "reviewed", "verifier"})
+VERIFIER_KEYS = frozenset({"workflow", "artifact", "receipt"})
+REVIEWED_MAX = 8
+HEAD_PLACEHOLDER = "{head}"
+VALIDATED_KIND = "validated"
+_WORKFLOW_PATH = re.compile(r"\.github/workflows/[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml")
+_ARTIFACT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\{head\}[A-Za-z0-9._-]*|[A-Za-z0-9][A-Za-z0-9._-]*")
+_RECEIPT_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.json")
+
+
+@dataclass(frozen=True)
+class Verifier:
+    workflow: str
+    artifact: str
+    receipt: str
+
+    def artifact_name(self, head: str) -> str:
+        return self.artifact.replace(HEAD_PLACEHOLDER, head)
+
+
+@dataclass(frozen=True)
+class ValidatedEntry:
+    name: str
+    added: tuple[str, ...]
+    reviewed: tuple[str, ...]
+    verifier: Verifier
+
+    def digest(self) -> str:
+        canonical = json.dumps(
+            {
+                "kind": VALIDATED_KIND,
+                "name": self.name,
+                "added": sorted(self.added),
+                "reviewed": sorted(self.reviewed),
+                "verifier": {
+                    "workflow": self.verifier.workflow,
+                    "artifact": self.verifier.artifact,
+                    "receipt": self.verifier.receipt,
+                },
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def is_added_data(self, path: str) -> bool:
+        return path.endswith(".json") and any(glob_match(path, pattern) for pattern in self.added)
+
+
+@dataclass(frozen=True)
+class ValidatedEligible:
+    entry: ValidatedEntry
+    paths: tuple[str, ...]
+    diff: str
+    proof: Mapping[str, Any] | None = None
+
+    @property
+    def required(self) -> tuple[str, ...]:
+        return self.entry.reviewed
+
+    @property
+    def home(self) -> str:
+        return self.entry.reviewed[0]
+
+    def with_proof(self, proof: Mapping[str, Any]) -> ValidatedEligible:
+        return ValidatedEligible(self.entry, self.paths, self.diff, dict(proof))
+
+    def to_plan(self) -> dict[str, Any]:
+        return {
+            "kind": VALIDATED_KIND,
+            "entry": self.entry.name,
+            "digest": self.entry.digest(),
+            "paths": list(self.paths),
+            "summary": self.home,
+            "required": list(self.entry.reviewed),
+            "attested_by": self.entry.name,
+            "proof": dict(self.proof or {}),
+        }
+
+
+def required_paths(held: Mapping[str, Any]) -> list[str]:
+    return list(held.get("required") or [held["summary"]])
+
+
+def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -> tuple[ValidatedEntry, ...]:
+    if not isinstance(raw, list):
+        raise DerivedError("evidence validated_additions must be a list")
+    entries: list[ValidatedEntry] = []
+    for index, item in enumerate(raw):
+        label = f"evidence validated_additions[{index}]"
+        if not isinstance(item, Mapping):
+            raise DerivedError(f"{label} must be a mapping")
+        unknown = sorted(str(key) for key in set(item) - VALIDATED_KEYS)
+        if unknown:
+            raise DerivedError(f"{label} has unknown key {unknown[0]!r}; allowed keys are {sorted(VALIDATED_KEYS)}")
+        missing = sorted(VALIDATED_KEYS - set(item))
+        if missing:
+            raise DerivedError(f"{label} is missing {missing[0]!r}")
+        name, added, reviewed, verifier = item["name"], item["added"], item["reviewed"], item["verifier"]
+        if not isinstance(name, str) or DERIVED_NAME.fullmatch(name) is None:
+            raise DerivedError(f"{label} name must match [a-z0-9]+(-[a-z0-9]+)*")
+        label = f"evidence validated_additions entry {name!r}"
+        if not isinstance(added, list) or not added or not all(isinstance(path, str) for path in added):
+            raise DerivedError(f"{label} added must be a non-empty string list")
+        if len(set(added)) != len(added):
+            raise DerivedError(f"{label} added must not repeat a pattern")
+        for pattern in added:
+            _check_pattern(pattern, f"{label} added", gate_paths)
+            if not pattern.endswith(".json"):
+                raise DerivedError(f"{label} added {pattern!r} must end in .json")
+        if (
+            not isinstance(reviewed, list)
+            or not 0 < len(reviewed) <= REVIEWED_MAX
+            or not all(isinstance(path, str) for path in reviewed)
+        ):
+            raise DerivedError(f"{label} reviewed must be a list of 1 to {REVIEWED_MAX} exact paths")
+        if len(set(reviewed)) != len(reviewed):
+            raise DerivedError(f"{label} reviewed must not repeat a path")
+        for path in reviewed:
+            if _bad_path(path) or any(char in path for char in "*?["):
+                raise DerivedError(f"{label} reviewed {path!r} must be an exact relative path")
+            if _code_path(path):
+                raise DerivedError(f"{label} reviewed {path!r} may be a code file")
+            if any(glob_match(path, pattern) for pattern in added):
+                raise DerivedError(f"{label} reviewed {path!r} must not be matched by added")
+        if not isinstance(verifier, Mapping):
+            raise DerivedError(f"{label} verifier must be a mapping")
+        bad = sorted(str(key) for key in set(verifier) ^ VERIFIER_KEYS)
+        if bad:
+            raise DerivedError(f"{label} verifier must have exactly the keys {sorted(VERIFIER_KEYS)}")
+        workflow, artifact, receipt = verifier["workflow"], verifier["artifact"], verifier["receipt"]
+        if not isinstance(workflow, str) or _WORKFLOW_PATH.fullmatch(workflow) is None:
+            raise DerivedError(f"{label} verifier workflow must be a .github/workflows/*.yml path")
+        if (
+            not isinstance(artifact, str)
+            or _ARTIFACT.fullmatch(artifact) is None
+            or artifact.count(HEAD_PLACEHOLDER) != 1
+        ):
+            raise DerivedError(f"{label} verifier artifact must hold {HEAD_PLACEHOLDER} exactly once")
+        if not isinstance(receipt, str) or _RECEIPT_FILE.fullmatch(receipt) is None:
+            raise DerivedError(f"{label} verifier receipt must be a plain .json file name")
+        entries.append(ValidatedEntry(name, tuple(added), tuple(reviewed), Verifier(workflow, artifact, receipt)))
+    names = [*taken, *(entry.name for entry in entries)]
+    if len(set(names)) != len(names):
+        raise DerivedError("evidence derived_paths and validated_additions names must be unique")
+    return tuple(entries)
+
+
+def _validated_fits(
+    entry: ValidatedEntry, files: Sequence[ChangedFile], states: Mapping[str, FileState]
+) -> tuple[str, ...] | None:
+    reviewed = set(entry.reviewed)
+    seen: set[str] = set()
+    added: list[str] = []
+    for item in files:
+        if item.previous_path:
+            return None
+        state = states.get(item.path)
+        if state is None or state.new_mode != REGULAR_MODE:
+            return None
+        if item.path in reviewed:
+            if item.status != DATA_STATUS or state.old_mode != REGULAR_MODE:
+                return None
+            seen.add(item.path)
+        elif entry.is_added_data(item.path):
+            if item.status != "added" or state.old_mode != ABSENT_MODE or _code_path(item.path):
+                return None
+            added.append(item.path)
+        else:
+            return None
+    if seen != reviewed or not added:
+        return None
+    return tuple(sorted(added))
+
+
+def assess_validated(
+    entries: Iterable[ValidatedEntry],
+    files: Sequence[ChangedFile],
+    states: Sequence[FileState] | None,
+    full_diff: str | None,
+    is_held: Callable[[str], bool],
+) -> list[ValidatedEligible]:
+    if states is None or full_diff is None or not files or binary_notice_count(full_diff):
+        return []
+    by_path = {state.new_path: state for state in states}
+    if len(by_path) != len(states) or {item.path for item in files} != set(by_path):
+        return []
+    found: list[ValidatedEligible] = []
+    for entry in entries:
+        paths = _validated_fits(entry, files, by_path)
+        if paths is None or len(paths) > DERIVED_PATHS_MAX or any(len(path) > MAX_PATH for path in paths):
+            continue
+        if any(is_held(path) for path in paths):
+            continue
+        stripped = drop_files(full_diff, frozenset(paths))
+        if set(hunk_index(stripped)) & set(paths):
+            continue
+        if not set(entry.reviewed) <= set(hunk_index(stripped)):
+            continue
+        found.append(ValidatedEligible(entry, paths, stripped))
+    return found
 
 
 def _state_ok(state: FileState | None, summary: bool, added: bool) -> bool:

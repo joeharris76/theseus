@@ -349,12 +349,16 @@ def _decision_limit(state: str) -> int:
     return status_text.SUCCESS_LIMIT if state == SUCCESS else status_text.DESCRIPTION_LIMIT
 
 
-def _attestation(plan: Mapping[str, Any], previous: Mapping[str, Any] | None = None) -> str | None:
+def _attestation(
+    plan: Mapping[str, Any], previous: Mapping[str, Any] | None = None
+) -> str | status_text.Validated | None:
     held = plan.get("derived")
     if not isinstance(held, Mapping):
         return None
     if previous is not None and (previous.get("derived") or {}).get("digest") != held.get("digest"):
         return None
+    if held.get("kind") == derived.VALIDATED_KIND:
+        return status_text.VALIDATED
     return str(held["attested_by"])
 
 

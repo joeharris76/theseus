@@ -17,7 +17,7 @@ DELIVERIES = ("comment", "review")
 BRIEF_MAX_BYTES = 400_000
 INLINE_BRIEF_MAX_BYTES = 100_000
 CLASSIFIER_FALLBACKS = ("decisions",)
-EVIDENCE_KEYS = frozenset({"exempt_paths", "derived_paths"})
+EVIDENCE_KEYS = frozenset({"exempt_paths", "derived_paths", "validated_additions"})
 CLASSIFIER_KEYS = frozenset(
     {
         "gate_paths",
@@ -172,6 +172,7 @@ class Consumer:
 class EvidenceRules:
     exempt_paths: tuple[str, ...] = ()
     derived_paths: tuple[derived.DerivedEntry, ...] = ()
+    validated_additions: tuple[derived.ValidatedEntry, ...] = ()
 
 
 DEFAULT_ALLOWED_ARTIFACT_HOSTS = (
@@ -419,6 +420,9 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
     _require(not unknown_evidence, f"evidence has unknown key {unknown_evidence[0] if unknown_evidence else ''!r}")
     try:
         derived_paths = derived.parse_entries(evidence.get("derived_paths", []), classifier.gate_paths)
+        validated_additions = derived.parse_validated(
+            evidence.get("validated_additions", []), classifier.gate_paths, (entry.name for entry in derived_paths)
+        )
     except derived.DerivedError as exc:
         raise PolicyError(str(exc)) from exc
     promotion_raw = data.get("promotion") or {}
@@ -514,6 +518,7 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
         evidence=EvidenceRules(
             exempt_paths=_str_tuple(evidence.get("exempt_paths") or [], "evidence exempt_paths"),
             derived_paths=derived_paths,
+            validated_additions=validated_additions,
         ),
         promotion=PromotionRules(
             package=promo_package,

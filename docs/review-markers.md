@@ -25,7 +25,7 @@ Consumers MUST ignore markers whose name or version they do not know, and MUST N
 
 ### The `derived` key
 
-An optional `derived` object on the record, `{"entry": <name>, "digest": <sha256 hex>, "paths": [<path>, ...]}` with exactly those three keys, says the decision relied on a consumer attestation for generated data that no reviewer read; see [consumer-policy.md](consumer-policy.md). `entry` matches `[a-z0-9]+(-[a-z0-9]+)*`, `digest` is the sha256 of the canonical policy entry, and `paths` is a non-empty list of up to 200 distinct data paths. A record with any other shape is invalid. Readers of the 0.2.20 line reject a record that carries the key, so a pin rolled back below the release that introduced it puts such pull requests on HOLD.
+An optional `derived` object on the record, `{"entry": <name>, "digest": <sha256 hex>, "paths": [<path>, ...]}` with exactly those three keys, says the decision relied on a consumer attestation for generated data, or on validated added data (`evidence.validated_additions`, which also keeps the real diffs of its reviewed metadata files in review), that no reviewer read; see [consumer-policy.md](consumer-policy.md). `entry` matches `[a-z0-9]+(-[a-z0-9]+)*`, `digest` is the sha256 of the canonical policy entry, and `paths` is a non-empty list of up to 200 distinct data paths. A record with any other shape is invalid. Readers of the 0.2.20 line reject a record that carries the key, so a pin rolled back below the release that introduced it puts such pull requests on HOLD.
 
 A later round carries a `derived` decision only while the policy entry has the same digest. Otherwise the recorded paths are changed required reads again.
 
