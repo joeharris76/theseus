@@ -1513,9 +1513,12 @@ def _added(path: str, line: str) -> str:
 
 
 def _departure_plan(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, old_tree: dict[str, tuple[str, str]] | None
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    old_tree: dict[str, tuple[str, str]] | None,
+    helper_line: str = "helper",
 ) -> dict[str, Any]:
-    kept = _added(CHECKER, "from .gone import helper") + _added(ROW_HELPER, "helper") + _added(NOTE, "{}")
+    kept = _added(CHECKER, "from .gone import helper") + _added(ROW_HELPER, helper_line) + _added(NOTE, "{}")
     before = kept + _added(CAPTURE, "capture change") + _added(GONE, "def helper(): ...")
     files = [{"filename": path, "additions": 1, "deletions": 0} for path in (CHECKER, ROW_HELPER, NOTE, CAPTURE)]
     record = _record(before, "SHIP_WITH_FIXES", open_defects=[DEFECT], next_id=2)
@@ -1547,6 +1550,51 @@ def test_a_file_that_left_and_cannot_be_named_gets_a_full_follow_up(
     assert plan["scope"] == "full" and "departed" not in plan["protocol"]
     assert plan["protocol"]["changed"] == sorted([CAPTURE, CHECKER, NOTE, ROW_HELPER])
     assert "could not be named" in plan["protocol"]["reason"]
+
+
+def test_a_departure_that_reaches_every_file_still_lists_it_in_a_full_brief(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    old_tree = {GONE: (MODE, "e" * 40), ROW_HELPER: (MODE, "f" * 40)}
+    plan = _departure_plan(monkeypatch, tmp_path, old_tree, helper_line="gone.helper()")
+    assert plan["scope"] == "full" and plan["protocol"]["departed"] == [GONE]
+    classification = Classification("medium", "routine", "standard", 0.0, (), ())
+    prompt = cli._assemble_prompt(plan, tmp_path / "plan", classification, tmp_path)
+    assert f"Files that left this pull request since that review; it no longer changes them:\n{GONE}\n" in prompt
+
+
+@pytest.mark.parametrize(
+    ("departed", "line", "reached"),
+    [
+        ("pkg/gone.py", "from pkg.gone import helper", True),
+        ("pkg/gone.py", "load('scripts/gone.py')", True),
+        ("pkg/gone.py", "from pkg import gone_too", False),
+        ("pkg/gone.py", "release-gone", False),
+        ("web/widgets/index.ts", "import { w } from '../widgets'", True),
+        ("pkg/sub/__init__.py", "from pkg.sub import thing", True),
+        ("pkg/sub/__init__.py", "from pkg import other", False),
+    ],
+    ids=["dotted-stem", "file-name", "longer-word", "hyphenated", "index-directory", "init-package", "unrelated"],
+)
+def test_the_departure_reach_matches_file_names_stems_and_package_directories(
+    departed: str, line: str, reached: bool
+) -> None:
+    assert (CHECKER in cli._departure_reach([departed], _added(CHECKER, line), [CHECKER])) is reached
+
+
+def test_the_departure_reach_takes_change_notes_without_a_mention() -> None:
+    notes = ["changelog.d/fix.json", "CHANGELOG.md", "docs/RELEASE_NOTES.rst", "newsfragments/12.bugfix"]
+    assert cli._departure_reach(["pkg/gone.py"], "", [*notes, "src/notes.py"]) == frozenset(notes)
+
+
+def test_the_departure_reach_scans_many_departed_files_by_token() -> None:
+    departed = [f"pkg/module_{n}.py" for n in range(2000)]
+    body = " ".join(f"word_{k}.attribute" for k in range(200))
+    diff = "".join(_added(f"src/file_{n}.py", body) for n in range(300)) + _added(
+        "src/last.py", "pkg.module_1999.run()"
+    )
+    paths = [*(f"src/file_{n}.py" for n in range(300)), "src/last.py"]
+    assert cli._departure_reach(departed, diff, paths) == {"src/last.py"}
 
 
 def test_two_unreadable_trees_in_a_row_never_carry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

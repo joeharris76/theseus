@@ -1332,6 +1332,8 @@ CHANGE_NOTES = re.compile(
     r"(?i)(?:^|/)(?:changelog\.d|changes|newsfragments|\.changeset)/"
     r"|(?:^|/)(?:changelog|changes|news|history|release[-_]?notes)(?:\.[^/]*)?$"
 )
+PACKAGE_STEMS = frozenset({"__init__", "index", "mod", "main"})
+_WORD = re.compile(r"[\w.-]+")
 
 
 def _tree_paths(repo: str, sha: str) -> frozenset[str] | None:
@@ -1360,13 +1362,31 @@ def _departure_scope(
     return name
 
 
+def _departure_tokens(path: str) -> frozenset[str]:
+    named = PurePosixPath(path)
+    package = (named.parent.name,) if named.stem in PACKAGE_STEMS else ()
+    return frozenset({named.name, named.stem, *package}) - {""}
+
+
+def _mentions(text: str, width: int) -> set[str]:
+    found: set[str] = set()
+    for word in _WORD.findall(text):
+        parts = word.split(".")
+        for start in range(len(parts)):
+            for end in range(start + 1, min(start + width, len(parts)) + 1):
+                found.add(".".join(parts[start:end]))
+    return found
+
+
 def _departure_reach(departed: Sequence[str], diff_text: str, paths: Sequence[str]) -> frozenset[str]:
-    tokens = {token for path in departed for token in (path, PurePosixPath(path).name, PurePosixPath(path).stem)}
-    mention = re.compile(
-        "|".join(rf"(?<![\w-]){re.escape(token)}(?![\w-])" for token in sorted(tokens - {""}, key=len, reverse=True))
-    )
+    tokens = frozenset().union(*(_departure_tokens(path) for path in departed))
+    width = max((token.count(".") + 1 for token in tokens), default=1)
     added = added_text(diff_text)
-    return frozenset(path for path in paths if CHANGE_NOTES.search(path) or mention.search(added.get(path, "")))
+    return frozenset(
+        path
+        for path in paths
+        if CHANGE_NOTES.search(path) or not tokens.isdisjoint(_mentions(added.get(path, ""), width))
+    )
 
 
 def _threaded_findings(threads: Sequence[Mapping[str, Any]], bot_login: str) -> list[str]:
@@ -1872,13 +1892,13 @@ def compose_brief(
             "Review the first list, and how its changes affect the files in the second list; read those in the"
             " working directory.\n"
         )
-        departed = "\n".join((plan.get("protocol") or {}).get("departed", []))
-        if departed:
-            files_block += (
-                f"\nFiles that left this pull request since that review; it no longer changes them:\n{departed}\n"
-                "Check that the changes still in this pull request neither rely on them nor describe them as part"
-                " of this change.\n"
-            )
+    departed = "\n".join((plan.get("protocol") or {}).get("departed", []))
+    if departed:
+        files_block += (
+            f"\nFiles that left this pull request since that review; it no longer changes them:\n{departed}\n"
+            "Check that the changes still in this pull request neither rely on them nor describe them as part"
+            " of this change.\n"
+        )
     untracked = "\n".join(plan.get("untracked_files", []))
     if untracked:
         files_block += (

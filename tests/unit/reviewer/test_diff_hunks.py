@@ -595,3 +595,14 @@ def test_block_hints_read_the_upstream_diff_without_newline_translation(tmp_path
     path = f"{promotion.STAGED_PROMOTION_DIR}/new/run.sh"
     hints = cli._block_hints([path], "", tmp_path)
     assert hints[path] == f"({UPSTREAM} lines 4-6, 7-9)"
+
+
+def test_added_text_keeps_each_file_s_added_lines_only() -> None:
+    from theseus_reviewer.diff import added_text
+
+    diff = (
+        "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,3 @@\n keep\n-old\n+new one\n+new two\n"
+        "diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -1 +1 @@\n-x\n+y\n"
+        "diff --git a/c.py b/c.py\n--- a/c.py\n+++ b/c.py\n@@ -1,2 +1 @@\n keep\n-gone\n"
+    )
+    assert added_text(diff) == {"a.py": "new one\nnew two", "b.py": "y"}

@@ -997,3 +997,14 @@ def test_the_repository_comes_from_the_flag_then_the_environment_then_the_origin
     monkeypatch.setenv(local.REPOSITORY_ENV, "env/repo")
     assert local._repository(repo) == "env/repo"
     assert local._repository(repo, "flag/repo") == "flag/repo"
+
+
+def test_the_local_tree_listing_names_every_path_at_a_commit_or_gives_none(tmp_path: Path) -> None:
+    repo = _repo(tmp_path / "repo")
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "gone.py").write_text("x\n", encoding="utf-8")
+    _git(repo, "add", "pkg/gone.py")
+    _git(repo, "commit", "--quiet", "-m", "add")
+    holder = argparse.Namespace(root=repo)
+    assert local.LocalEnvironment._tree_paths(holder, _git(repo, "rev-parse", "HEAD")) == {"README.md", "pkg/gone.py"}
+    assert local.LocalEnvironment._tree_paths(holder, "0" * 40) is None
