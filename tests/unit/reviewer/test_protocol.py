@@ -170,6 +170,61 @@ def _marker_record(**over: Any) -> dict[str, Any]:
     return record
 
 
+def _large_patch_map(count: int) -> dict[str, str]:
+    return {
+        hashlib.sha256(f"path-{index}".encode()).hexdigest()[:8]: hashlib.sha256(f"print-{index}".encode()).hexdigest()[
+            : protocol.PATCH_HEX
+        ]
+        for index in range(count)
+    }
+
+
+def _worst_case_defects() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": f"D{number}",
+            "severity": "High",
+            "file": f"src/pkg/module_{number}/" + hashlib.sha256(f"f{number}".encode()).hexdigest()[:16],
+            "line": number,
+            "end_line": None,
+            "title": hashlib.sha256(f"t{number}".encode()).hexdigest()[:32],
+        }
+        for number in range(1, 11)
+    ]
+
+
+def test_a_record_at_the_maximum_reviewable_file_count_keeps_its_patch_map() -> None:
+    patches = _large_patch_map(protocol.MAX_MAPPED_FILES)
+    record = _marker_record(coverage=1, open_defects=_worst_case_defects(), next_id=11)
+    assert len(encode_marker(record)) <= protocol.MARKER_LIMIT
+    marker = encode_marker(record, patches)
+    assert len(marker) <= protocol.PATCH_MAP_MARKER_LIMIT
+    assert decode_marker(marker)["patch_map"] == patches
+    assert all(len(value) == protocol.PATCH_HEX for value in patches.values())
+
+
+def test_a_patch_map_beyond_the_maximum_file_count_is_dropped_and_the_record_kept() -> None:
+    patches = _large_patch_map(protocol.MAX_MAPPED_FILES * 2)
+    record = _marker_record(coverage=1, open_defects=_worst_case_defects(), next_id=11)
+    marker = encode_marker(record, patches)
+    decoded = decode_marker(marker)
+    assert "patch_map" not in decoded
+    assert decoded["open_defects"] == record["open_defects"]
+
+
+def test_the_patch_map_budget_leaves_the_review_body_most_of_githubs_limit() -> None:
+    assert protocol.PATCH_MAP_MARKER_LIMIT <= 65536 // 2
+
+
+def test_a_marker_written_before_the_patch_map_budget_grew_still_decodes() -> None:
+    text = (Path(__file__).parent / "data" / "pre_change_marker_pr4562.txt").read_text(encoding="utf-8").strip()
+    assert len(text) <= protocol.MARKER_LIMIT
+    record = decode_marker(f"Body.\n\n{text}")
+    assert record["head_sha"].startswith("1ea17f2911") and record["round"] == 2 and record["kind"] == "follow-up"
+    assert len(record["patch_map"]) == 68
+    assert all(len(value) == protocol.PATCH_HEX for value in record["patch_map"].values())
+
+
 def test_a_marker_round_trips_an_optional_run_uuid() -> None:
     body = f"line\n{encode_marker(_marker_record(run_uuid='a' * 32))}"
     assert decode_marker(body)["run_uuid"] == "a" * 32
@@ -443,9 +498,9 @@ def test_a_marker_that_fits_the_limit_exactly_keeps_its_patch_map(monkeypatch: p
     full = encode_marker(record, patches)
     bare = encode_marker(record)
     assert decode_marker(f"line\n{full}")["patch_map"] == patches
-    monkeypatch.setattr(protocol, "MARKER_LIMIT", len(full))
+    monkeypatch.setattr(protocol, "PATCH_MAP_MARKER_LIMIT", len(full))
     assert encode_marker(record, patches) == full
-    monkeypatch.setattr(protocol, "MARKER_LIMIT", len(bare))
+    monkeypatch.setattr(protocol, "PATCH_MAP_MARKER_LIMIT", len(full) - 1)
     assert encode_marker(record, patches) == bare
 
 
