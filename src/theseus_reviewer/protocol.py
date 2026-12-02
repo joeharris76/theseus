@@ -16,7 +16,7 @@ from typing import Any
 
 from . import adjudication, legacy, promotion
 from .coverage import Returned
-from .derived import DERIVED_NAME, DERIVED_PATHS_MAX, data_anchored, norm_path
+from .derived import DERIVED_NAME, DERIVED_PATHS_MAX, data_anchored, norm_path, required_paths
 from .edits import EditStateError, is_edited
 from .evidence import withdrawal_cited
 from .gitmodes import ABSENT_MODE
@@ -888,8 +888,8 @@ def judge(
     return Judgement(SHIP, (), verdict.summary, (), fixed, outside, withdrawn)
 
 
-def _on_summary(item: Finding, summary: str, own: Collection[str]) -> Finding:
-    if item.file == summary or item.file in own:
+def _on_summary(item: Finding, summary: str, own: Collection[str], required: Collection[str] = ()) -> Finding:
+    if item.file == summary or item.file in required or item.file in own:
         return item
     folded = sorted(path for path in own if norm_path(path) == norm_path(item.file))
     if folded:
@@ -920,7 +920,8 @@ def judge_planned(
     if isinstance(plan.get("derived"), Mapping):
         summary = plan["derived"]["summary"]
         own = plan["derived"]["paths"]
-        changed = [summary, *own]
+        required = required_paths(plan["derived"])
+        changed = [*required, *own]
         unread = {
             item["id"]
             for item in rules.get("prior", ())
@@ -928,7 +929,7 @@ def judge_planned(
         }
         verdict = replace(
             verdict,
-            defects=tuple(_on_summary(item, summary, own) for item in verdict.defects),
+            defects=tuple(_on_summary(item, summary, own, required) for item in verdict.defects),
             prior_defects=tuple(
                 replace(item, status=NOT_FIXED) if item.id in unread and item.status in (FIXED, WITHDRAWN) else item
                 for item in verdict.prior_defects

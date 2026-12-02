@@ -53,6 +53,7 @@ from . import (
     status_text,
     suggestions,
     sweep,
+    validated,
 )
 from . import (
     attempts as attempt_files,
@@ -117,6 +118,7 @@ from .render import (
     retry_note,
     select_prior_rule,
     unread_required,
+    validated_block,
 )
 from .selection import SelectionInput
 from .verdict import DO_NOT_SHIP
@@ -871,6 +873,19 @@ def command_plan(args: argparse.Namespace) -> int:
             title=pull.get("title") or "",
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
+            prove=lambda entry, added: validated.prove(
+                entry,
+                validated.Subject(
+                    repo,
+                    pr,
+                    plan["head_sha"],
+                    pull["head"]["ref"],
+                    plan["base_sha"],
+                    plan["base_ref"],
+                    merge_base,
+                    added,
+                ),
+            ),
         ),
         matchers,
     )
@@ -900,6 +915,7 @@ class RoundInputs:
     since_diff: Callable[[str], str | None] | None = None
     description: str | None = None
     allow_derived: bool = True
+    prove: Callable[[derived.ValidatedEntry, tuple[str, ...]], dict[str, Any] | str] | None = None
 
 
 def _git_show_text(root: Path, ref: str, path: str) -> str:
@@ -965,22 +981,40 @@ def _resolve_promotion_bundle(
         return None, f"theseus promotion hold: {exc}"
 
 
-def _derived_eligibility(policy: Policy, inputs: RoundInputs, matchers: Matchers) -> derived.Eligible | None:
-    if not policy.evidence.derived_paths or not inputs.allow_derived:
+def _derived_eligibility(
+    policy: Policy, inputs: RoundInputs, matchers: Matchers
+) -> derived.Eligible | derived.ValidatedEligible | None:
+    if not inputs.allow_derived:
         return None
     gate_paths = policy.classifier.gate_paths
 
     def _held(path: str) -> bool:
         return bool(matching([path], gate_paths))
 
-    return derived.assess(policy.evidence.derived_paths, inputs.files, inputs.states, inputs.full_diff, _held)
+    found = derived.assess(policy.evidence.derived_paths, inputs.files, inputs.states, inputs.full_diff, _held)
+    if found is not None or inputs.prove is None:
+        return found
+    classifier = policy.classifier
+    classified = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
+
+    def _held_payload(path: str) -> bool:
+        return bool(matching([path], classified)) or matchers.is_protected(path)
+
+    for candidate in derived.assess_validated(
+        policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
+    ):
+        proof = inputs.prove(candidate.entry, candidate.paths)
+        if isinstance(proof, dict):
+            return candidate.with_proof(proof)
+        print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {proof}", file=sys.stderr)
+    return None
 
 
-def _derived_inputs(inputs: RoundInputs, eligible: derived.Eligible) -> RoundInputs:
+def _derived_inputs(inputs: RoundInputs, eligible: derived.Eligible | derived.ValidatedEligible) -> RoundInputs:
     since = inputs.since_diff
     return replace(
         inputs,
-        in_scope={*inputs.in_scope, eligible.entry.summary},
+        in_scope={*inputs.in_scope, *eligible.required},
         full_diff=eligible.diff,
         since_diff=None if since is None else lambda previous: _without_files(since(previous), eligible.paths),
     )
@@ -1010,9 +1044,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     if eligible is not None and recorded is None and (inputs.found.latest or {}).get("open_defects"):
         eligible = None
     if eligible is not None and any(
-        derived.data_anchored(
-            str(item.get("file", "")), str(item.get("title", "")), eligible.paths, eligible.entry.summary
-        )
+        derived.data_anchored(str(item.get("file", "")), str(item.get("title", "")), eligible.paths, eligible.home)
         for item in (inputs.found.latest or {}).get("open_defects", ())
     ):
         eligible = None
@@ -1376,7 +1408,7 @@ def _plan_review(
     promotion_record: Mapping[str, Any] | None = None,
     upstream_protected: frozenset[str] | set[str] = frozenset(),
     whole_files: frozenset[str] | set[str] = frozenset(),
-    eligible: derived.Eligible | None = None,
+    eligible: derived.Eligible | derived.ValidatedEligible | None = None,
 ) -> None:
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
@@ -1404,7 +1436,7 @@ def _plan_review(
     old_staged_prefix = f"{promotion.STAGED_PROMOTION_DIR}/old/"
     delta_paths = {path for item in files for path in item.paths}
     evidence_files = (
-        [eligible.entry.summary]
+        sorted(eligible.required)
         if eligible is not None
         else sorted(
             {
@@ -1441,7 +1473,7 @@ def _plan_review(
                         if item.path in evidence_set and any(_protected(path) for path in item.paths)
                     ),
                     *(path for path in whole_files if path in evidence_set),
-                    *([eligible.entry.summary] if eligible is not None else []),
+                    *(eligible.required if eligible is not None else ()),
                 }
             ),
             "evidence_exempt_paths": list(policy.evidence.exempt_paths),
@@ -1759,10 +1791,11 @@ def compose_brief(
     diff_file = plan_dir / DIFF_FILE
     binary = _binary_required(plan, diff_file, evidence_files) if file_list else []
     attested = plan.get("derived") or {}
+    is_validated = attested.get("kind") == derived.VALIDATED_KIND
     unread_data = set(attested.get("paths", ()))
     hints = _retry_hints(plan, plan_dir, diff_file, evidence_files, marked, unseen, worst_case_retry) if marked else {}
     files_block = (
-        f"Changed files:\n{file_list_block(reviewed, evidence_files, marked, hints, binary, attested.get('paths', ()))}"
+        f"Changed files:\n{file_list_block(reviewed, evidence_files, marked, hints, binary, attested.get('paths', ()), is_validated)}"
         if file_list
         else f"Changed files:\n{file_listing([item for item in reviewed if item.path not in unread_data])}\n"
     )
@@ -1778,7 +1811,11 @@ def compose_brief(
         )
     if attested:
         inline_data = [item for item in reviewed if item.path in unread_data] if not file_list else []
-        files_block += derived_block(attested["attested_by"], attested["summary"], file_listing(inline_data))
+        files_block += (
+            validated_block(attested["entry"], derived.required_paths(attested), file_listing(inline_data))
+            if is_validated
+            else derived_block(attested["attested_by"], attested["summary"], file_listing(inline_data))
+        )
     if plan.get("scope") == "changed":
         unchanged = "\n".join(plan.get("unchanged_files", []))
         files_block += (
