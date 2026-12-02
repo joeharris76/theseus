@@ -31,7 +31,7 @@ def _target_path(line: str) -> str | None:
     return target[2:] if target.startswith("b/") else target
 
 
-def _walk(diff_text: str) -> Iterator[tuple[str, int, bool]]:
+def _walk(diff_text: str) -> Iterator[tuple[str, int, bool, str]]:
     path: str | None = None
     new_line = 0
     remaining = 0
@@ -51,14 +51,14 @@ def _walk(diff_text: str) -> Iterator[tuple[str, int, bool]]:
         if path is None or remaining <= 0:
             continue
         if line.startswith("+") or line.startswith(" "):
-            yield path, new_line, line.startswith("+")
+            yield path, new_line, line.startswith("+"), line[1:]
             new_line += 1
             remaining -= 1
 
 
 def commentable_lines(diff_text: str) -> dict[str, frozenset[int]]:
     lines_by_path: dict[str, set[int]] = {}
-    for path, number, _ in _walk(diff_text):
+    for path, number, _, _ in _walk(diff_text):
         lines_by_path.setdefault(path, set()).add(number)
     return {name: frozenset(numbers) for name, numbers in lines_by_path.items()}
 
@@ -92,10 +92,18 @@ def changed_lines(diff_text: str) -> dict[str, frozenset[int]]:
 
 def added_lines(diff_text: str) -> dict[str, frozenset[int]]:
     lines_by_path: dict[str, set[int]] = {}
-    for path, number, added in _walk(diff_text):
+    for path, number, added, _ in _walk(diff_text):
         if added:
             lines_by_path.setdefault(path, set()).add(number)
     return {name: frozenset(numbers) for name, numbers in lines_by_path.items()}
+
+
+def added_text(diff_text: str) -> dict[str, str]:
+    found: dict[str, list[str]] = {}
+    for path, _, added, text in _walk(diff_text):
+        if added:
+            found.setdefault(path, []).append(text)
+    return {name: "\n".join(lines) for name, lines in found.items()}
 
 
 def select_files(diff_text: str, paths: frozenset[str]) -> str:

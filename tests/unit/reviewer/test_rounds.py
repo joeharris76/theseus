@@ -927,7 +927,9 @@ def test_changed_paths_with_only_departures_are_empty_so_the_round_widens() -> N
     assert NO_CHANGE_REASON in step.reason
 
 
-def _round_over(previous: dict[str, str], current: dict[str, str], paths: list[str], coverage: int | None = 1):
+def _round_over(
+    previous: dict[str, str], current: dict[str, str], paths: list[str], coverage: int | None = 1, **kwargs: Any
+):
     return protocol.plan_round(
         _latest(previous, coverage=coverage),
         head_sha=HEAD,
@@ -937,14 +939,48 @@ def _round_over(previous: dict[str, str], current: dict[str, str], paths: list[s
         paths=paths,
         strike_count=0,
         max_do_not_ship=3,
+        **kwargs,
     )
 
 
-def test_a_follow_up_narrows_to_the_changed_file_when_another_file_left() -> None:
-    previous = _key_map({"a.py": "1" * 64, "b.py": "2" * 64, "gone.py": "3" * 64})
-    current = _key_map({"a.py": "9" * 64, "b.py": "2" * 64})
-    step = _round_over(previous, current, ["a.py", "b.py"])
-    assert step.changed == {"a.py"} and NO_CHANGE_REASON not in step.reason
+LEFT = _key_map({"a.py": "1" * 64, "b.py": "2" * 64, "c.py": "4" * 64, "gone.py": "3" * 64})
+STAYED = _key_map({"a.py": "9" * 64, "b.py": "2" * 64, "c.py": "4" * 64})
+
+
+def test_a_named_departure_widens_the_follow_up_only_to_what_it_reaches() -> None:
+    asked: list[frozenset[str]] = []
+
+    def resolve(keys: frozenset[str]) -> protocol.Departure:
+        asked.append(keys)
+        return protocol.Departure(("gone.py",), frozenset({"b.py", "not-in-the-pull-request.py"}))
+
+    step = _round_over(LEFT, STAYED, ["a.py", "b.py", "c.py"], departure=resolve)
+    assert asked == [frozenset(LEFT) - frozenset(STAYED)]
+    assert step.changed == {"a.py", "b.py"} and step.departed == ("gone.py",)
+    assert "1 file left the pull request" in step.reason
+
+
+@pytest.mark.parametrize("resolver", [None, lambda keys: None], ids=["no-resolver", "unnamed"])
+def test_a_departure_that_cannot_be_named_reviews_every_file(resolver: Any) -> None:
+    step = _round_over(LEFT, STAYED, ["a.py", "b.py", "c.py"], departure=resolver)
+    assert step.changed == {"a.py", "b.py", "c.py"} and step.departed == ()
+    assert "could not be named" in step.reason
+
+
+def test_a_departure_with_no_changed_file_reviews_every_file_without_naming_it() -> None:
+    previous = _key_map({"a.py": "1" * 64, "gone.py": "3" * 64})
+
+    def refuse(keys: frozenset[str]) -> protocol.Departure:
+        raise AssertionError("a departure-only round must not name the files that left")
+
+    step = _round_over(previous, _key_map({"a.py": "1" * 64}), ["a.py"], departure=refuse)
+    assert step.changed == {"a.py"} and NO_CHANGE_REASON in step.reason
+
+
+def test_departed_names_match_every_key_or_give_none() -> None:
+    keys = frozenset(LEFT) - frozenset(STAYED)
+    assert protocol.departed_names(keys, ["a.py", "gone.py", "other.py"]) == ("gone.py",)
+    assert protocol.departed_names(keys, ["a.py", "other.py"]) is None
 
 
 def test_a_file_that_leaves_and_comes_back_counts_as_changed() -> None:

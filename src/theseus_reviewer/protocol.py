@@ -8,7 +8,7 @@ import os
 import re
 import unicodedata
 import zlib
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -151,6 +151,13 @@ class Round:
     changed: frozenset[str] | None = None
     forced: bool = False
     step_back: bool = False
+    departed: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Departure:
+    paths: tuple[str, ...]
+    reach: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -229,6 +236,17 @@ def changed_paths(previous: Mapping[str, str] | None, current: Mapping[str, str]
     if previous is None or MISSING in previous.values() or MISSING in current.values():
         return every
     return frozenset(path for path in every if previous.get(_short(path)) != current.get(_short(path)))
+
+
+def departed_keys(previous: Mapping[str, str] | None, current: Mapping[str, str]) -> frozenset[str]:
+    if previous is None or MISSING in previous.values() or MISSING in current.values():
+        return frozenset()
+    return frozenset(previous.keys() - current.keys())
+
+
+def departed_names(keys: Collection[str], candidates: Iterable[str]) -> tuple[str, ...] | None:
+    named = sorted({path for path in candidates if _short(path) in keys})
+    return tuple(named) if {_short(path) for path in named} == set(keys) else None
 
 
 def encode_marker(record: Mapping[str, Any], patches: Mapping[str, str] | None = None) -> str:
@@ -596,6 +614,7 @@ def plan_round(
     is_promotion: bool = False,
     max_finding_rounds: int | None = None,
     derived_digest: str | None = None,
+    departure: Callable[[frozenset[str]], Departure | None] | None = None,
 ) -> Round:
     latest = found.latest
     recorded = latest.get("derived") if latest is not None else None
@@ -732,16 +751,10 @@ def plan_round(
         )
     if latest["decision"] == DO_NOT_SHIP:
         return Round(FIRST, "the patch changed after DO NOT SHIP", restart, 1, latest)
-    scoped = changed_paths(latest.get("patch_map"), patches, paths) if latest.get("coverage") else frozenset(paths)
-    changed = scoped or frozenset(paths)
     previous_map = latest.get("patch_map")
-    only_departures = (
-        not scoped
-        and bool(paths)
-        and previous_map is not None
-        and MISSING not in previous_map.values()
-        and bool(set(previous_map) - set(patches))
-    )
+    scoped = changed_paths(previous_map, patches, paths) if latest.get("coverage") else frozenset(paths)
+    left = departed_keys(previous_map, patches) if latest.get("coverage") else frozenset()
+    changed = scoped or frozenset(paths)
     if derived_bound:
         changed = changed | (frozenset(recorded["paths"]) & frozenset(paths))
     streak = finding_streak(found.records, latest["cycle"]) if max_finding_rounds is not None else []
@@ -760,19 +773,24 @@ def plan_round(
             frozenset(paths),
             step_back=True,
         )
-    return Round(
-        FOLLOW_UP,
-        f"the patch changed after {LABELS[latest['decision']]}"
-        + (
-            ": no reviewed file changed and some left the reviewed set, so every file is reviewed"
-            if only_departures
-            else ""
-        ),
-        latest["cycle"],
-        latest["round"] + 1,
-        latest,
-        changed,
-    )
+    every = frozenset(paths)
+    reason = f"the patch changed after {LABELS[latest['decision']]}"
+    departed: tuple[str, ...] = ()
+    if left and not scoped and every:
+        reason += ": no reviewed file changed and some left the reviewed set, so every file is reviewed"
+    elif left and changed != every:
+        named = departure(left) if departure is not None else None
+        if named is None:
+            changed = every
+            reason += ": a file left the pull request and could not be named, so every file is reviewed"
+        else:
+            changed = changed | (named.reach & every)
+            departed = named.paths
+            reason += (
+                f": {len(departed)} {'file' if len(departed) == 1 else 'files'} left the pull request, so the review"
+                " also covers the change notes and the files whose changes mention them"
+            )
+    return Round(FOLLOW_UP, reason, latest["cycle"], latest["round"] + 1, latest, changed, departed=departed)
 
 
 def _clean_path(path: str) -> str:

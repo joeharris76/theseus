@@ -1503,6 +1503,52 @@ def test_a_file_leaving_the_pull_request_gets_a_full_follow_up_not_a_carry(
     assert plan["protocol"]["kind"] == "follow-up" and plan["protocol"]["changed"] == sorted([CHECKER, CAPTURE])
 
 
+GONE = "benchbox/core/equivalence/gone.py"
+ROW_HELPER = "benchbox/utils/row_compare.py"
+NOTE = "changelog.d/fix-gone.json"
+
+
+def _added(path: str, line: str) -> str:
+    return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,2 @@\n a\n+{line}\n"
+
+
+def _departure_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, old_tree: dict[str, tuple[str, str]] | None
+) -> dict[str, Any]:
+    kept = _added(CHECKER, "from .gone import helper") + _added(ROW_HELPER, "helper") + _added(NOTE, "{}")
+    before = kept + _added(CAPTURE, "capture change") + _added(GONE, "def helper(): ...")
+    files = [{"filename": path, "additions": 1, "deletions": 0} for path in (CHECKER, ROW_HELPER, NOTE, CAPTURE)]
+    record = _record(before, "SHIP_WITH_FIXES", open_defects=[DEFECT], next_id=2)
+    fake = _fake(_review(record), files=files, diff=kept + _added(CAPTURE, "capture fixed"))
+    head_tree = fake._tree
+    fake._tree = lambda repo, sha: old_tree if sha == OLD_HEAD else head_tree(repo, sha)
+    _, values, plan = _plan(monkeypatch, tmp_path, fake)
+    assert values["decision"] == "review" and plan["protocol"]["kind"] == "follow-up"
+    return plan
+
+
+def test_a_file_leaving_widens_a_follow_up_to_the_change_notes_and_the_files_that_mention_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    plan = _departure_plan(monkeypatch, tmp_path, {GONE: (MODE, "e" * 40), ROW_HELPER: (MODE, "f" * 40)})
+    assert plan["scope"] == "changed" and plan["protocol"]["departed"] == [GONE]
+    assert plan["protocol"]["changed"] == sorted([CAPTURE, CHECKER, NOTE])
+    assert plan["unchanged_files"] == [ROW_HELPER]
+    classification = Classification("medium", "routine", "standard", 0.0, (), ())
+    prompt = cli._assemble_prompt(plan, tmp_path / "plan", classification, tmp_path)
+    assert f"Files that left this pull request since that review; it no longer changes them:\n{GONE}\n" in prompt
+
+
+@pytest.mark.parametrize("old_tree", [None, {ROW_HELPER: (MODE, "f" * 40)}], ids=["unlisted", "unmatched"])
+def test_a_file_that_left_and_cannot_be_named_gets_a_full_follow_up(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, old_tree: dict[str, tuple[str, str]] | None
+) -> None:
+    plan = _departure_plan(monkeypatch, tmp_path, old_tree)
+    assert plan["scope"] == "full" and "departed" not in plan["protocol"]
+    assert plan["protocol"]["changed"] == sorted([CAPTURE, CHECKER, NOTE, ROW_HELPER])
+    assert "could not be named" in plan["protocol"]["reason"]
+
+
 def test_two_unreadable_trees_in_a_row_never_carry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     unread = _record("", "SHIP", paths=[CHECKER, CAPTURE])
     assert unread["patch_digest"] == f"unread-{OLD_HEAD}"

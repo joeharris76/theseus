@@ -14,7 +14,7 @@ import tempfile
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from time import sleep
 from typing import Any
 from urllib.parse import urlparse
@@ -75,6 +75,7 @@ from .decisions import DecisionsError, DecisionsSession
 from .diff import (
     SINCE_STAGED_NAME,
     STAGED_DIFF_NAME,
+    added_text,
     binary_files,
     binary_notice_count,
     changed_lines,
@@ -886,6 +887,7 @@ def command_plan(args: argparse.Namespace) -> int:
                     added,
                 ),
             ),
+            tree_paths=functools.partial(_tree_paths, repo),
         ),
         matchers,
     )
@@ -916,6 +918,7 @@ class RoundInputs:
     description: str | None = None
     allow_derived: bool = True
     prove: Callable[[derived.ValidatedEntry, tuple[str, ...]], dict[str, Any] | str] | None = None
+    tree_paths: Callable[[str], frozenset[str] | None] | None = None
 
 
 def _git_show_text(root: Path, ref: str, path: str) -> str:
@@ -1080,6 +1083,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         manual=inputs.manual,
         is_promotion=is_promotion,
         derived_digest=derived_digest,
+        departure=_departure_scope(inputs, plan["head_sha"], [item.path for item in scoped]),
     )
     threads, comments, step = _dispute_step(
         plan,
@@ -1257,6 +1261,7 @@ def _protocol_round(
     manual: bool = False,
     is_promotion: bool = False,
     derived_digest: str | None = None,
+    departure: Callable[[frozenset[str]], protocol.Departure | None] | None = None,
 ) -> protocol.Round:
     paths = sorted(item.path for item in scoped)
     prints = protocol.fingerprints(states or ())
@@ -1279,6 +1284,7 @@ def _protocol_round(
         is_promotion=is_promotion,
         max_finding_rounds=policy.protocol.max_finding_rounds,
         derived_digest=derived_digest,
+        departure=departure,
     )
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
@@ -1306,6 +1312,8 @@ def _protocol_round(
     }
     if step.forced:
         plan["protocol"]["maintained"] = protocol.maintained_counts(found.records, digest)
+    if step.departed:
+        plan["protocol"]["departed"] = list(step.departed)
     return step
 
 
@@ -1318,6 +1326,47 @@ def _since_review_diff(repo: str, head: str, previous: str) -> str | None:
     except gitdiff.GitDiffError as exc:
         _summary(f"review-verdict: the diff since head {previous} could not be built: {exc}")
         return None
+
+
+CHANGE_NOTES = re.compile(
+    r"(?i)(?:^|/)(?:changelog\.d|changes|newsfragments|\.changeset)/"
+    r"|(?:^|/)(?:changelog|changes|news|history|release[-_]?notes)(?:\.[^/]*)?$"
+)
+
+
+def _tree_paths(repo: str, sha: str) -> frozenset[str] | None:
+    listed = github.tree_blobs(repo, sha)
+    return None if listed is None else frozenset(listed)
+
+
+def _departure_scope(
+    inputs: RoundInputs, head: str, paths: Sequence[str]
+) -> Callable[[frozenset[str]], protocol.Departure | None] | None:
+    previous = (inputs.found.latest or {}).get("head_sha")
+    listing, diff_text = inputs.tree_paths, inputs.full_diff
+    if listing is None or diff_text is None or not previous:
+        return None
+
+    def name(keys: frozenset[str]) -> protocol.Departure | None:
+        candidates: set[str] = set()
+        for sha in (previous, head):
+            listed = listing(sha)
+            if listed is None:
+                return None
+            candidates |= listed
+        named = protocol.departed_names(keys, candidates)
+        return None if named is None else protocol.Departure(named, _departure_reach(named, diff_text, paths))
+
+    return name
+
+
+def _departure_reach(departed: Sequence[str], diff_text: str, paths: Sequence[str]) -> frozenset[str]:
+    tokens = {token for path in departed for token in (path, PurePosixPath(path).name, PurePosixPath(path).stem)}
+    mention = re.compile(
+        "|".join(rf"(?<![\w-]){re.escape(token)}(?![\w-])" for token in sorted(tokens - {""}, key=len, reverse=True))
+    )
+    added = added_text(diff_text)
+    return frozenset(path for path in paths if CHANGE_NOTES.search(path) or mention.search(added.get(path, "")))
 
 
 def _threaded_findings(threads: Sequence[Mapping[str, Any]], bot_login: str) -> list[str]:
@@ -1823,6 +1872,13 @@ def compose_brief(
             "Review the first list, and how its changes affect the files in the second list; read those in the"
             " working directory.\n"
         )
+        departed = "\n".join((plan.get("protocol") or {}).get("departed", []))
+        if departed:
+            files_block += (
+                f"\nFiles that left this pull request since that review; it no longer changes them:\n{departed}\n"
+                "Check that the changes still in this pull request neither rely on them nor describe them as part"
+                " of this change.\n"
+            )
     untracked = "\n".join(plan.get("untracked_files", []))
     if untracked:
         files_block += (

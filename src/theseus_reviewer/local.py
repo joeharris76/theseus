@@ -438,6 +438,7 @@ class LocalEnvironment:
                 description=self._commit_messages(base) if policy.brief.include_intent else None,
                 since_diff=self._since_diff,
                 allow_derived=False,
+                tree_paths=self._tree_paths,
             ),
             matchers,
         )
@@ -456,6 +457,13 @@ class LocalEnvironment:
             return gitdiff.local_diff(self.root, previous, self.head)
         except gitdiff.GitDiffError:
             return None
+
+    def _tree_paths(self, sha: str) -> frozenset[str] | None:
+        try:
+            listed = _git(self.root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", sha)
+        except Unavailable:
+            return None
+        return frozenset(path for path in listed.split("\0") if path)
 
     def _pin_reviewer(self, out_dir: Path, reviewer: str) -> None:
         plan_file = out_dir / cli.PLAN_FILE
