@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from theseus_reviewer import cli, derived, protocol, status_text, validated
+from theseus_reviewer import cli, derived, github, protocol, status_text, validated
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
@@ -207,7 +208,7 @@ def _plan(
     policy: Policy,
     out_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
-    prove: Any = lambda entry: dict(PROOF),
+    prove: Any = lambda entry, paths: dict(PROOF),
     **over: Any,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -257,7 +258,7 @@ def test_a_proven_change_is_planned_as_validated_with_the_metadata_diffs_in_revi
 
 
 def test_without_a_proof_the_change_is_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    plan = _plan(Scenario(), _policy(), tmp_path / "a", monkeypatch, prove=lambda entry: "no receipt")
+    plan = _plan(Scenario(), _policy(), tmp_path / "a", monkeypatch, prove=lambda entry, paths: "no receipt")
     assert "derived" not in plan
     assert {BUNDLE_A, BUNDLE_B} <= set(plan["evidence_files"])
     local = _plan(Scenario(), _policy(), tmp_path / "b", monkeypatch, prove=None)
@@ -353,7 +354,7 @@ def test_a_change_that_does_not_fit_is_a_full_review_and_asks_for_no_proof(
     mutate(scenario)
     asked: list[str] = []
 
-    def prove(entry: derived.ValidatedEntry) -> str:
+    def prove(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> str:
         asked.append(entry.name)
         return "unexpected"
 
@@ -375,6 +376,39 @@ def test_a_gate_path_may_be_a_reviewed_file_but_never_unread_payload(
         parse_policy(raw)
 
 
+@pytest.mark.parametrize(
+    ("section", "pattern"),
+    [
+        ("logic_paths", "results-data/bundles/*"),
+        ("data_paths", "results-data/bundles/*.manifest.json"),
+        ("gate_paths", "results-data/bundles/b.*"),
+    ],
+)
+def test_added_files_matching_classifier_paths_are_a_full_review(
+    section: str, pattern: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = _raw(_entry(added=["results-data/bundles/a.manifest.json", "results-data/bundles/b.manifest.json"]))
+    if section == "gate_paths":
+        raw["classifier"][section] = [*raw["classifier"].get(section, []), "results-data/bundles/zz.json"]
+    else:
+        raw["classifier"][section] = [*raw["classifier"].get(section, []), pattern]
+    plan = _plan(Scenario(), parse_policy(raw), tmp_path, monkeypatch, prove=lambda entry, paths: dict(PROOF))
+    if section == "gate_paths":
+        assert plan["derived"]["kind"] == "validated"
+    else:
+        assert "derived" not in plan
+
+
+def test_added_files_matching_the_soundness_matchers_are_a_full_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from theseus_reviewer import cli as cli_module
+
+    monkeypatch.setattr(cli_module.Matchers, "is_protected", lambda self, path: path == BUNDLE_B)
+    plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch)
+    assert "derived" not in plan
+
+
 def test_a_plain_derived_entry_wins_before_a_proof_is_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     scenario = Scenario()
     scenario.files = [item for item in scenario.files if item.path in REVIEWED[:1]]
@@ -393,7 +427,7 @@ def test_a_plain_derived_entry_wins_before_a_proof_is_asked(tmp_path: Path, monk
             }
         ]
     )
-    plan = _plan(scenario, parse_policy(raw), tmp_path, monkeypatch, prove=lambda entry: "unexpected")
+    plan = _plan(scenario, parse_policy(raw), tmp_path, monkeypatch, prove=lambda entry, paths: "unexpected")
     assert plan["derived"]["entry"] == "inventory" and "kind" not in plan["derived"]
 
 
@@ -477,6 +511,7 @@ class Github:
             "head_branch": "chore/seed-corpus-20261201-3",
             "head_sha": BASE,
             "pull_requests": [],
+            "created_at": "2026-12-01T10:00:00Z",
         }
         self.receipt: dict[str, Any] = {
             "repository": REPO,
@@ -485,7 +520,11 @@ class Github:
             "base": BASE,
             "producer_sha": MERGE_BASE,
             "validator_sha": BASE,
+            "added_sha256": validated.added_digest([BUNDLE_A, BUNDLE_B]),
         }
+        self.pulls = [
+            github.HeadPull(7, datetime(2026, 12, 1, 9, 0, tzinfo=UTC), "develop", None),
+        ]
         self.artifact: dict[str, Any] = {
             "name": f"verified-seed-{HEAD}",
             "expired": False,
@@ -510,7 +549,9 @@ class Github:
         (Path(directory) / "seed-receipt.json").write_text(json.dumps(self.receipt), encoding="utf-8")
 
     def api(self) -> validated.Api:
-        return validated.Api(self.get_json, lambda repo, sha, base: self.on_base, self.download)
+        return validated.Api(
+            self.get_json, lambda repo, sha, base: self.on_base, self.download, lambda repo, run: self.pulls
+        )
 
 
 def _subject(**over: Any) -> validated.Subject:
@@ -522,6 +563,7 @@ def _subject(**over: Any) -> validated.Subject:
         "base_sha": BASE,
         "base_ref": "develop",
         "merge_base": MERGE_BASE,
+        "added": (BUNDLE_A, BUNDLE_B),
     }
     return validated.Subject(**{**fields, **over})
 
@@ -552,7 +594,7 @@ def test_a_pull_request_link_is_optional_but_never_wrong() -> None:
         ({"run": {"repository": {"full_name": "evil/repo"}}}, "not from this repository"),
         ({"run": {"head_repository": {"full_name": "fork/repo"}}}, "same-repository"),
         ({"run": {"head_branch": "other"}}, "head branch"),
-        ({"run": {"head_sha": "d" * 40}}, "verifier ran from"),
+        ({"run": {"head_sha": "d" * 40}}, "current base"),
         ({"run": {"id": "99"}}, "run id"),
         ({"on_base": False}, "not on the base branch"),
         ({"artifact": {"expired": True}}, "no single unexpired"),
@@ -568,6 +610,25 @@ def test_a_pull_request_link_is_optional_but_never_wrong() -> None:
         ({"receipt": {"pr_number": "7"}}, "pull request"),
         ({"live_head": "d" * 40}, "head moved"),
         ({"runs": []}, "no successful"),
+        ({"receipt": {"added_sha256": "0" * 64}}, "added files"),
+        ({"run": {"head_sha": "d" * 40}, "receipt": {"base": "d" * 40, "validator_sha": "d" * 40}}, "current base"),
+        ({"pulls": []}, "not open when the run started"),
+        ({"pulls": [github.HeadPull(7, datetime(2026, 12, 1, 11, 0, tzinfo=UTC), "develop", None)]}, "not open"),
+        (
+            {"pulls": [github.HeadPull(7, datetime(2026, 12, 1, 9, 0, tzinfo=UTC), "main", None)]},
+            "base changed or differs",
+        ),
+        (
+            {
+                "pulls": [
+                    github.HeadPull(
+                        7, datetime(2026, 12, 1, 9, 0, tzinfo=UTC), "develop", datetime(2026, 12, 1, 10, 5, tzinfo=UTC)
+                    )
+                ]
+            },
+            "base changed or differs",
+        ),
+        ({"run": {"created_at": "garbage"}}, "start time"),
     ],
 )
 def test_every_unbound_or_untrusted_receipt_is_refused(over: dict[str, Any], needle: str) -> None:
@@ -585,6 +646,13 @@ def test_an_unreadable_receipt_is_refused_not_raised() -> None:
     fake = Github()
     fake.download = lambda repo, run, name, directory: None  # type: ignore[method-assign]
     assert "could not be read" in _prove(fake)
+
+
+def test_the_added_digest_is_the_sha256_of_sorted_newline_terminated_paths() -> None:
+    import hashlib
+
+    assert validated.added_digest(["b", "a", "é"]) == hashlib.sha256("a\nb\né\n".encode()).hexdigest()
+    assert validated.added_digest(["B", "a"]) == hashlib.sha256(b"B\na\n").hexdigest()
 
 
 def test_an_older_valid_run_is_found_behind_an_untrusted_newer_one() -> None:

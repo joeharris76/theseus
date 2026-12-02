@@ -873,10 +873,17 @@ def command_plan(args: argparse.Namespace) -> int:
             title=pull.get("title") or "",
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
-            prove=lambda entry: validated.prove(
+            prove=lambda entry, added: validated.prove(
                 entry,
                 validated.Subject(
-                    repo, pr, plan["head_sha"], pull["head"]["ref"], plan["base_sha"], plan["base_ref"], merge_base
+                    repo,
+                    pr,
+                    plan["head_sha"],
+                    pull["head"]["ref"],
+                    plan["base_sha"],
+                    plan["base_ref"],
+                    merge_base,
+                    added,
                 ),
             ),
         ),
@@ -908,7 +915,7 @@ class RoundInputs:
     since_diff: Callable[[str], str | None] | None = None
     description: str | None = None
     allow_derived: bool = True
-    prove: Callable[[derived.ValidatedEntry], dict[str, Any] | str] | None = None
+    prove: Callable[[derived.ValidatedEntry, tuple[str, ...]], dict[str, Any] | str] | None = None
 
 
 def _git_show_text(root: Path, ref: str, path: str) -> str:
@@ -987,10 +994,16 @@ def _derived_eligibility(
     found = derived.assess(policy.evidence.derived_paths, inputs.files, inputs.states, inputs.full_diff, _held)
     if found is not None or inputs.prove is None:
         return found
+    classifier = policy.classifier
+    classified = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
+
+    def _held_payload(path: str) -> bool:
+        return bool(matching([path], classified)) or matchers.is_protected(path)
+
     for candidate in derived.assess_validated(
-        policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held
+        policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
     ):
-        proof = inputs.prove(candidate.entry)
+        proof = inputs.prove(candidate.entry, candidate.paths)
         if isinstance(proof, dict):
             return candidate.with_proof(proof)
         print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {proof}", file=sys.stderr)
