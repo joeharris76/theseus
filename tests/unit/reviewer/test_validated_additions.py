@@ -498,6 +498,20 @@ def test_the_validated_note_survives_every_status_length(limit: int) -> None:
     assert status_text.fit(fitted, limit) == fitted
 
 
+REPO_ID = 1135770337
+HEAD_REF = "chore/seed-corpus-20261201-3"
+
+
+def _attached(**over: Any) -> dict[str, Any]:
+    repo = {"id": REPO_ID, "url": f"https://api.github.com/repos/{REPO}", "name": "repo"}
+    pull = {
+        "number": 7,
+        "head": {"ref": HEAD_REF, "sha": HEAD, "repo": dict(repo)},
+        "base": {"ref": "develop", "sha": BASE, "repo": dict(repo)},
+    }
+    return {**pull, **over}
+
+
 class Github:
     def __init__(self, **over: Any) -> None:
         self.run: dict[str, Any] = {
@@ -506,11 +520,11 @@ class Github:
             "conclusion": "success",
             "path": WORKFLOW,
             "event": "pull_request_target",
-            "repository": {"full_name": REPO},
-            "head_repository": {"full_name": REPO},
+            "repository": {"full_name": REPO, "id": REPO_ID, "url": f"https://api.github.com/repos/{REPO}"},
+            "head_repository": {"full_name": REPO, "id": REPO_ID, "url": f"https://api.github.com/repos/{REPO}"},
             "head_branch": "chore/seed-corpus-20261201-3",
-            "head_sha": BASE,
-            "pull_requests": [],
+            "head_sha": HEAD,
+            "pull_requests": [_attached()],
             "created_at": "2026-12-01T10:00:00Z",
         }
         self.receipt: dict[str, Any] = {
@@ -577,9 +591,28 @@ def test_an_exact_receipt_from_the_trusted_run_is_a_proof() -> None:
     assert _prove(Github()) == {"run": 99, "validator_sha": BASE, "producer_sha": MERGE_BASE}
 
 
-def test_a_pull_request_link_is_optional_but_never_wrong() -> None:
-    assert isinstance(_prove(Github(run={"pull_requests": [{"number": 7}]})), dict)
-    assert "another pull request" in _prove(Github(run={"pull_requests": [{"number": 8}]}))
+def test_the_run_head_is_the_pull_request_head_and_the_attached_base_is_separate() -> None:
+    fake = Github()
+    assert fake.run["head_sha"] == HEAD != fake.run["pull_requests"][0]["base"]["sha"]
+    assert isinstance(_prove(fake), dict)
+
+
+def _without(pull: dict[str, Any], *path: str) -> dict[str, Any]:
+    clone = json.loads(json.dumps(pull))
+    node = clone
+    for key in path[:-1]:
+        node = node[key]
+    del node[path[-1]]
+    return clone
+
+
+def _nested(*path: str, value: Any) -> dict[str, Any]:
+    clone = _attached()
+    node = clone
+    for key in path[:-1]:
+        node = node[key]
+    node[path[-1]] = value
+    return clone
 
 
 @pytest.mark.parametrize(
@@ -594,14 +627,38 @@ def test_a_pull_request_link_is_optional_but_never_wrong() -> None:
         ({"run": {"repository": {"full_name": "evil/repo"}}}, "not from this repository"),
         ({"run": {"head_repository": {"full_name": "fork/repo"}}}, "same-repository"),
         ({"run": {"head_branch": "other"}}, "head branch"),
-        ({"run": {"head_sha": "d" * 40}}, "current base"),
+        ({"run": {"head_sha": BASE}}, "run head commit"),
+        ({"run": {"head_sha": "d" * 40}}, "run head commit"),
+        ({"run": {"pull_requests": []}}, "no attached pull request"),
+        ({"run": {"pull_requests": [_attached(number=8)]}}, "exactly this pull request"),
+        ({"run": {"pull_requests": [_attached(), _attached()]}}, "exactly this pull request"),
+        ({"run": {"pull_requests": [_attached(number=True)]}}, "exactly this pull request"),
+        ({"run": {"pull_requests": [_nested("head", "sha", value="d" * 40)]}}, "attached head"),
+        ({"run": {"pull_requests": [_nested("head", "ref", value="other")]}}, "attached head"),
+        ({"run": {"pull_requests": [_nested("base", "sha", value="d" * 40)]}}, "attached base"),
+        ({"run": {"pull_requests": [_nested("base", "ref", value="main")]}}, "another base branch"),
+        (
+            {"run": {"pull_requests": [_attached(), _nested("base", "ref", value="main") | {"number": 8}]}},
+            "base branch",
+        ),
+        ({"run": {"pull_requests": [_without(_attached(), "base", "sha")]}}, "attached base"),
+        ({"run": {"pull_requests": [_without(_attached(), "head")]}}, "attached head"),
+        ({"run": {"pull_requests": [_nested("head", "repo", "id", value=1)]}}, "attached repositories"),
+        (
+            {"run": {"pull_requests": [_nested("base", "repo", "url", value="https://api.github.com/repos/x/y")]}},
+            "attached repositories",
+        ),
+        ({"run": {"pull_requests": [_without(_attached(), "base", "repo")]}}, "attached repositories"),
+        ({"run": {"head_repository": {"full_name": REPO, "id": 5}}}, "attached repositories"),
+        ({"run": {"repository": {"full_name": REPO}}}, "attached repositories"),
         ({"run": {"id": "99"}}, "run id"),
+        ({"run": {"id": True}}, "run id"),
         ({"on_base": False}, "not on the base branch"),
         ({"artifact": {"expired": True}}, "no single unexpired"),
         ({"artifact": {"name": "verified-seed-other"}}, "no single unexpired"),
         ({"artifact": {"workflow_run": {"id": 5}}}, "no single unexpired"),
         ({"receipt": {"head": "d" * 40}}, "current head"),
-        ({"receipt": {"base": "d" * 40}}, "base"),
+        ({"receipt": {"base": "d" * 40}}, "receipt base"),
         ({"receipt": {"validator_sha": "d" * 40}}, "validator_sha"),
         ({"receipt": {"producer_sha": "d" * 40}}, "merge base"),
         ({"receipt": {"repository": "other/repo"}}, "repository"),
@@ -611,7 +668,7 @@ def test_a_pull_request_link_is_optional_but_never_wrong() -> None:
         ({"live_head": "d" * 40}, "head moved"),
         ({"runs": []}, "no successful"),
         ({"receipt": {"added_sha256": "0" * 64}}, "added files"),
-        ({"run": {"head_sha": "d" * 40}, "receipt": {"base": "d" * 40, "validator_sha": "d" * 40}}, "current base"),
+        ({"receipt": {"base": "d" * 40, "validator_sha": "d" * 40}}, "current base"),
         ({"pulls": []}, "not open when the run started"),
         ({"pulls": [github.HeadPull(7, datetime(2026, 12, 1, 11, 0, tzinfo=UTC), "develop", None)]}, "not open"),
         (
@@ -659,6 +716,12 @@ def test_an_older_valid_run_is_found_behind_an_untrusted_newer_one() -> None:
     fake = Github()
     newer = {**fake.run, "id": 100, "event": "pull_request"}
     fake.runs = [newer, fake.run]
+    assert isinstance(_prove(fake), dict)
+
+
+def test_a_newer_run_for_an_older_head_is_skipped() -> None:
+    fake = Github()
+    fake.runs = [{**fake.run, "id": 100, "head_sha": BASE}, fake.run]
     assert isinstance(_prove(fake), dict)
 
 
