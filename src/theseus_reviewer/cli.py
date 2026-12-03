@@ -1334,6 +1334,7 @@ CHANGE_NOTES = re.compile(
 )
 PACKAGE_STEMS = frozenset({"__init__", "index", "mod", "main"})
 _WORD = re.compile(r"[\w.-]+")
+_JOINER = re.compile(r"[\w-]")
 
 
 def _tree_paths(repo: str, sha: str) -> frozenset[str] | None:
@@ -1378,15 +1379,27 @@ def _mentions(text: str, width: int) -> set[str]:
     return found
 
 
+def _names_literally(text: str, token: str) -> bool:
+    start = text.find(token)
+    while start != -1:
+        end = start + len(token)
+        if (start == 0 or not _JOINER.match(text[start - 1])) and (end == len(text) or not _JOINER.match(text[end])):
+            return True
+        start = text.find(token, start + 1)
+    return False
+
+
 def _departure_reach(departed: Sequence[str], diff_text: str, paths: Sequence[str]) -> frozenset[str]:
     tokens = frozenset().union(*(_departure_tokens(path) for path in departed))
-    width = max((token.count(".") + 1 for token in tokens), default=1)
+    plain = frozenset(token for token in tokens if _WORD.fullmatch(token))
+    unusual = sorted(tokens - plain)
+    width = max((token.count(".") + 1 for token in plain), default=1)
     added = added_text(diff_text)
-    return frozenset(
-        path
-        for path in paths
-        if CHANGE_NOTES.search(path) or not tokens.isdisjoint(_mentions(added.get(path, ""), width))
-    )
+
+    def reached(text: str) -> bool:
+        return not plain.isdisjoint(_mentions(text, width)) or any(_names_literally(text, token) for token in unusual)
+
+    return frozenset(path for path in paths if CHANGE_NOTES.search(path) or reached(added.get(path, "")))
 
 
 def _threaded_findings(threads: Sequence[Mapping[str, Any]], bot_login: str) -> list[str]:

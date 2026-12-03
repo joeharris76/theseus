@@ -1573,8 +1573,26 @@ def test_a_departure_that_reaches_every_file_still_lists_it_in_a_full_brief(
         ("web/widgets/index.ts", "import { w } from '../widgets'", True),
         ("pkg/sub/__init__.py", "from pkg.sub import thing", True),
         ("pkg/sub/__init__.py", "from pkg import other", False),
+        ("src/routes/+page.svelte", "import Page from './+page.svelte'", True),
+        ("app/[id].tsx", "see [id].tsx for the route", True),
+        ("img/foo@2x.png", "background: url(foo@2x.png)", True),
+        ("tools/my file.py", "open('my file.py')", True),
+        ("src/routes/+page.svelte", "list the +pages here", False),
     ],
-    ids=["dotted-stem", "file-name", "longer-word", "hyphenated", "index-directory", "init-package", "unrelated"],
+    ids=[
+        "dotted-stem",
+        "file-name",
+        "longer-word",
+        "hyphenated",
+        "index-directory",
+        "init-package",
+        "unrelated",
+        "plus-name",
+        "bracket-name",
+        "at-name",
+        "space-name",
+        "unusual-longer-word",
+    ],
 )
 def test_the_departure_reach_matches_file_names_stems_and_package_directories(
     departed: str, line: str, reached: bool
