@@ -76,7 +76,7 @@ def _attached_refusal(run: Mapping[str, Any], subject: Subject) -> str | None:
     repo_id = (run.get("repository") or {}).get("id")
     if not all(
         _repo_identity(value, subject.repo, repo_id)
-        for value in (head.get("repo"), base.get("repo"), run.get("head_repository"))
+        for value in (head.get("repo"), base.get("repo"), run.get("repository"), run.get("head_repository"))
     ):
         return "attached repositories differ from the run's repository"
     return None
