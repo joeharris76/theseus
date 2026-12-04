@@ -51,6 +51,8 @@ def _plan(
     records: list[dict[str, Any]] | None = None,
     lock_record: dict[str, Any] | None = None,
     base_ref: str = "develop",
+    manual: bool = False,
+    event_name: str = "pull_request_target",
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
@@ -71,8 +73,8 @@ def _plan(
         found=protocol.History(records=records or []),
         previous_strikes=0,
         pool_blocks={},
-        manual=False,
-        event_name="pull_request_target",
+        manual=manual,
+        event_name=event_name,
         base_changed_at=None,
         base_change_unreadable=False,
         lock_record=lock_record,
@@ -206,28 +208,6 @@ def test_a_lock_change_review_that_leaves_a_hunk_unread_is_refused(tmp_path: Pat
     assert not coverage.evaluate(found, [LOCK], {}, tmp_path).complete
 
 
-def test_an_open_finding_on_a_retired_upstream_path_does_not_stop_a_follow_up(
-    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    first = _plan(policy, tmp_path / "first", monkeypatch, [LOCK, CODE], head=FIRST_HEAD)
-    stale = {
-        "id": "D1",
-        "severity": "High",
-        "file": ".review-promotion/new/src/theseus_reviewer/gate.py",
-        "line": 12,
-        "end_line": None,
-        "title": "Unchecked return",
-    }
-    legacy = _record(
-        first, decision=protocol.SHIP_WITH_FIXES, open_defects=[stale], next_id=2, promotion=LEGACY_PROMOTION
-    )
-    assert protocol.checked_record(legacy) is not None
-    second = _plan(policy, tmp_path / "second", monkeypatch, [LOCK], head=SECOND_HEAD, records=[legacy])
-    assert second["decision"] == "review" and second["protocol"]["kind"] == protocol.FOLLOW_UP
-    assert [item["id"] for item in second["protocol"]["prior"]] == ["D1"]
-    assert not (tmp_path / "second" / "promotion").exists()
-
-
 def _evidence(head: str) -> dict[str, Any]:
     return {**LEGACY_PROMOTION, "head_sha": head}
 
@@ -268,40 +248,101 @@ def test_a_carried_lock_change_records_evidence_verified_for_the_new_head(
     assert protocol.decode_marker(body)["promotion"] == _evidence(SECOND_HEAD)
 
 
-@pytest.mark.parametrize("claimed", ["fixed", "withdrawn"])
-def test_a_retired_upstream_finding_stays_open_whatever_the_reviewer_says(
-    policy: Policy, tmp_path: Path, claimed: str
-) -> None:
-    from .test_attempts import _v
-    from .test_rounds import _final, _follow_up, _prior, _with_priors
-    from .test_rounds import _record as _recorded
-
-    staged = ".review-promotion/new/src/theseus_reviewer/gate.py"
-    plan = _follow_up(policy, [_prior("D1", file=staged), _prior("D2")], [CODE])
-    verdict = _with_priors(_v("s"), D1=claimed, D2="fixed")
-    verdict["prior_defects"][0]["concedes"] = True if claimed == "withdrawn" else False
-    final = _final(policy, tmp_path, plan, verdict)
-    record = _recorded(final)
-    assert [item["id"] for item in record["open_defects"]] == ["D1"]
-    assert record["decision"] == protocol.SHIP_WITH_FIXES
+STAGED = ".review-promotion/new/src/theseus_reviewer/gate.py"
 
 
-def test_a_restarted_round_holds_while_a_retired_upstream_finding_is_open(
+def _defect(file: str = STAGED, defect_id: str = "D1") -> dict[str, Any]:
+    return {"id": defect_id, "severity": "High", "file": file, "line": 12, "end_line": None, "title": "Unchecked"}
+
+
+def _history(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *extra: dict[str, Any], file: str = STAGED
+):
+    first = _plan(policy, tmp_path / "first", monkeypatch, [LOCK, CODE], head=FIRST_HEAD)
+    open_record = _record(
+        first, decision=protocol.SHIP_WITH_FIXES, open_defects=[_defect(file)], next_id=2, strikes_after=0
+    )
+    return first, [open_record, *[_record(first, **item) for item in extra]]
+
+
+def _held(plan: dict[str, Any]) -> bool:
+    return (
+        plan["decision"] == "hold"
+        and "c1-D1" in plan["decision_reason"]
+        and "close this pull request" in (plan["decision_reason"])
+    )
+
+
+DO_NOT_SHIP_ROUND = {
+    "decision": protocol.DO_NOT_SHIP,
+    "kind": protocol.FOLLOW_UP,
+    "round": 2,
+    "open_defects": [],
+    "strikes_after": 1,
+    "summary": "rework",
+    "head_sha": "d" * 40,
+}
+
+
+def test_a_do_not_ship_round_does_not_drop_a_retired_upstream_finding(
     policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first = _plan(policy, tmp_path / "first", monkeypatch, [LOCK, CODE], head=FIRST_HEAD)
-    staged = ".review-promotion/new/src/theseus_reviewer/gate.py"
-    stale = {"id": "D1", "severity": "High", "file": staged, "line": 12, "end_line": None, "title": "Unchecked"}
-    open_record = _record(first, decision=protocol.SHIP_WITH_FIXES, open_defects=[stale], next_id=2)
-    restarted = _plan(
-        policy, tmp_path / "second", monkeypatch, [CODE], head=SECOND_HEAD, records=[open_record], base_ref="release"
-    )
-    assert restarted["protocol"]["kind"] == protocol.FIRST and restarted["protocol"]["cycle"] == 2
-    assert restarted["decision"] == "hold"
-    assert "D1" in restarted["decision_reason"] and "owner adjudication" in restarted["decision_reason"]
-    assert restarted["protocol"]["prior"] == []
-    clean = _record(first, decision=protocol.SHIP_WITH_FIXES, open_defects=[{**stale, "file": CODE}], next_id=2)
-    other = _plan(
-        policy, tmp_path / "third", monkeypatch, [CODE], head=SECOND_HEAD, records=[clean], base_ref="release"
-    )
-    assert other["decision"] == "review"
+    _, records = _history(policy, tmp_path, monkeypatch, DO_NOT_SHIP_ROUND)
+    plan = _plan(policy, tmp_path / "next", monkeypatch, [CODE], head=SECOND_HEAD, records=records)
+    assert _held(plan)
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"base_ref": "release"},
+        {"manual": True},
+        {"event_name": "local"},
+        {"paths": [LOCK, CODE]},
+    ],
+    ids=["base-change-restart", "manual-or-forced", "local-review", "same-patch"],
+)
+def test_every_review_round_holds_while_a_retired_upstream_finding_is_unsettled(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, over: dict[str, Any]
+) -> None:
+    _, records = _history(policy, tmp_path, monkeypatch)
+    paths = over.pop("paths", [CODE])
+    plan = _plan(policy, tmp_path / "next", monkeypatch, paths, head=SECOND_HEAD, records=records, **over)
+    assert _held(plan)
+
+
+def test_a_finding_on_an_ordinary_file_is_unaffected(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, records = _history(policy, tmp_path, monkeypatch, file=CODE)
+    plan = _plan(policy, tmp_path / "next", monkeypatch, [CODE], head=SECOND_HEAD, records=records)
+    assert plan["decision"] == "review" and plan["protocol"]["kind"] == protocol.FOLLOW_UP
+
+
+def test_an_owner_withdrawal_settles_a_retired_upstream_finding(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ruling = {"decision": protocol.SHIP, "kind": protocol.CARRY, "open_defects": [], "carried": True}
+    withdrawn = {**ruling, "adjudicated": [{"id": "D1", "action": "WITHDRAW"}]}
+    _, records = _history(policy, tmp_path, monkeypatch, withdrawn)
+    plan = _plan(policy, tmp_path / "next", monkeypatch, [CODE], head=SECOND_HEAD, records=records)
+    assert plan["decision"] != "hold"
+    maintained = {**ruling, "adjudicated": [{"id": "D1", "action": "MAINTAIN"}]}
+    _, records = _history(policy, tmp_path / "m", monkeypatch, maintained)
+    assert _held(_plan(policy, tmp_path / "m" / "next", monkeypatch, [CODE], head=SECOND_HEAD, records=records))
+
+
+def test_a_withdrawal_in_one_cycle_does_not_settle_the_same_id_in_another() -> None:
+    def record(cycle: int, **over: Any) -> dict[str, Any]:
+        return {"cycle": cycle, "open_defects": [], **over}
+
+    records = [
+        record(1, open_defects=[_defect()]),
+        record(1, adjudicated=[{"id": "D1", "action": "WITHDRAW"}]),
+        record(2, open_defects=[_defect()]),
+        record(2, open_defects=[_defect(CODE, "D2")]),
+    ]
+    assert protocol.unsettled_retired_findings(records) == ["c2-D1"]
+    assert protocol.unsettled_retired_findings(records[:2]) == []
+    assert protocol.unsettled_retired_findings([record(1, open_defects=[_defect(".review-promotion")])]) == ["c1-D1"]
+    assert protocol.unsettled_retired_findings([]) == []

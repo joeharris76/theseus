@@ -11,7 +11,7 @@ from theseus_reviewer.diff import commentable_lines
 from theseus_reviewer.policy import Policy
 from theseus_reviewer.retry import INTEGRITY, MARKER_LIMIT, OVERSIZE, UNREPORTED
 from theseus_reviewer.selection import Attempt, Step
-from theseus_reviewer.verdict import Finding, PriorDefect, validate
+from theseus_reviewer.verdict import Finding, validate
 
 from .test_attempts import CHECKER, DIFF, HEAD, _finding, _plan, _v
 from .test_dispute_keyed_evidence import _dispute
@@ -908,34 +908,3 @@ def test_comment_delivery_does_not_call_a_same_line_re_report_an_open_thread(pol
     del plan["threaded"]
     final = _finalize(policy, plan, _located_verdict("not_fixed", 2))
     assert "(existing thread)" not in final.body and "Old" in final.body
-
-
-def test_a_conceded_withdrawal_of_a_retired_upstream_finding_is_recorded_and_posted_as_maintained(
-    policy: Policy,
-) -> None:
-    staged = ".review-promotion/new/src/theseus_reviewer/gate.py"
-    plan = _protocol_plan(
-        policy,
-        kind="follow-up",
-        round=2,
-        prior=[_prior("D1", file=staged), _prior("D2")],
-        changed=[CHECKER],
-        next_id=3,
-        forced=True,
-    )
-    plan["disputes"] = [_dispute("D1"), _dispute("D2")]
-    cited = "see pkg/kept.py:12 for proof"
-    verdict = {
-        **_v("s"),
-        "prior_defects": [
-            {"id": "D1", "status": "withdrawn", "evidence": cited, "concedes": True},
-            {"id": "D2", "status": "withdrawn", "evidence": cited, "concedes": True},
-        ],
-    }
-    final = _finalize(policy, plan, verdict)
-    shown = _dispositions(final)
-    assert shown["D1"] == f"(maintained): {cited}; {report.RETIRED_NOTE}"
-    assert shown["D2"] == f"(withdrawn): {cited}"
-    entry = PriorDefect("D1", "withdrawn", cited)
-    assert report.effective_status(plan, entry) == "not_fixed"
-    assert report.retired_upstream(plan, "D1") and not report.retired_upstream(plan, "D2")

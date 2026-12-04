@@ -1023,16 +1023,6 @@ def _without_files(text: str | None, paths: Sequence[str]) -> str | None:
     return None if set(hunk_index(kept)) & set(paths) else kept
 
 
-def _retired_open_findings(step: protocol.Round) -> list[str]:
-    if step.kind != protocol.FIRST or step.previous is None:
-        return []
-    return [
-        str(item["id"])
-        for item in step.previous.get("open_defects", ())
-        if promotion.is_staging_path(str(item.get("file", "")))
-    ]
-
-
 def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: RoundInputs, matchers: Matchers) -> int:
     lock_record, hold_reason = _local_lock_verification(plan, policy, inputs)
     if hold_reason is not None:
@@ -1040,6 +1030,20 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         return _finish_plan(out_dir, plan)
     if lock_record is not None:
         plan["promotion"] = dict(lock_record)
+    retired = protocol.unsettled_retired_findings(inputs.found.records)
+    if retired:
+        plan.update(
+            {
+                "decision": HOLD,
+                "decision_reason": (
+                    f"open finding(s) {', '.join(retired)} are on Theseus source, which this reviewer can no longer"
+                    " review, so no round can clear or drop them. If a finding is already escalated, an owner"
+                    f" adjudication clears it ({adjudication.GRAMMAR}); otherwise close this pull request and open a"
+                    " new one"
+                ),
+            }
+        )
+        return _finish_plan(out_dir, plan)
     eligible = _derived_eligibility(policy, inputs, matchers)
     recorded = (inputs.found.latest or {}).get("derived")
     if eligible is not None and recorded is not None and recorded["digest"] != eligible.entry.digest():
@@ -1089,18 +1093,6 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.disputes,
         derived_digest=derived_digest,
     )
-    retired = _retired_open_findings(step)
-    if retired:
-        plan.update(
-            {
-                "decision": HOLD,
-                "decision_reason": (
-                    f"open finding(s) {', '.join(retired)} on retired upstream source would be dropped by this new"
-                    " review round, which cannot read that source; an owner adjudication must close them first"
-                ),
-            }
-        )
-        return _finish_plan(out_dir, plan)
     settled = _settled_round(out_dir, plan, policy, step, found, inputs.deferred, inputs.marked)
     if settled is not None:
         return settled

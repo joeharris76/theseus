@@ -792,12 +792,6 @@ def judge(
             )
             for key, value in statuses.items()
         }
-    for item in prior:
-        if promotion.is_staging_path(str(item.get("file", ""))) and statuses.get(item["id"]) in (
-            FIXED,
-            WITHDRAWN,
-        ):
-            statuses[item["id"]] = NOT_FIXED
     carried = tuple(item for item in prior if statuses.get(item["id"], NOT_FIXED) == NOT_FIXED)
     fixed = tuple(item["id"] for item in prior if statuses.get(item["id"], NOT_FIXED) == FIXED)
     withdrawn = tuple(item["id"] for item in prior if statuses.get(item["id"]) == WITHDRAWN)
@@ -1003,6 +997,23 @@ def disputed_claims(plan: Mapping[str, Any]) -> dict[str, list[str]]:
             ]
         )
     return claims
+
+
+def unsettled_retired_findings(records: Iterable[Mapping[str, Any]]) -> list[str]:
+    held = list(records)
+    withdrawn = {
+        (record.get("cycle"), item["id"])
+        for record in held
+        for item in record.get("adjudicated") or ()
+        if isinstance(item, Mapping) and item.get("action") == adjudication.WITHDRAW
+    }
+    found: dict[tuple[Any, str], str] = {}
+    for record in held:
+        for item in record.get("open_defects") or ():
+            key = (record.get("cycle"), str(item.get("id")))
+            if promotion.is_staging_path(str(item.get("file", ""))) and key not in withdrawn:
+                found[key] = f"c{key[0]}-{key[1]}"
+    return sorted(found.values())
 
 
 def maintained_ids(latest: Mapping[str, Any]) -> frozenset[str]:
