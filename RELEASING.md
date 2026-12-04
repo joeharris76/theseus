@@ -12,6 +12,14 @@
 - Release builds run without App, tailnet or gateway credentials. Any publisher credential is available only to a publish step on the tagged `main` commit, never to fork PRs or candidate builds.
 - The first live Theseus gate depends on an owner-reviewed bootstrap source and committed lock, not on the release whose publication it protects.
 
+## Rollout check before a repository adopts a release
+
+Before each repository takes a release that stops reading Theseus source in lock-change reviews, the person adopting it:
+
+1. Lists that repository's open pull requests, including any that changed or reverted `.github/theseus-lock.json`, and reads each one's review records.
+2. Resolves every open finding on those pull requests that points at Theseus source (a `.review-promotion/` path) with the reviewer version currently pinned in that repository's lock, using the existing owner commands. No new adjudication code or override exists for this.
+3. Only then updates the lock. A finding left open on a path the reviewer can no longer read stays a prior defect on the next round.
+
 ## Procedure
 
 1. Confirm `main` CI is green at the intended head and every diff since the previous tag merged under the rule in [CONTRIBUTING.md](CONTRIBUTING.md).
