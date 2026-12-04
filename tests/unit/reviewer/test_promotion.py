@@ -308,7 +308,7 @@ def _preparation_inputs(
         "base_lock_text": None if bootstrap else json.dumps(base),
         "head_lock_text": json.dumps(head),
         "source_loader": lambda _repo, commit, _prefixes: new_tree if commit == SHA_B else old_tree,
-        "is_ancestor": lambda _ancestor, _descendant: True,
+        "is_ancestor": lambda _repo, _ancestor, _descendant: True,
         "artifact_loader": lambda url: dependency if "pyyaml" in url else wheel,
         "rules": PromotionRules(
             repository="joeharris76/theseus",
@@ -462,7 +462,7 @@ def test_ci_bootstrap_reads_authenticated_comments_and_holds_on_fetch_failure(
     monkeypatch.setattr(github, "get_paginated", comments)
     monkeypatch.setattr(promotion, "default_source_loader", lambda: inputs["source_loader"])
     monkeypatch.setattr(promotion, "default_artifact_loader", lambda: inputs["artifact_loader"])
-    monkeypatch.setattr(promotion, "ci_ancestor_check", lambda _repo: inputs["is_ancestor"])
+    monkeypatch.setattr(promotion, "ci_ancestor_check", lambda: inputs["is_ancestor"])
     record, reason = cli._ci_lock_verification(
         inputs["repo"],
         {"pr": 7, "base_sha": SHA_C, "head_sha": SHA_A},
@@ -622,7 +622,7 @@ def test_local_lock_renames_resolve_only_canonical_base_and_head(
     monkeypatch.setenv("REVIEW_LOCAL_ROOT", str(tmp_path))
     monkeypatch.setattr(promotion, "default_source_loader", lambda **_kwargs: inputs["source_loader"])
     monkeypatch.setattr(promotion, "default_artifact_loader", lambda: inputs["artifact_loader"])
-    monkeypatch.setattr(promotion, "local_ancestor_check", lambda _root: inputs["is_ancestor"])
+    monkeypatch.setattr(promotion, "local_ancestor_check", lambda _root, _repo: inputs["is_ancestor"])
     files = [ChangedFile.from_api({"filename": new_path, "previous_filename": old_path, "status": "renamed"})]
     round_inputs = cli.RoundInputs(
         files=files,
@@ -982,3 +982,101 @@ def test_a_wheel_with_extra_package_files_is_refused() -> None:
     inputs["artifact_loader"] = lambda url: other if "theseus" in url and "pyyaml" not in url else original(url)
     with pytest.raises(promotion.PromotionError, match="file list does not match"):
         promotion.verify_lock_change(**inputs)
+
+
+def _facts(**broken: bool) -> Any:
+    def check(_repo: str, ancestor: str, descendant: str) -> bool:
+        if descendant == promotion.DEFAULT_BRANCH:
+            return not broken.get("unmerged")
+        if "v0.2.0" in (ancestor, descendant):
+            return not broken.get("wrong_tag")
+        if ancestor == SHA_C:
+            return not broken.get("downgrade")
+        return True
+
+    return check
+
+
+def test_a_lock_change_at_the_tagged_default_branch_commit_descending_from_the_base_is_verified() -> None:
+    inputs = {**_preparation_inputs(), "is_ancestor": _facts()}
+    assert promotion.verify_lock_change(**inputs) is not None
+
+
+@pytest.mark.parametrize(
+    ("broken", "match"),
+    [
+        ("unmerged", "is not on the default branch"),
+        ("wrong_tag", "is not the commit tag v0.2.0 points to"),
+        ("downgrade", "is not a descendant of the locked"),
+    ],
+)
+def test_a_lock_change_with_unproven_provenance_is_refused(broken: str, match: str) -> None:
+    inputs = {**_preparation_inputs(), "is_ancestor": _facts(**{broken: True})}
+    with pytest.raises(promotion.PromotionError, match=match):
+        promotion.verify_lock_change(**inputs)
+
+
+def test_a_failing_compare_api_refuses_the_lock_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    from theseus_reviewer import github
+
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        raise github.GitHubError("gh: Not Found (HTTP 404)")
+
+    monkeypatch.setattr(github, "get_json", fail)
+    inputs = {**_preparation_inputs(), "is_ancestor": promotion.ci_ancestor_check()}
+    with pytest.raises(promotion.PromotionError, match="is not on the default branch"):
+        promotion.verify_lock_change(**inputs)
+
+
+def test_the_compare_seam_resolves_the_default_branch_and_trusts_only_ahead_or_identical(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from theseus_reviewer import github
+
+    seen: list[str] = []
+    status = {"value": "ahead"}
+
+    def fetch(endpoint: str) -> dict[str, Any]:
+        seen.append(endpoint)
+        return {"default_branch": "trunk"} if endpoint.endswith("/theseus") else {"status": status["value"]}
+
+    monkeypatch.setattr(github, "get_json", fetch)
+    check = promotion.ci_ancestor_check()
+    assert check("joeharris76/theseus", SHA_A, promotion.DEFAULT_BRANCH)
+    assert seen[-1] == f"repos/joeharris76/theseus/compare/{SHA_A}...trunk"
+    for value in ("behind", "diverged"):
+        status["value"] = value
+        assert not check("joeharris76/theseus", SHA_A, SHA_B)
+    assert check("joeharris76/theseus", SHA_A, SHA_A)
+
+
+def test_the_path_map_keeps_the_longest_prefix_and_drops_unrelated_files() -> None:
+    files = {
+        "pkg/a.py": b"a",
+        "pkg/sub/b.py": b"b",
+        "pkg/sub": b"file named like the nested directory",
+        "other/c.py": b"c",
+        "pkgx/d.py": b"d",
+    }
+    mapped = promotion.apply_path_map(files, {"pkg": "dst", "pkg/sub": "deep"})
+    assert mapped == {"dst/a.py": b"a", "deep/b.py": b"b", "deep": b"file named like the nested directory"}
+
+
+def test_a_path_map_that_collides_after_mapping_is_refused() -> None:
+    with pytest.raises(promotion.PromotionError, match="collides"):
+        promotion.apply_path_map({"a/x.py": b"1", "b/x.py": b"2"}, {"a": "dst", "b": "dst"})
+
+
+def test_a_bootstrap_with_two_spellings_of_one_path_map_source_is_rejected() -> None:
+    colliding = _lock_payload(
+        bootstrap={
+            "baseline_repo": "BenchBox-dev/BenchBox",
+            "baseline_commit": SHA_A,
+            "baseline_source_sha256": "1" * 64,
+            "path_map": {"pkg/a": "dst/one", "pkg/a/": "dst/two"},
+            "reviewer": "joeharris76",
+            "approved_head": SHA_B,
+        }
+    )
+    with pytest.raises(promotion.PromotionError, match="duplicate bootstrap path_map"):
+        promotion.parse_lock(json.dumps(colliding))

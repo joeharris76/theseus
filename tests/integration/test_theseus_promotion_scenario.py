@@ -53,6 +53,7 @@ def _register_release(
     harness: Harness, version: str, commit: str, files: dict[str, bytes]
 ) -> tuple[str, str, list[str], str, list[dict[str, Any]]]:
     harness.github.add_tarball("joeharris76/theseus", commit, files)
+    harness.github.add_release("joeharris76/theseus", f"v{version}", commit)
     wheel_bytes, wheel_sha = _build_wheel("theseus-reviewer", version, files)
     urls = [
         f"https://github.com/joeharris76/theseus/releases/download/v{version}/theseus_reviewer-{version}-py3-none-any.whl",

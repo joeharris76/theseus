@@ -589,14 +589,21 @@ def fetch_bump_refusals(
         return [f"omp pin bump evidence could not be verified: {exc}"]
 
 
-def _token_ancestor_check(token: str, repo: str) -> Callable[[str, str], bool]:
-    def check(ancestor: str, descendant: str) -> bool:
+def _token_ancestor_check(token: str) -> Callable[[str, str, str], bool]:
+    from . import promotion
+
+    def check(repo: str, ancestor: str, descendant: str) -> bool:
         if ancestor == descendant:
             return True
-        comparison = _request(
-            token,
-            f"{API_ROOT}/repos/{repo}/compare/{urllib.parse.quote(ancestor, safe='')}...{urllib.parse.quote(descendant, safe='')}",
-        )
+        try:
+            if descendant == promotion.DEFAULT_BRANCH:
+                descendant = _request(token, f"{API_ROOT}/repos/{repo}")["default_branch"]
+            comparison = _request(
+                token,
+                f"{API_ROOT}/repos/{repo}/compare/{urllib.parse.quote(ancestor, safe='')}...{urllib.parse.quote(descendant, safe='')}",
+            )
+        except (CheckError, KeyError, TypeError):
+            return False
         return isinstance(comparison, dict) and comparison.get("status") in ("ahead", "identical")
 
     return check
@@ -656,7 +663,7 @@ def fetch_promotion_refusals(
         review_login=review_login,
         rules=rules,
         comments=comments,
-        is_ancestor=_token_ancestor_check(token, repo),
+        is_ancestor=_token_ancestor_check(token),
         base_sha=pull["base"].get("sha"),
         matcher_sha256_at_head=matcher_sha256,
         expected_run_uuid=expected_uuid,

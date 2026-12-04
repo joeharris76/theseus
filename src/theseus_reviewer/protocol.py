@@ -112,6 +112,7 @@ OPTIONAL_RECORD_KEYS = frozenset(
         "derived",
     }
 )
+RETIRED_STAGING_PREFIX = ".review-promotion/"
 CLAIMED_TITLE_PREFIX = "(claimed "
 DEFECT_KEYS = ("id", "severity", "file", "line", "end_line", "title")
 
@@ -792,6 +793,12 @@ def judge(
             )
             for key, value in statuses.items()
         }
+    for item in prior:
+        if str(item.get("file", "")).startswith(RETIRED_STAGING_PREFIX) and statuses.get(item["id"]) in (
+            FIXED,
+            WITHDRAWN,
+        ):
+            statuses[item["id"]] = NOT_FIXED
     carried = tuple(item for item in prior if statuses.get(item["id"], NOT_FIXED) == NOT_FIXED)
     fixed = tuple(item["id"] for item in prior if statuses.get(item["id"], NOT_FIXED) == FIXED)
     withdrawn = tuple(item["id"] for item in prior if statuses.get(item["id"]) == WITHDRAWN)

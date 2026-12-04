@@ -265,3 +265,21 @@ def test_a_carried_lock_change_records_evidence_verified_for_the_new_head(
     assert second["decision"] == "carry"
     body = report.carried(second).body
     assert protocol.decode_marker(body)["promotion"] == _evidence(SECOND_HEAD)
+
+
+@pytest.mark.parametrize("claimed", ["fixed", "withdrawn"])
+def test_a_retired_upstream_finding_stays_open_whatever_the_reviewer_says(
+    policy: Policy, tmp_path: Path, claimed: str
+) -> None:
+    from .test_attempts import _v
+    from .test_rounds import _final, _follow_up, _prior, _with_priors
+    from .test_rounds import _record as _recorded
+
+    staged = ".review-promotion/new/src/theseus_reviewer/gate.py"
+    plan = _follow_up(policy, [_prior("D1", file=staged), _prior("D2")], [CODE])
+    verdict = _with_priors(_v("s"), D1=claimed, D2="fixed")
+    verdict["prior_defects"][0]["concedes"] = True if claimed == "withdrawn" else False
+    final = _final(policy, tmp_path, plan, verdict)
+    record = _recorded(final)
+    assert [item["id"] for item in record["open_defects"]] == ["D1"]
+    assert record["decision"] == protocol.SHIP_WITH_FIXES

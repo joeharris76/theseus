@@ -94,6 +94,7 @@ class FakeGitHub:
         self.auto_merges: list[dict[str, Any]] = []
         self.failures: list[Failure] = []
         self.tarballs: dict[tuple[str, str], bytes] = {}
+        self.external_history: dict[str, dict[str, Any]] = {}
         self.assets: dict[str, bytes] = {}
         self.unhandled: list[str] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
@@ -399,6 +400,8 @@ class FakeGitHub:
             ("POST", "/graphql", lambda request, match: (200, self.graphql(request.json(), request.token), {})),
             ("GET", "/user", lambda request, match: (200, {**ACCOUNTS[request.token], "id": 1}, {})),
             ("GET", r"/repos/([^/]+/[^/]+)/tarball/([0-9a-f]{40})", self._external_tarball),
+            ("GET", r"/repos/([^/]+/[^/]+)", self._external_repo),
+            ("GET", r"/repos/([^/]+/[^/]+)/compare/(.+?)\.\.\.(.+)", self._external_compare),
             ("GET", r"/_assets(/.+)", self._mirrored_asset),
         ]
 
@@ -470,6 +473,40 @@ class FakeGitHub:
         except subprocess.CalledProcessError:
             return 404, {"message": "Not Found"}, {}
         return 200, data, {"Content-Type": "text/plain; charset=utf-8"}
+
+    def add_release(self, repo_slug: str, tag: str, commit_sha: str, *, merged: bool = True) -> None:
+        with self.lock:
+            history = self.external_history.setdefault(repo_slug.lower(), {"lineage": [], "tags": {}})
+            if merged:
+                history["lineage"].append(commit_sha)
+            history["tags"][tag] = commit_sha
+
+    def _external_repo(self, _request: Request, match: re.Match[str]) -> Response:
+        if match[1].lower() not in self.external_history:
+            return 404, {"message": "Not Found"}, {}
+        return 200, {"full_name": match[1], "default_branch": "main"}, {}
+
+    def _external_compare(self, _request: Request, match: re.Match[str]) -> Response:
+        history = self.external_history.get(match[1].lower())
+        if history is None:
+            return 404, {"message": "Not Found"}, {}
+        lineage = history["lineage"]
+
+        def resolve(ref: str) -> str:
+            if ref == "main":
+                return lineage[-1]
+            return history["tags"].get(ref, ref)
+
+        base, head = resolve(match[2]), resolve(match[3])
+        if base == head:
+            status = "identical"
+        elif base in lineage and head in lineage:
+            status = "ahead" if lineage.index(base) < lineage.index(head) else "behind"
+        elif base in lineage or head in lineage or {base, head} <= set(history["tags"].values()):
+            status = "diverged"
+        else:
+            return 404, {"message": "Not Found"}, {}
+        return 200, {"status": status}, {}
 
     def _external_tarball(self, _request: Request, match: re.Match[str]) -> Response:
         key = (match[1].lower(), match[2])

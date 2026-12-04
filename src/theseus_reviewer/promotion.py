@@ -74,7 +74,8 @@ BOOTSTRAP_KEYS = frozenset(
 
 SourceLoader = Callable[[str, str, tuple[str, ...] | None], dict[str, bytes]]
 ArtifactLoader = Callable[[str], bytes]
-AncestorCheck = Callable[[str, str], bool]
+AncestorCheck = Callable[[str, str, str], bool]
+DEFAULT_BRANCH = "@default"
 WorkflowLoader = Callable[[str], Mapping[str, str]]
 
 
@@ -764,17 +765,20 @@ def verify_lock_artifacts(
             verify_wheel_record(dep_entries, dep.name, dep.version)
 
 
-def ci_ancestor_check(repo: str) -> AncestorCheck:
-    def check(ancestor: str, descendant: str) -> bool:
-        if ancestor == descendant:
-            return True
-        try:
-            comparison = github.get_json(f"repos/{repo}/compare/{ancestor}...{descendant}")
-        except (github.GitHubError, ValueError):
-            return False
-        return comparison.get("status") in ("ahead", "identical")
+def _compare_ancestor(repo: str, ancestor: str, descendant: str) -> bool:
+    if ancestor == descendant:
+        return True
+    try:
+        if descendant == DEFAULT_BRANCH:
+            descendant = github.get_json(f"repos/{repo}")["default_branch"]
+        comparison = github.get_json(f"repos/{repo}/compare/{ancestor}...{descendant}")
+    except (github.GitHubError, ValueError, KeyError, TypeError):
+        return False
+    return comparison.get("status") in ("ahead", "identical")
 
-    return check
+
+def ci_ancestor_check() -> AncestorCheck:
+    return _compare_ancestor
 
 
 def local_workflow_loader(git_root: Path) -> WorkflowLoader:
@@ -823,8 +827,10 @@ def ci_workflow_loader(repo: str) -> WorkflowLoader:
     return load
 
 
-def local_ancestor_check(git_root: Path) -> AncestorCheck:
-    def check(ancestor: str, descendant: str) -> bool:
+def local_ancestor_check(git_root: Path, local_repo: str) -> AncestorCheck:
+    def check(repo: str, ancestor: str, descendant: str) -> bool:
+        if repo.casefold() != local_repo.casefold() or descendant == DEFAULT_BRANCH:
+            return _compare_ancestor(repo, ancestor, descendant)
         result = subprocess.run(
             ["git", "-C", str(git_root), "merge-base", "--is-ancestor", ancestor, descendant],
             capture_output=True,
@@ -833,6 +839,24 @@ def local_ancestor_check(git_root: Path) -> AncestorCheck:
         return result.returncode == 0
 
     return check
+
+
+def provenance_refusals(
+    head_lock: TheseusLock, base_lock: TheseusLock | None, is_ancestor: AncestorCheck | None
+) -> list[str]:
+    if is_ancestor is None:
+        return ["theseus source provenance cannot be verified"]
+    repo, commit, tag = head_lock.repository, head_lock.source_commit, f"v{head_lock.version}"
+    reasons: list[str] = []
+    if not is_ancestor(repo, commit, DEFAULT_BRANCH):
+        reasons.append(f"theseus source_commit {commit[:12]} is not on the default branch of {repo}")
+    if not (is_ancestor(repo, tag, commit) and is_ancestor(repo, commit, tag)):
+        reasons.append(f"theseus source_commit {commit[:12]} is not the commit tag {tag} points to")
+    if base_lock is not None and not is_ancestor(repo, base_lock.source_commit, commit):
+        reasons.append(
+            f"theseus source_commit {commit[:12]} is not a descendant of the locked {base_lock.source_commit[:12]}"
+        )
+    return reasons
 
 
 def _validate_bootstrap_against_policy(
@@ -862,7 +886,7 @@ def _validate_bootstrap_against_policy(
         reasons.append("bootstrap path_map does not match the configured bootstrap_path_map")
     if bootstrap.reviewer not in rules.bootstrap_reviewers:
         reasons.append("bootstrap reviewer is not in the configured bootstrap_reviewers")
-    if is_ancestor is not None and base_sha is not None and not is_ancestor(bootstrap.baseline_commit, base_sha):
+    if is_ancestor is not None and base_sha is not None and not is_ancestor(repo, bootstrap.baseline_commit, base_sha):
         reasons.append("bootstrap baseline_commit is not an ancestor of the base branch")
     if approval_comments is not None and not reasons:
         reasons.extend(bootstrap_approval_refusals(approval_comments, head_lock, rules.bootstrap_reviewers))
@@ -1215,6 +1239,7 @@ def refusals(
         base_sha=base_sha,
     )
     reasons.extend(baseline_reasons)
+    reasons.extend(provenance_refusals(head_lock, base_lock, is_ancestor))
     if expected is None:
         return True, reasons
     if head_lock.matcher is not None and matcher_sha256_at_head != head_lock.matcher.sha256:
@@ -1282,6 +1307,8 @@ def verify_lock_change(
         )
         if lock_digest(base_lock) == lock_digest(head_lock):
             return None
+        provenance = provenance_refusals(head_lock, base_lock, is_ancestor)
+        _require(not provenance, "; ".join(provenance))
         old_tree = source_loader(base_lock.repository, base_lock.source_commit, None)
         _require(
             tree_sha256(old_tree) == base_lock.source_sha256,
@@ -1301,6 +1328,8 @@ def verify_lock_change(
             approval_comments=approval_comments,
         )
         _require(not bootstrap_errors, "; ".join(bootstrap_errors))
+        provenance = provenance_refusals(head_lock, None, is_ancestor)
+        _require(not provenance, "; ".join(provenance))
         bootstrap = head_lock.bootstrap
         assert bootstrap is not None
         raw_baseline = source_loader(bootstrap.baseline_repo, bootstrap.baseline_commit, tuple(bootstrap.path_map))

@@ -196,6 +196,12 @@ def _pull(
     }
 
 
+def _ancestry(ancestor: Any) -> Any:
+    if callable(ancestor):
+        return ancestor
+    return lambda _repo, _anc, _desc: ancestor
+
+
 def _evaluate_gate(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -206,7 +212,7 @@ def _evaluate_gate(
     comments: list[dict[str, Any]] | None = None,
     files: list[str] | None = None,
     head_repo: str = "BenchBox-dev/BenchBox",
-    ancestor: bool = True,
+    ancestor: Any = True,
     matcher_bytes: bytes | None = None,
     bootstrap_baseline_commit: str | None = None,
     bootstrap_path_map: dict[str, str] | None = None,
@@ -229,7 +235,7 @@ def _evaluate_gate(
         return None
 
     monkeypatch.setattr(review_check, "fetch_optional_bytes", fake_optional_bytes)
-    monkeypatch.setattr(review_check, "_token_ancestor_check", lambda _tok, _repo: lambda _anc, _desc: ancestor)
+    monkeypatch.setattr(review_check, "_token_ancestor_check", lambda _tok: _ancestry(ancestor))
     pull = _pull(head_repo=head_repo, changed=len(chosen_files))
     used_reviews = [] if reviews is None else reviews
     used_statuses = [_status()] if statuses is None else statuses
@@ -688,3 +694,48 @@ def test_a_carried_decision_passes_only_with_evidence_verified_for_this_head(mon
     stale = _promo_dict(old_source_sha256="0" * 64)
     status, message = _evaluate_gate(monkeypatch, reviews=[_review(promo=stale, **carried)], comments=[_standin()])
     assert status == review_check.WAITING and "source hashes do not match" in message
+
+
+def _facts(*, on_default: bool = True, at_tag: bool = True, descends: bool = True, broken: bool = False) -> Any:
+    def check(_repo: str, ancestor: str, descendant: str) -> bool:
+        if broken:
+            return False
+        if descendant == promotion.DEFAULT_BRANCH:
+            return on_default
+        if ancestor == "v0.2.0" or descendant == "v0.2.0":
+            return at_tag
+        if ancestor == OLD_SRC_COMMIT:
+            return descends
+        return True
+
+    return check
+
+
+def test_a_lock_change_on_the_default_branch_at_its_tag_descending_from_the_base_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status, _ = _evaluate_gate(monkeypatch, ancestor=_facts(), reviews=[_review(promo=_promo_dict())])
+    assert status == review_check.PASS
+
+
+@pytest.mark.parametrize(
+    ("facts", "fragment"),
+    [
+        ({"on_default": False}, "is not on the default branch"),
+        ({"at_tag": False}, "is not the commit tag v0.2.0 points to"),
+        ({"descends": False}, "is not a descendant of the locked"),
+        ({"broken": True}, "is not on the default branch"),
+    ],
+    ids=["unmerged", "wrong-tag", "downgrade", "api-failure"],
+)
+def test_the_gate_repeats_the_provenance_checks_and_refuses_what_it_cannot_verify(
+    monkeypatch: pytest.MonkeyPatch, facts: dict[str, bool], fragment: str
+) -> None:
+    status, message = _evaluate_gate(monkeypatch, ancestor=_facts(**facts), comments=[_standin()])
+    assert status == review_check.WAITING
+    assert "theseus promotion refused" in message and fragment in message
+
+
+def test_provenance_that_cannot_be_checked_is_refused() -> None:
+    lock = promotion.parse_lock(HEAD_LOCK)
+    assert promotion.provenance_refusals(lock, None, None) == ["theseus source provenance cannot be verified"]
