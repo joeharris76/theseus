@@ -1152,7 +1152,10 @@ def _reads(pulls: Any, statuses: dict[str, Any], trees: dict[str, Any] | None = 
         outcome = statuses.get(sha, [])
         if isinstance(outcome, Exception):
             raise outcome
-        return outcome
+        if not isinstance(outcome, list):
+            return outcome
+        page = int(path.rsplit("page=", 1)[1])
+        return outcome[(page - 1) * 100 : page * 100]
 
     return read
 
@@ -1179,6 +1182,24 @@ def test_a_squash_merge_is_proven_by_the_gate_success_of_the_pull_request_head()
 def test_only_the_gate_statuses_posted_by_the_merge_count(statuses: list[dict[str, Any]]) -> None:
     proven = promotion.gate_proof_from(_reads([_merged_pull()], {PR_HEAD: statuses}))
     assert proven(REPO, SQUASH, APP) is True
+
+
+def test_the_pre_merge_success_is_found_behind_a_hundred_later_statuses() -> None:
+    later = [_app_status(state="failure", id=1000 - number, created_at="2026-12-03T11:00:00Z") for number in range(100)]
+    reads = _reads([_merged_pull()], {PR_HEAD: [*later, _app_status()]})
+    assert promotion.gate_proof_from(reads)(REPO, SQUASH, APP) is True
+    reads = _reads([_merged_pull()], {PR_HEAD: [*later, _app_status(state="failure")]})
+    assert promotion.gate_proof_from(reads)(REPO, SQUASH, APP) is False
+
+
+def test_a_status_search_beyond_the_page_cap_is_unavailable_never_a_pass() -> None:
+    later = [
+        _app_status(state="failure", id=100_000 - number, created_at="2026-12-03T11:00:00Z")
+        for number in range(promotion.MAX_STATUS_PAGES * 100)
+    ]
+    reads = _reads([_merged_pull()], {PR_HEAD: [*later, _app_status()]})
+    with pytest.raises(promotion.ProvenanceUnavailable, match="pages of statuses"):
+        promotion.gate_proof_from(reads)(REPO, SQUASH, APP)
 
 
 def test_a_squash_whose_tree_differs_from_the_gated_head_is_not_proven() -> None:

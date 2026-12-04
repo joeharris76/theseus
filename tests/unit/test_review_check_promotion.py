@@ -872,7 +872,7 @@ def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monke
                     "base": {"ref": "main", "repo": {"default_branch": "main"}},
                 }
             ],
-            f"/repos/{repo}/commits/{head}/statuses?per_page=100": [status],
+            f"/repos/{repo}/commits/{head}/statuses?per_page=100&page=1": [status],
             f"/repos/{repo}/git/commits/{squash}": {"tree": {"sha": "a" * 40}},
             f"/repos/{repo}/git/commits/{head}": {"tree": {"sha": "a" * 40}},
         }
@@ -881,7 +881,7 @@ def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monke
     proof = review_check._token_gate_proof("tok")
     assert proof(repo, squash, "theseus-review") is True
     assert proof(repo, squash, "another-app") is False
-    status_route = f"/repos/{repo}/commits/{head}/statuses?per_page=100"
+    status_route = f"/repos/{repo}/commits/{head}/statuses?per_page=100&page=1"
     fake.routes[status_route] = [{**status, "created_at": "2026-12-03T10:00:01Z"}]
     assert proof(repo, squash, "theseus-review") is False
     fake.routes[status_route] = [status, {**status, "id": 2, "state": "failure", "created_at": "2026-12-03T11:00:00Z"}]
@@ -900,3 +900,34 @@ def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monke
     monkeypatch.setattr(review_check.transient_reads, "open_read", broken)
     with pytest.raises(promotion.ProvenanceUnavailable):
         proof(repo, squash, "theseus-review")
+
+
+def test_the_gate_pages_through_the_statuses_to_the_pre_merge_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = "joeharris76/theseus"
+    squash, head = "5" * 40, "6" * 40
+    app = {"login": "theseus-review[bot]", "type": "Bot"}
+    success = {"id": 1, "context": "review-gate", "state": "success", "creator": app}
+    later = [
+        {**success, "id": 1000 - number, "state": "failure", "created_at": "2026-12-03T11:00:00Z"}
+        for number in range(100)
+    ]
+    base = f"/repos/{repo}"
+    fake = _FakeGitHub(
+        {
+            f"{base}/commits/{squash}/pulls?per_page=100": [
+                {
+                    "merged_at": "2026-12-03T10:00:00Z",
+                    "merge_commit_sha": squash,
+                    "head": {"sha": head},
+                    "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                }
+            ],
+            f"{base}/git/commits/{squash}": {"tree": {"sha": "a" * 40}},
+            f"{base}/git/commits/{head}": {"tree": {"sha": "a" * 40}},
+            f"{base}/commits/{head}/statuses?per_page=100&page=1": later,
+            f"{base}/commits/{head}/statuses?per_page=100&page=2": [{**success, "created_at": "2026-12-03T09:00:00Z"}],
+        }
+    )
+    monkeypatch.setattr(review_check.transient_reads, "open_read", fake)
+    assert review_check._token_gate_proof("tok")(repo, squash, "theseus-review") is True
+    assert fake.urls[-1].endswith("page=2")

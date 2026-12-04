@@ -77,6 +77,8 @@ ArtifactLoader = Callable[[str], bytes]
 AncestorCheck = Callable[[str, str, str], bool]
 GateProof = Callable[[str, str, str], bool]
 SOURCE_GATE_CONTEXT = "review-gate"
+STATUS_PAGE_SIZE = 100
+MAX_STATUS_PAGES = 10
 DEFAULT_BRANCH = "@default"
 WorkflowLoader = Callable[[str], Mapping[str, str]]
 
@@ -801,6 +803,31 @@ def _status_time(value: Any) -> datetime:
     return moment
 
 
+def _gate_status_at_merge(
+    read: Callable[[str], Any], repo: str, head: str, login: str, merged_at: datetime
+) -> Mapping[str, Any] | None:
+    best: tuple[datetime, int] | None = None
+    found: Mapping[str, Any] | None = None
+    for page in range(1, MAX_STATUS_PAGES + 1):
+        statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page={STATUS_PAGE_SIZE}&page={page}")
+        if not isinstance(statuses, list):
+            raise TypeError("the status list is not a list")
+        for item in statuses:
+            if not (
+                isinstance(item, Mapping)
+                and item.get("context") == SOURCE_GATE_CONTEXT
+                and github.is_app_status(item, login)
+            ):
+                continue
+            moment = _status_time(item["created_at"])
+            key = (moment, item.get("id") or 0)
+            if moment <= merged_at and (best is None or key > best):
+                best, found = key, item
+        if found is not None or len(statuses) < STATUS_PAGE_SIZE:
+            return found
+    raise ProvenanceUnavailable(f"{repo} {head[:12]}: more than {MAX_STATUS_PAGES} pages of statuses to search")
+
+
 def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
     def proven(repo: str, commit: str, login: str) -> bool:
         try:
@@ -818,23 +845,8 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
             for head, merged_at in heads:
                 if _tree_sha(read, repo, head) != _tree_sha(read, repo, commit):
                     continue
-                statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page=100")
-                if not isinstance(statuses, list):
-                    raise TypeError("the status list is not a list")
-                own = [
-                    item
-                    for item in statuses
-                    if isinstance(item, Mapping)
-                    and item.get("context") == SOURCE_GATE_CONTEXT
-                    and github.is_app_status(item, login)
-                ]
-                before = [(_status_time(item["created_at"]), item.get("id") or 0, item) for item in own]
-                latest = max(
-                    ((moment, number, item) for moment, number, item in before if moment <= merged_at),
-                    key=lambda entry: entry[:2],
-                    default=None,
-                )
-                if latest is not None and latest[2].get("state") == "success":
+                latest = _gate_status_at_merge(read, repo, head, login, merged_at)
+                if latest is not None and latest.get("state") == "success":
                     return True
         except (github.GitHubError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ProvenanceUnavailable(f"{repo} {commit[:12]}: {exc}") from exc
