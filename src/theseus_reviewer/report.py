@@ -10,6 +10,7 @@ from . import (
     dedup,
     derived,
     layout,
+    promotion,
     protocol,
     providers,
     redaction_check,
@@ -693,7 +694,19 @@ def disposition_label(status: str) -> str:
     return {"not_fixed": "maintained", "withdrawn": "withdrawn", "fixed": "fixed"}.get(status, status)
 
 
+RETIRED_NOTE = "a finding on retired upstream source stays open: only an owner adjudication can close it"
+
+
+def retired_upstream(plan: Mapping[str, Any], defect_id: str) -> bool:
+    return any(
+        item.get("id") == defect_id and promotion.is_staging_path(str(item.get("file", "")))
+        for item in (plan.get("protocol") or {}).get("prior") or ()
+    )
+
+
 def effective_status(plan: Mapping[str, Any], entry: PriorDefect) -> str:
+    if entry.status in (protocol.FIXED, protocol.WITHDRAWN) and retired_upstream(plan, entry.id):
+        return protocol.NOT_FIXED
     forced = bool((plan.get("protocol") or {}).get("forced"))
     if forced and entry.status == protocol.FIXED:
         return protocol.NOT_FIXED
@@ -722,6 +735,8 @@ def _dispositions(plan: Mapping[str, Any], verdict: Verdict | None, evidence_cap
                 entry.evidence if evidence_cap is None else _cut(entry.evidence, evidence_cap)
             )
             suffix = f": {shown}" if shown else ""
+            if retired_upstream(plan, entry.id):
+                suffix = f"{suffix}; {RETIRED_NOTE}" if suffix else f": {RETIRED_NOTE}"
             lines.append(f"- {dispute['id']} ({disposition_label(effective_status(plan, entry))}){suffix}")
     return _section("Dispute dispositions", lines)
 

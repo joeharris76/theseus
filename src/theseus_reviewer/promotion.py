@@ -98,6 +98,10 @@ class PromotionError(ValueError):
     pass
 
 
+class ProvenanceUnavailable(PromotionError):
+    pass
+
+
 @dataclass(frozen=True)
 class DependencyLock:
     name: str
@@ -772,8 +776,8 @@ def _compare_ancestor(repo: str, ancestor: str, descendant: str) -> bool:
         if descendant == DEFAULT_BRANCH:
             descendant = github.get_json(f"repos/{repo}")["default_branch"]
         comparison = github.get_json(f"repos/{repo}/compare/{ancestor}...{descendant}")
-    except (github.GitHubError, ValueError, KeyError, TypeError):
-        return False
+    except (github.GitHubError, ValueError, KeyError, TypeError) as exc:
+        raise ProvenanceUnavailable(f"{repo} {ancestor[:12]}...{descendant[:12]}: {exc}") from exc
     return comparison.get("status") in ("ahead", "identical")
 
 
@@ -848,14 +852,17 @@ def provenance_refusals(
         return ["theseus source provenance cannot be verified"]
     repo, commit, tag = head_lock.repository, head_lock.source_commit, f"v{head_lock.version}"
     reasons: list[str] = []
-    if not is_ancestor(repo, commit, DEFAULT_BRANCH):
-        reasons.append(f"theseus source_commit {commit[:12]} is not on the default branch of {repo}")
-    if not (is_ancestor(repo, tag, commit) and is_ancestor(repo, commit, tag)):
-        reasons.append(f"theseus source_commit {commit[:12]} is not the commit tag {tag} points to")
-    if base_lock is not None and not is_ancestor(repo, base_lock.source_commit, commit):
-        reasons.append(
-            f"theseus source_commit {commit[:12]} is not a descendant of the locked {base_lock.source_commit[:12]}"
-        )
+    try:
+        if not is_ancestor(repo, commit, DEFAULT_BRANCH):
+            reasons.append(f"theseus source_commit {commit[:12]} is not on the default branch of {repo}")
+        if not (is_ancestor(repo, tag, commit) and is_ancestor(repo, commit, tag)):
+            reasons.append(f"theseus source_commit {commit[:12]} is not the commit tag {tag} points to")
+        if base_lock is not None and not is_ancestor(repo, base_lock.source_commit, commit):
+            reasons.append(
+                f"theseus source_commit {commit[:12]} is not a descendant of the locked {base_lock.source_commit[:12]}"
+            )
+    except ProvenanceUnavailable as exc:
+        return [f"theseus source provenance could not be verified: {exc}"]
     return reasons
 
 
@@ -886,8 +893,12 @@ def _validate_bootstrap_against_policy(
         reasons.append("bootstrap path_map does not match the configured bootstrap_path_map")
     if bootstrap.reviewer not in rules.bootstrap_reviewers:
         reasons.append("bootstrap reviewer is not in the configured bootstrap_reviewers")
-    if is_ancestor is not None and base_sha is not None and not is_ancestor(repo, bootstrap.baseline_commit, base_sha):
-        reasons.append("bootstrap baseline_commit is not an ancestor of the base branch")
+    if is_ancestor is not None and base_sha is not None:
+        try:
+            if not is_ancestor(repo, bootstrap.baseline_commit, base_sha):
+                reasons.append("bootstrap baseline_commit is not an ancestor of the base branch")
+        except ProvenanceUnavailable as exc:
+            reasons.append(f"bootstrap baseline ancestry could not be verified: {exc}")
     if approval_comments is not None and not reasons:
         reasons.extend(bootstrap_approval_refusals(approval_comments, head_lock, rules.bootstrap_reviewers))
     return reasons
@@ -1036,8 +1047,12 @@ def executed_surface(
     return frozenset(surface)
 
 
+def is_staging_path(path: str) -> bool:
+    return path == STAGED_PROMOTION_DIR or path.startswith(f"{STAGED_PROMOTION_DIR}/")
+
+
 def has_planted_promotion_path(paths: Iterable[str]) -> bool:
-    return any(path == STAGED_PROMOTION_DIR or path.startswith(f"{STAGED_PROMOTION_DIR}/") for path in paths)
+    return any(is_staging_path(path) for path in paths)
 
 
 def valid_promotion_record(value: Any) -> bool:

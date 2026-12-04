@@ -1024,7 +1024,31 @@ def test_a_failing_compare_api_refuses_the_lock_change(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(github, "get_json", fail)
     inputs = {**_preparation_inputs(), "is_ancestor": promotion.ci_ancestor_check()}
-    with pytest.raises(promotion.PromotionError, match="is not on the default branch"):
+    with pytest.raises(promotion.PromotionError, match="provenance could not be verified"):
+        promotion.verify_lock_change(**inputs)
+
+
+def test_a_lock_pinning_a_later_default_branch_commit_than_its_tag_is_refused() -> None:
+    from lineage_support import lineage_check
+
+    later = "e" * 40
+    inputs = _preparation_inputs()
+    head = json.loads(inputs["head_lock_text"])
+    head.update(source_commit=later, workflow_sha=later)
+    original = inputs["source_loader"]
+    inputs.update(
+        head_lock_text=json.dumps(head),
+        source_loader=lambda repo, commit, prefixes: original(repo, SHA_B if commit == later else commit, prefixes),
+    )
+    lineage = [SHA_C, SHA_B, later]
+    inputs["is_ancestor"] = lineage_check(lineage, {"v0.2.0": SHA_B})
+    with pytest.raises(promotion.PromotionError, match="is not the commit tag v0.2.0 points to"):
+        promotion.verify_lock_change(**inputs)
+    inputs["is_ancestor"] = lineage_check(lineage, {"v0.2.0": later})
+    assert promotion.verify_lock_change(**inputs) is not None
+    inputs = _preparation_inputs()
+    inputs["is_ancestor"] = lineage_check(lineage, {"v0.2.0": later})
+    with pytest.raises(promotion.PromotionError, match="is not the commit tag v0.2.0 points to"):
         promotion.verify_lock_change(**inputs)
 
 

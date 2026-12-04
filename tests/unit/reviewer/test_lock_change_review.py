@@ -50,6 +50,7 @@ def _plan(
     head: str,
     records: list[dict[str, Any]] | None = None,
     lock_record: dict[str, Any] | None = None,
+    base_ref: str = "develop",
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
@@ -61,7 +62,7 @@ def _plan(
     monkeypatch.setattr(cli.edits, "status_agrees", lambda *_args: True)
     files = [ChangedFile(path, None, 1, 1, status="modified") for path in paths]
     plan = cli._base_plan(policy, "owner/repo", 7, "1")
-    plan.update({"base_sha": "b" * 40, "base_ref": "develop", "head_sha": head})
+    plan.update({"base_sha": "b" * 40, "base_ref": base_ref, "head_sha": head})
     inputs = cli.RoundInputs(
         files=files,
         in_scope={item.path for item in files},
@@ -283,3 +284,24 @@ def test_a_retired_upstream_finding_stays_open_whatever_the_reviewer_says(
     record = _recorded(final)
     assert [item["id"] for item in record["open_defects"]] == ["D1"]
     assert record["decision"] == protocol.SHIP_WITH_FIXES
+
+
+def test_a_restarted_round_holds_while_a_retired_upstream_finding_is_open(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _plan(policy, tmp_path / "first", monkeypatch, [LOCK, CODE], head=FIRST_HEAD)
+    staged = ".review-promotion/new/src/theseus_reviewer/gate.py"
+    stale = {"id": "D1", "severity": "High", "file": staged, "line": 12, "end_line": None, "title": "Unchecked"}
+    open_record = _record(first, decision=protocol.SHIP_WITH_FIXES, open_defects=[stale], next_id=2)
+    restarted = _plan(
+        policy, tmp_path / "second", monkeypatch, [CODE], head=SECOND_HEAD, records=[open_record], base_ref="release"
+    )
+    assert restarted["protocol"]["kind"] == protocol.FIRST and restarted["protocol"]["cycle"] == 2
+    assert restarted["decision"] == "hold"
+    assert "D1" in restarted["decision_reason"] and "owner adjudication" in restarted["decision_reason"]
+    assert restarted["protocol"]["prior"] == []
+    clean = _record(first, decision=protocol.SHIP_WITH_FIXES, open_defects=[{**stale, "file": CODE}], next_id=2)
+    other = _plan(
+        policy, tmp_path / "third", monkeypatch, [CODE], head=SECOND_HEAD, records=[clean], base_ref="release"
+    )
+    assert other["decision"] == "review"

@@ -112,7 +112,6 @@ OPTIONAL_RECORD_KEYS = frozenset(
         "derived",
     }
 )
-RETIRED_STAGING_PREFIX = ".review-promotion/"
 CLAIMED_TITLE_PREFIX = "(claimed "
 DEFECT_KEYS = ("id", "severity", "file", "line", "end_line", "title")
 
@@ -794,7 +793,7 @@ def judge(
             for key, value in statuses.items()
         }
     for item in prior:
-        if str(item.get("file", "")).startswith(RETIRED_STAGING_PREFIX) and statuses.get(item["id"]) in (
+        if promotion.is_staging_path(str(item.get("file", ""))) and statuses.get(item["id"]) in (
             FIXED,
             WITHDRAWN,
         ):

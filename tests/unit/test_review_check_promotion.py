@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import urllib.error
 from typing import Any
 
 import pytest
@@ -699,7 +700,7 @@ def test_a_carried_decision_passes_only_with_evidence_verified_for_this_head(mon
 def _facts(*, on_default: bool = True, at_tag: bool = True, descends: bool = True, broken: bool = False) -> Any:
     def check(_repo: str, ancestor: str, descendant: str) -> bool:
         if broken:
-            return False
+            raise promotion.ProvenanceUnavailable("the compare API is unreachable")
         if descendant == promotion.DEFAULT_BRANCH:
             return on_default
         if ancestor == "v0.2.0" or descendant == "v0.2.0":
@@ -724,7 +725,7 @@ def test_a_lock_change_on_the_default_branch_at_its_tag_descending_from_the_base
         ({"on_default": False}, "is not on the default branch"),
         ({"at_tag": False}, "is not the commit tag v0.2.0 points to"),
         ({"descends": False}, "is not a descendant of the locked"),
-        ({"broken": True}, "is not on the default branch"),
+        ({"broken": True}, "provenance could not be verified"),
     ],
     ids=["unmerged", "wrong-tag", "downgrade", "api-failure"],
 )
@@ -739,3 +740,94 @@ def test_the_gate_repeats_the_provenance_checks_and_refuses_what_it_cannot_verif
 def test_provenance_that_cannot_be_checked_is_refused() -> None:
     lock = promotion.parse_lock(HEAD_LOCK)
     assert promotion.provenance_refusals(lock, None, None) == ["theseus source provenance cannot be verified"]
+
+
+def test_a_lock_pinning_a_later_default_branch_commit_than_its_tag_is_refused_by_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lineage_support import lineage_check
+
+    later = "4" * 40
+    lock = _lock_text(
+        version="0.2.0",
+        source_commit=later,
+        source_sha256=NEW_SRC_HASH,
+        artifact_sha256=NEW_ART_HASH,
+        delta_sha256=DELTA_HASH,
+    )
+    lineage = [OLD_SRC_COMMIT, NEW_SRC_COMMIT, later]
+    review = _review(promo=_promo_dict(lock_text=lock))
+    status, message = _evaluate_gate(
+        monkeypatch,
+        head_lock=lock,
+        reviews=[review],
+        ancestor=lineage_check(lineage, {"v0.2.0": NEW_SRC_COMMIT}),
+    )
+    assert status == review_check.WAITING and "is not the commit tag v0.2.0 points to" in message
+    status, _ = _evaluate_gate(
+        monkeypatch, head_lock=lock, reviews=[review], ancestor=lineage_check(lineage, {"v0.2.0": later})
+    )
+    assert status == review_check.PASS
+    status, message = _evaluate_gate(
+        monkeypatch, reviews=[_review(promo=_promo_dict())], ancestor=lineage_check(lineage, {"v0.2.0": later})
+    )
+    assert status == review_check.WAITING and "is not the commit tag v0.2.0 points to" in message
+
+
+class _FakeGitHub:
+    def __init__(self, routes: dict[str, Any]) -> None:
+        self.routes = routes
+        self.urls: list[str] = []
+
+    def __call__(self, request: Any, retry: bool = True) -> bytes:
+        self.urls.append(request.full_url)
+        outcome = self.routes[request.full_url.removeprefix(review_check.API_ROOT)]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return json.dumps(outcome).encode()
+
+
+def test_the_gate_compare_resolves_the_default_branch_and_quotes_refs(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = "joeharris76/theseus"
+    tag = "v0.2.0+build/1"
+    fake = _FakeGitHub(
+        {
+            f"/repos/{repo}": {"default_branch": "trunk/main"},
+            f"/repos/{repo}/compare/{OLD_SRC_COMMIT}...trunk%2Fmain": {"status": "ahead"},
+            f"/repos/{repo}/compare/v0.2.0%2Bbuild%2F1...{NEW_SRC_COMMIT}": {"status": "behind"},
+        }
+    )
+    monkeypatch.setattr(review_check.transient_reads, "open_read", fake)
+    check = review_check._token_ancestor_check("tok")
+    assert check(repo, OLD_SRC_COMMIT, promotion.DEFAULT_BRANCH) is True
+    assert check(repo, tag, NEW_SRC_COMMIT) is False
+    assert check(repo, NEW_SRC_COMMIT, NEW_SRC_COMMIT) is True
+    assert len(fake.urls) == 3
+
+
+COMPARE = f"/repos/joeharris76/theseus/compare/{OLD_SRC_COMMIT}...{NEW_SRC_COMMIT}"
+
+
+@pytest.mark.parametrize(
+    "routes",
+    [
+        {"/repos/joeharris76/theseus": review_check.CheckError("HTTP 500")},
+        {"/repos/joeharris76/theseus": {"name": "no default branch"}},
+        {COMPARE: urllib.error.HTTPError("u", 404, "nf", {}, None)},
+    ],
+    ids=["lookup-error", "missing-key", "http-404"],
+)
+def test_the_gate_compare_turns_every_failure_into_an_unverifiable_refusal(
+    monkeypatch: pytest.MonkeyPatch, routes: dict[str, Any]
+) -> None:
+    monkeypatch.setattr(review_check.transient_reads, "open_read", _FakeGitHub(routes))
+    check = review_check._token_ancestor_check("tok")
+    descendant = NEW_SRC_COMMIT if COMPARE in routes else promotion.DEFAULT_BRANCH
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        check("joeharris76/theseus", OLD_SRC_COMMIT, descendant)
+
+
+def test_the_gate_compare_does_not_trust_an_unexpected_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(review_check.transient_reads, "open_read", _FakeGitHub({COMPARE: [1]}))
+    check = review_check._token_ancestor_check("tok")
+    assert check("joeharris76/theseus", OLD_SRC_COMMIT, NEW_SRC_COMMIT) is False

@@ -602,8 +602,8 @@ def _token_ancestor_check(token: str) -> Callable[[str, str, str], bool]:
                 token,
                 f"{API_ROOT}/repos/{repo}/compare/{urllib.parse.quote(ancestor, safe='')}...{urllib.parse.quote(descendant, safe='')}",
             )
-        except (CheckError, KeyError, TypeError):
-            return False
+        except (CheckError, KeyError, TypeError) as exc:
+            raise promotion.ProvenanceUnavailable(f"{repo} {ancestor[:12]}...{descendant[:12]}: {exc}") from exc
         return isinstance(comparison, dict) and comparison.get("status") in ("ahead", "identical")
 
     return check

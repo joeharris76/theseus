@@ -1023,6 +1023,16 @@ def _without_files(text: str | None, paths: Sequence[str]) -> str | None:
     return None if set(hunk_index(kept)) & set(paths) else kept
 
 
+def _retired_open_findings(step: protocol.Round) -> list[str]:
+    if step.kind != protocol.FIRST or step.previous is None:
+        return []
+    return [
+        str(item["id"])
+        for item in step.previous.get("open_defects", ())
+        if promotion.is_staging_path(str(item.get("file", "")))
+    ]
+
+
 def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: RoundInputs, matchers: Matchers) -> int:
     lock_record, hold_reason = _local_lock_verification(plan, policy, inputs)
     if hold_reason is not None:
@@ -1079,6 +1089,18 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.disputes,
         derived_digest=derived_digest,
     )
+    retired = _retired_open_findings(step)
+    if retired:
+        plan.update(
+            {
+                "decision": HOLD,
+                "decision_reason": (
+                    f"open finding(s) {', '.join(retired)} on retired upstream source would be dropped by this new"
+                    " review round, which cannot read that source; an owner adjudication must close them first"
+                ),
+            }
+        )
+        return _finish_plan(out_dir, plan)
     settled = _settled_round(out_dir, plan, policy, step, found, inputs.deferred, inputs.marked)
     if settled is not None:
         return settled

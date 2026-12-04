@@ -194,7 +194,13 @@ def advance(
                     "disposition": (
                         "none" if entry is None else report.disposition_label(report.effective_status(plan, entry))
                     ),
-                    "evidence": "" if entry is None else entry.evidence[:EVIDENCE_CAP],
+                    "evidence": ""
+                    if entry is None
+                    else (
+                        f"{report.RETIRED_NOTE}. {entry.evidence}"
+                        if report.retired_upstream(plan, short)
+                        else entry.evidence
+                    )[:EVIDENCE_CAP],
                 }
             )
         if short in settled:

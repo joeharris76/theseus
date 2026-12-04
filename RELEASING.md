@@ -18,7 +18,7 @@ Before each repository takes a release that stops reading Theseus source in lock
 
 1. Lists that repository's open pull requests, including any that changed or reverted `.github/theseus-lock.json`, and reads each one's review records.
 2. Resolves every open finding on those pull requests that points at Theseus source (a `.review-promotion/` path) with the reviewer version currently pinned in that repository's lock, using the existing owner commands. No new adjudication code or override exists for this.
-3. Only then updates the lock. A finding on a `.review-promotion/` path that is still open is carried as a prior defect on every later round, and the judge counts a `fixed` or `withdrawn` status the reviewer gives it as `not_fixed`, because the reviewer can no longer read that file. Only the existing dispute, escalation and owner-adjudication path closes it.
+3. Only then updates the lock. A finding on a `.review-promotion/` path that is still open is carried as a prior defect on every follow-up round, and the judge counts a `fixed` or `withdrawn` status the reviewer gives it as `not_fixed`, because the reviewer can no longer read that file; the dispute disposition posted and recorded says `maintained`, with that reason. A dispute alone cannot close it. A round that restarts the cycle (for example after a base change) would drop it, so the plan holds instead while the latest record has such a finding open. Only an owner adjudication closes it.
 
 ## Procedure
 
