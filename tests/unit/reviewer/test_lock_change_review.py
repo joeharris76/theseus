@@ -269,7 +269,9 @@ def _held(plan: dict[str, Any]) -> bool:
     return (
         plan["decision"] == "hold"
         and "c1-D1" in plan["decision_reason"]
-        and "restore the reviewed head" in plan["decision_reason"]
+        and "escalated or a claimed prior" in plan["decision_reason"]
+        and "SHIP WITH FIXES" in plan["decision_reason"]
+        and "restore that head" in plan["decision_reason"]
         and "latest review record" in plan["decision_reason"]
         and "close this pull request" in plan["decision_reason"]
     )
