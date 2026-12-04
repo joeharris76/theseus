@@ -335,6 +335,8 @@ def _record(
         record["advisory"] = [dict(item) for item in advisory[: protocol.ADVISORY_RECORD_LIMIT]]
     if coverage and decision in (protocol.SHIP, protocol.SHIP_WITH_FIXES):
         record["coverage"] = int(coverage)
+    if plan.get("promotion") and decision == protocol.SHIP and not open_defects:
+        record["promotion"] = dict(plan["promotion"])
     if derived_record is not None:
         record["derived"] = dict(derived_record)
     if bound_run(plan):

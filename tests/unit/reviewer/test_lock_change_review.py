@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from conftest import ALPHA_POLICY
-from theseus_reviewer import cli, coverage, protocol
+from theseus_reviewer import cli, coverage, protocol, report
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.matchers import load_matchers
@@ -49,6 +49,7 @@ def _plan(
     *,
     head: str,
     records: list[dict[str, Any]] | None = None,
+    lock_record: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
@@ -73,6 +74,7 @@ def _plan(
         event_name="pull_request_target",
         base_changed_at=None,
         base_change_unreadable=False,
+        lock_record=lock_record,
     )
     matchers = load_matchers(policy.consumer, POLICY_PATH.parents[1])
     assert cli.plan_decision(plan, policy, out_dir, inputs, matchers) == 0
@@ -223,3 +225,43 @@ def test_an_open_finding_on_a_retired_upstream_path_does_not_stop_a_follow_up(
     assert second["decision"] == "review" and second["protocol"]["kind"] == protocol.FOLLOW_UP
     assert [item["id"] for item in second["protocol"]["prior"]] == ["D1"]
     assert not (tmp_path / "second" / "promotion").exists()
+
+
+def _evidence(head: str) -> dict[str, Any]:
+    return {**LEGACY_PROMOTION, "head_sha": head}
+
+
+def test_a_verified_lock_change_records_its_evidence_without_showing_upstream_to_the_reviewer(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _plan(
+        policy, tmp_path / "plan", monkeypatch, [LOCK, CODE], head=FIRST_HEAD, lock_record=_evidence(FIRST_HEAD)
+    )
+    assert plan["promotion"] == _evidence(FIRST_HEAD)
+    assert plan["evidence_files"] == [LOCK, CODE] and not (tmp_path / "plan" / "promotion").exists()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    _git(workspace, "init", "--quiet")
+    brief = cli._assemble_prompt(plan, tmp_path / "plan", _classification("large"), workspace)
+    assert "promotion" not in brief.lower() and ".review-promotion" not in brief and "upstream" not in brief.lower()
+
+
+def test_a_carried_lock_change_records_evidence_verified_for_the_new_head(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _plan(
+        policy, tmp_path / "first", monkeypatch, [LOCK, CODE], head=FIRST_HEAD, lock_record=_evidence(FIRST_HEAD)
+    )
+    previous = _record(first, promotion=_evidence(FIRST_HEAD))
+    second = _plan(
+        policy,
+        tmp_path / "second",
+        monkeypatch,
+        [LOCK, CODE],
+        head=SECOND_HEAD,
+        records=[previous],
+        lock_record=_evidence(SECOND_HEAD),
+    )
+    assert second["decision"] == "carry"
+    body = report.carried(second).body
+    assert protocol.decode_marker(body)["promotion"] == _evidence(SECOND_HEAD)

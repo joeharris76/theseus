@@ -52,6 +52,7 @@ def _build_wheel(package: str, version: str, source_tree: dict[str, bytes]) -> t
 def _register_release(
     harness: Harness, version: str, commit: str, files: dict[str, bytes]
 ) -> tuple[str, str, list[str], str, list[dict[str, Any]]]:
+    harness.github.add_tarball("joeharris76/theseus", commit, files)
     wheel_bytes, wheel_sha = _build_wheel("theseus-reviewer", version, files)
     urls = [
         f"https://github.com/joeharris76/theseus/releases/download/v{version}/theseus_reviewer-{version}-py3-none-any.whl",
@@ -101,7 +102,6 @@ def _lock_json(
     return json.dumps(payload, indent=2) + "\n"
 
 
-DELTA_HASH = "9" * 64
 REVIEW_CLASSIFICATION = ("trivial", "standard")
 
 
@@ -128,7 +128,7 @@ def _seed(harness: Harness) -> dict[str, Any]:
                 artifact_sha256=old_art,
                 artifact_urls=old_urls,
                 dependencies=deps,
-                delta_sha256=DELTA_HASH,
+                delta_sha256=promotion.compute_delta_sha256({}, old_files),
             ),
         },
         "seed theseus lock",
@@ -139,6 +139,7 @@ def _seed(harness: Harness) -> dict[str, Any]:
         "new_hash": new_hash,
         "new_art": new_art,
         "new_urls": new_urls,
+        "delta": promotion.compute_delta_sha256(old_files, new_files),
     }
 
 
@@ -151,7 +152,7 @@ def test_a_lock_bump_is_reviewed_as_an_ordinary_change_and_keeps_its_mechanical_
         "artifact_sha256": seed["new_art"],
         "artifact_urls": seed["new_urls"],
         "dependencies": seed["deps"],
-        "delta_sha256": DELTA_HASH,
+        "delta_sha256": seed["delta"],
     }
 
     wrong_bytes, _ = _build_wheel("theseus-reviewer", "0.2.0", {"src/theseus_reviewer/engine.py": b"VALUE = 3\n"})
@@ -202,6 +203,13 @@ def test_a_lock_bump_is_reviewed_as_an_ordinary_change_and_keeps_its_mechanical_
 
     head = harness.branch("feat/promote-theseus", {promotion.LOCK_PATH: _lock_json(**new_lock)}, "bump theseus lock")
     harness.github.open_pull(1, "feat/promote-theseus")
+    harness.gh(
+        "standin",
+        ["api", "--method", "POST", f"repos/{SLUG}/issues/1/comments", "-f", f"body=Stand-in review: APPROVE {head}"],
+        harness.base_env(),
+        OWNER_TOKEN,
+    )
+    assert harness.gate(1, head).code == 3
     harness.script_omp(
         [
             {
@@ -216,11 +224,12 @@ def test_a_lock_bump_is_reviewed_as_an_ordinary_change_and_keeps_its_mechanical_
     assert run.plan["decision"] == "review"
     assert run.plan["evidence_files"] == [promotion.LOCK_PATH]
     assert [item["path"] for item in run.plan["reviewed_files"]] == [promotion.LOCK_PATH]
-    assert "promotion" not in run.plan
+    assert run.plan["promotion"]["head_sha"] == head and run.plan["promotion"]["bootstrap"] is False
+    assert run.plan["promotion"]["delta_sha256"] == seed["delta"]
     assert not (run.temp / "review-plan" / "promotion").exists()
 
     assert run.steps["finalize"].outputs["state"] == "success"
-    assert protocol.decode_marker(harness.github.reviews[1][-1]["body"]).get("promotion") is None
+    assert protocol.decode_marker(harness.github.reviews[1][-1]["body"])["promotion"] == run.plan["promotion"]
     assert harness.gate(1, head).code == 0
 
     harness.write({"notes/develop.md": "advance develop\n"}, "advance develop")
@@ -231,6 +240,7 @@ def test_a_lock_bump_is_reviewed_as_an_ordinary_change_and_keeps_its_mechanical_
     assert rebased_head != head
     rebased_run = harness.review(1)
     assert rebased_run.plan["protocol"]["kind"] == protocol.CARRY
+    assert protocol.decode_marker(harness.github.reviews[1][-1]["body"])["promotion"]["head_sha"] == rebased_head
     assert harness.omp_calls() == 1
     assert harness.gate(1, rebased_head).code == 0
 
@@ -249,6 +259,8 @@ def test_the_first_lock_enforces_the_policy_pinned_bootstrap_baseline_and_is_the
         "bootstrap_path_map": path_map,
         "bootstrap_reviewers": ["joeharris76"],
     }
+    baseline_tree = promotion._git_archive_tree(harness.repo, baseline_sha)
+    mapped_baseline = promotion.apply_path_map(baseline_tree, path_map)
     new_files = {"src/theseus_reviewer/sample.py": b"VALUE = 2\n"}
     new_hash, new_art, new_urls, _, deps = _register_release(harness, "0.1.0", NEW_COMMIT, new_files)
     policy_data["promotion"]["dependencies"] = {"pyyaml==6.0.3": deps[0]["sha256"]}
@@ -264,11 +276,11 @@ def test_the_first_lock_enforces_the_policy_pinned_bootstrap_baseline_and_is_the
             artifact_sha256=new_art,
             artifact_urls=new_urls,
             dependencies=deps,
-            delta_sha256=DELTA_HASH,
+            delta_sha256=promotion.compute_delta_sha256(mapped_baseline, new_files),
             bootstrap={
                 "baseline_repo": SLUG,
                 "baseline_commit": commit,
-                "baseline_source_sha256": "1" * 64,
+                "baseline_source_sha256": promotion.tree_sha256(mapped_baseline),
                 "path_map": path_map,
                 "reviewer": "joeharris76",
                 "approved_head": NEW_COMMIT,
@@ -314,5 +326,6 @@ def test_the_first_lock_enforces_the_policy_pinned_bootstrap_baseline_and_is_the
     )
     first_run = harness.review(3, classification=REVIEW_CLASSIFICATION)
     assert first_run.plan["evidence_files"] == [promotion.LOCK_PATH]
+    assert first_run.plan["promotion"]["bootstrap"] is True
     assert first_run.steps["finalize"].outputs["state"] == "success"
     assert harness.gate(3, head).code == 0

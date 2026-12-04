@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import adjudication, legacy
+from . import adjudication, legacy, promotion
 from .coverage import Returned
 from .derived import DERIVED_NAME, DERIVED_PATHS_MAX, data_anchored, norm_path, required_paths
 from .edits import EditStateError, is_edited
@@ -332,45 +332,6 @@ def _valid_escalation(record: Mapping[str, Any]) -> bool:
     )
 
 
-LEGACY_PROMOTION_KEYS = frozenset(
-    {
-        "v",
-        "head_sha",
-        "old_source_sha256",
-        "new_source_sha256",
-        "old_artifact_sha256",
-        "new_artifact_sha256",
-        "delta_sha256",
-        "lock_sha256",
-        "bootstrap",
-    }
-)
-LEGACY_PROMOTION_DIGESTS = (
-    "old_source_sha256",
-    "new_source_sha256",
-    "old_artifact_sha256",
-    "new_artifact_sha256",
-    "delta_sha256",
-    "lock_sha256",
-)
-
-
-def _valid_promotion_record(value: Any) -> bool:
-    return (
-        isinstance(value, Mapping)
-        and set(value) == LEGACY_PROMOTION_KEYS
-        and value["v"] == 1
-        and type(value["v"]) is int
-        and isinstance(value["bootstrap"], bool)
-        and isinstance(value["head_sha"], str)
-        and re.fullmatch(r"[0-9a-f]{40}", value["head_sha"]) is not None
-        and all(
-            isinstance(value[key], str) and re.fullmatch(r"[0-9a-f]{64}", value[key]) is not None
-            for key in LEGACY_PROMOTION_DIGESTS
-        )
-    )
-
-
 def _valid_record(record: Any) -> bool:
     if not isinstance(record, dict) or not RECORD_KEYS <= set(record) <= RECORD_KEYS | OPTIONAL_RECORD_KEYS:
         return False
@@ -389,7 +350,7 @@ def _valid_record(record: Any) -> bool:
         and isinstance(record["open_defects"], list)
         and all(_valid_defect(item) for item in record["open_defects"])
         and (record.get("patch_map") is None or _valid_patches(record["patch_map"]))
-        and ("promotion" not in record or _valid_promotion_record(record["promotion"]))
+        and ("promotion" not in record or promotion.valid_promotion_record(record["promotion"]))
         and ("derived" not in record or _valid_derived(record["derived"]))
         and ("coverage" not in record or (type(record["coverage"]) is int and record["coverage"] >= 1))
         and ("step_back" not in record or (type(record["step_back"]) is int and record["step_back"] == 1))

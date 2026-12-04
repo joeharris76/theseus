@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import subprocess
+import tarfile
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -197,22 +198,77 @@ def test_verify_wheel_matches_source_rejects_tampered_bytes_extra_files_and_pth_
         )
 
 
-def test_protocol_marker_preserves_legacy_v1_compatibility_and_validates_a_recorded_promotion() -> None:
+def test_extract_tar_tree_rejects_symlinks_and_parent_traversal() -> None:
+    symlink_buf = io.BytesIO()
+    with tarfile.open(fileobj=symlink_buf, mode="w") as archive:
+        info = tarfile.TarInfo("repo-root/link.py")
+        info.type = tarfile.SYMTYPE
+        info.linkname = "/etc/passwd"
+        archive.addfile(info)
+    with pytest.raises(promotion.PromotionError, match="non-regular"):
+        promotion.extract_tar_tree(symlink_buf.getvalue(), strip_single_root=True)
+
+    traversal_buf = io.BytesIO()
+    with tarfile.open(fileobj=traversal_buf, mode="w") as archive:
+        info = tarfile.TarInfo("repo-root/../escape.py")
+        payload = b"x = 1\n"
+        info.size = len(payload)
+        archive.addfile(info, io.BytesIO(payload))
+    with pytest.raises(promotion.PromotionError, match="invalid path"):
+        promotion.extract_tar_tree(traversal_buf.getvalue(), strip_single_root=True)
+
+
+def test_baseline_archive_is_bounded_only_by_the_mapped_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(promotion, "MAX_TREE_FILES", 4)
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name in [*(f"repo-root/benchmarks/data{index}.csv" for index in range(10)), "repo-root/tool/a.py"]:
+            payload = name.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
+        link = tarfile.TarInfo("repo-root/tool/link.py")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/etc/passwd"
+        archive.addfile(link)
+    with pytest.raises(promotion.PromotionError, match="maximum file count"):
+        promotion.extract_tar_tree(buffer.getvalue(), strip_single_root=True)
+    with pytest.raises(promotion.PromotionError, match="non-regular"):
+        promotion.extract_tar_tree(buffer.getvalue(), strip_single_root=True, prefixes=("tool",))
+    assert promotion.extract_tar_tree(buffer.getvalue(), strip_single_root=True, prefixes=("tool/a.py",)) == {
+        "tool/a.py": b"repo-root/tool/a.py"
+    }
+
+
+def test_unrooted_archive_keeps_leading_dot_paths() -> None:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name in [".github/review.yml", "./.gitignore", "src/a.py"]:
+            info = tarfile.TarInfo(name)
+            info.size = 1
+            archive.addfile(info, io.BytesIO(b"x"))
+    assert set(promotion.extract_tar_tree(buffer.getvalue())) == {
+        ".github/review.yml",
+        ".gitignore",
+        "src/a.py",
+    }
+
+
+def test_protocol_marker_preserves_legacy_v1_compatibility_and_validates_promotion() -> None:
     legacy_encoded = protocol.encode_marker(_base_record())
     legacy_decoded = protocol.decode_marker(legacy_encoded)
     assert legacy_decoded is not None and "promotion" not in legacy_decoded
 
-    promo = {
-        "v": 1,
-        "head_sha": SHA_A,
-        "old_source_sha256": "1" * 64,
-        "new_source_sha256": "2" * 64,
-        "old_artifact_sha256": "3" * 64,
-        "new_artifact_sha256": "4" * 64,
-        "delta_sha256": "5" * 64,
-        "lock_sha256": "6" * 64,
-        "bootstrap": False,
-    }
+    promo = promotion.PromotionRecord(
+        head_sha=SHA_A,
+        old_source_sha256="1" * 64,
+        new_source_sha256="2" * 64,
+        old_artifact_sha256="3" * 64,
+        new_artifact_sha256="4" * 64,
+        delta_sha256="5" * 64,
+        lock_sha256="6" * 64,
+        bootstrap=False,
+    ).to_json()
     promo_encoded = protocol.encode_marker(_base_record(promotion=promo))
     promo_decoded = protocol.decode_marker(promo_encoded)
     assert promo_decoded is not None and promo_decoded["promotion"] == promo
@@ -221,18 +277,26 @@ def test_protocol_marker_preserves_legacy_v1_compatibility_and_validates_a_recor
     assert protocol.checked_record(malformed) is None
 
 
-def _check_inputs(*, bootstrap: bool = False) -> dict[str, Any]:
+def _preparation_inputs(
+    *, bootstrap: bool = False, old_extra: dict[str, bytes] | None = None, new_extra: dict[str, bytes] | None = None
+) -> dict[str, Any]:
+    old_tree = {"src/theseus_reviewer/__init__.py": b"VALUE = 1\n", **(old_extra or {})}
+    new_tree = {"src/theseus_reviewer/__init__.py": b"VALUE = 2\n", **(new_extra or {})}
     wheel, wheel_sha = _build_wheel("theseus-reviewer", "0.2.0", {"theseus_reviewer/__init__.py": b"VALUE = 2\n"})
     dependency, dependency_sha = _build_wheel("pyyaml", "6.0.3", {"pyyaml/__init__.py": b"SAFE = True\n"})
-    head = _lock_payload(artifact_sha256=wheel_sha)
+    head = _lock_payload(
+        source_sha256=promotion.tree_sha256(new_tree),
+        delta_sha256=promotion.compute_delta_sha256(old_tree, new_tree),
+        artifact_sha256=wheel_sha,
+    )
     head["dependencies"][0]["sha256"] = dependency_sha
-    base = _lock_payload(source_commit=SHA_C)
+    base = _lock_payload(source_commit=SHA_C, source_sha256=promotion.tree_sha256(old_tree))
     path_map = {"src/theseus_reviewer": "src/theseus_reviewer"}
     if bootstrap:
         head["bootstrap"] = {
             "baseline_repo": "BenchBox-dev/BenchBox",
             "baseline_commit": SHA_C,
-            "baseline_source_sha256": "1" * 64,
+            "baseline_source_sha256": promotion.tree_sha256(old_tree),
             "path_map": path_map,
             "reviewer": "joeharris76",
             "approved_head": SHA_B,
@@ -243,6 +307,7 @@ def _check_inputs(*, bootstrap: bool = False) -> dict[str, Any]:
         "head_sha": SHA_A,
         "base_lock_text": None if bootstrap else json.dumps(base),
         "head_lock_text": json.dumps(head),
+        "source_loader": lambda _repo, commit, _prefixes: new_tree if commit == SHA_B else old_tree,
         "is_ancestor": lambda _ancestor, _descendant: True,
         "artifact_loader": lambda url: dependency if "pyyaml" in url else wheel,
         "rules": PromotionRules(
@@ -256,16 +321,16 @@ def _check_inputs(*, bootstrap: bool = False) -> dict[str, Any]:
     }
 
 
-def test_check_accepts_trusted_dependency_pin_and_rejects_unpinned_author_hash() -> None:
-    inputs = _check_inputs()
-    promotion.check_lock_change(**inputs)
+def test_preparation_accepts_trusted_dependency_pin_and_rejects_unpinned_author_hash() -> None:
+    inputs = _preparation_inputs()
+    assert promotion.verify_lock_change(**inputs) is not None
     inputs["rules"] = replace(inputs["rules"], dependencies={})
     with pytest.raises(promotion.PromotionError, match="not pinned in the base review policy"):
-        promotion.check_lock_change(**inputs)
+        promotion.verify_lock_change(**inputs)
 
 
-def test_check_rejects_changed_dependency_even_when_lock_matches_attacker_bytes() -> None:
-    inputs = _check_inputs()
+def test_preparation_rejects_changed_dependency_even_when_lock_matches_attacker_bytes() -> None:
+    inputs = _preparation_inputs()
     head = json.loads(inputs["head_lock_text"])
     malicious, digest = _build_wheel("pyyaml", "6.0.3", {"pyyaml/__init__.py": b"BACKDOOR = True\n"})
     head["dependencies"][0]["sha256"] = digest
@@ -273,7 +338,7 @@ def test_check_rejects_changed_dependency_even_when_lock_matches_attacker_bytes(
     inputs["head_lock_text"] = json.dumps(head)
     inputs["artifact_loader"] = lambda url: malicious if "pyyaml" in url else original_loader(url)
     with pytest.raises(promotion.PromotionError, match="not pinned in the base review policy"):
-        promotion.check_lock_change(**inputs)
+        promotion.verify_lock_change(**inputs)
 
 
 def test_dependency_policy_uses_normalized_distribution_names() -> None:
@@ -285,12 +350,12 @@ def test_dependency_policy_uses_normalized_distribution_names() -> None:
     )
 
 
-def test_bootstrap_check_requires_authenticated_approval_but_local_remains_advisory() -> None:
-    inputs = _check_inputs(bootstrap=True)
+def test_bootstrap_preparation_requires_authenticated_approval_but_local_remains_advisory() -> None:
+    inputs = _preparation_inputs(bootstrap=True)
     with pytest.raises(promotion.PromotionError, match="unedited pull request comment"):
-        promotion.check_lock_change(**inputs)
+        promotion.verify_lock_change(**inputs)
     inputs["approval_comments"] = None
-    promotion.check_lock_change(**inputs)
+    assert promotion.verify_lock_change(**inputs) is not None
     lock = promotion.parse_lock(inputs["head_lock_text"])
     inputs["approval_comments"] = [
         {
@@ -301,28 +366,28 @@ def test_bootstrap_check_requires_authenticated_approval_but_local_remains_advis
             "body": promotion.bootstrap_approval_line(lock),
         }
     ]
-    promotion.check_lock_change(**inputs)
+    assert promotion.verify_lock_change(**inputs) is not None
 
 
-def test_bootstrap_check_compares_the_baseline_repository_without_case() -> None:
-    inputs = _check_inputs(bootstrap=True)
+def test_bootstrap_preparation_compares_the_baseline_repository_without_case() -> None:
+    inputs = _preparation_inputs(bootstrap=True)
     inputs["approval_comments"] = None
     inputs["repo"] = "benchbox-dev/benchbox"
-    promotion.check_lock_change(**inputs)
+    assert promotion.verify_lock_change(**inputs) is not None
     for other in ("BenchBox-dev/Other", "Other-dev/BenchBox"):
         inputs["repo"] = other
         with pytest.raises(promotion.PromotionError, match="baseline_repo does not match"):
-            promotion.check_lock_change(**inputs)
+            promotion.verify_lock_change(**inputs)
 
 
 def test_the_lock_repository_is_compared_with_the_policy_without_case() -> None:
-    inputs = _check_inputs()
+    inputs = _preparation_inputs()
     inputs["rules"] = replace(inputs["rules"], repository="JoeHarris76/Theseus")
-    promotion.check_lock_change(**inputs)
+    assert promotion.verify_lock_change(**inputs) is not None
     for other in ("joeharris76/other", "other/theseus"):
         inputs["rules"] = replace(inputs["rules"], repository=other)
         with pytest.raises(promotion.PromotionError, match="repository does not match consumer policy"):
-            promotion.check_lock_change(**inputs)
+            promotion.verify_lock_change(**inputs)
 
 
 def test_a_github_artifact_url_is_matched_to_the_lock_repository_without_case() -> None:
@@ -338,12 +403,25 @@ def test_a_github_artifact_url_is_matched_to_the_lock_repository_without_case() 
         promotion.validate_lock_policy(promotion.parse_lock(json.dumps(payload)), rules)
 
 
+def test_the_local_checkout_serves_its_own_repository_without_case(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv(promotion.SOURCES_ENV, raising=False)
+    served: list[tuple[Path, str]] = []
+    monkeypatch.setattr(
+        promotion, "_git_archive_tree", lambda root, commit, prefixes=None: served.append((root, commit)) or {}
+    )
+    loader = promotion.default_source_loader(local_git_root=tmp_path, local_consumer_repo="Joeharris76/Theseus")
+    assert loader("joeharris76/theseus", SHA_A, None) == {}
+    assert served == [(tmp_path, SHA_A)]
+
+
 def test_trusted_dependency_pin_still_requires_matching_downloaded_bytes() -> None:
-    inputs = _check_inputs()
+    inputs = _preparation_inputs()
     original_loader = inputs["artifact_loader"]
     inputs["artifact_loader"] = lambda url: b"tampered" if "pyyaml" in url else original_loader(url)
     with pytest.raises(promotion.PromotionError, match="dependency pyyaml .* has sha256"):
-        promotion.check_lock_change(**inputs)
+        promotion.verify_lock_change(**inputs)
 
 
 @pytest.mark.parametrize("fetch_fails", [False, True])
@@ -354,7 +432,7 @@ def test_ci_bootstrap_reads_authenticated_comments_and_holds_on_fetch_failure(
     from theseus_reviewer import cli, github
     from theseus_reviewer.classifier import ChangedFile
 
-    inputs = _check_inputs(bootstrap=True)
+    inputs = _preparation_inputs(bootstrap=True)
     lock = promotion.parse_lock(inputs["head_lock_text"])
     requests: list[str] = []
     lock_requests: list[str] = []
@@ -382,9 +460,10 @@ def test_ci_bootstrap_reads_authenticated_comments_and_holds_on_fetch_failure(
 
     monkeypatch.setattr(github, "_gh", lock_text)
     monkeypatch.setattr(github, "get_paginated", comments)
+    monkeypatch.setattr(promotion, "default_source_loader", lambda: inputs["source_loader"])
     monkeypatch.setattr(promotion, "default_artifact_loader", lambda: inputs["artifact_loader"])
     monkeypatch.setattr(promotion, "ci_ancestor_check", lambda _repo: inputs["is_ancestor"])
-    reason = cli._ci_lock_hold(
+    record, reason = cli._ci_lock_verification(
         inputs["repo"],
         {"pr": 7, "base_sha": SHA_C, "head_sha": SHA_A},
         replace(policy, promotion=inputs["rules"]),
@@ -409,14 +488,16 @@ def test_ci_bootstrap_reads_authenticated_comments_and_holds_on_fetch_failure(
         )
     assert lock_requests == expected_requests
     if fetch_fails:
+        assert record is None
         assert reason is not None and "comment fetch unavailable" in reason
     else:
+        assert record is not None
         assert reason is None
 
 
 @pytest.mark.parametrize("suffix", [".so", ".pyd", ".dll", ".dylib", ".data/data/payload"])
 def test_pinned_native_dependency_is_verified_without_applying_main_wheel_purity_rules(suffix: str) -> None:
-    inputs = _check_inputs()
+    inputs = _preparation_inputs()
     dependency, digest = _build_wheel("pyyaml", "6.0.3", {f"pyyaml/native{suffix}": b"trusted native or data bytes"})
     head = json.loads(inputs["head_lock_text"])
     head["dependencies"][0]["sha256"] = digest
@@ -424,10 +505,10 @@ def test_pinned_native_dependency_is_verified_without_applying_main_wheel_purity
     inputs["rules"] = replace(inputs["rules"], dependencies={"pyyaml==6.0.3": digest})
     original_loader = inputs["artifact_loader"]
     inputs["artifact_loader"] = lambda url: dependency if "pyyaml" in url else original_loader(url)
-    promotion.check_lock_change(**inputs)
+    assert promotion.verify_lock_change(**inputs) is not None
     inputs["artifact_loader"] = lambda url: dependency + b"tampered" if "pyyaml" in url else original_loader(url)
     with pytest.raises(promotion.PromotionError, match="dependency pyyaml .* has sha256"):
-        promotion.check_lock_change(**inputs)
+        promotion.verify_lock_change(**inputs)
 
 
 @pytest.mark.parametrize("suffix", [".so", ".pyd", ".dll", ".dylib", ".data/data/payload"])
@@ -463,12 +544,13 @@ def test_ci_lock_fetch_errors_other_than_not_found_hold(
         raise github.GitHubError(error)
 
     monkeypatch.setattr(github, "_gh", fail)
-    reason = cli._ci_lock_hold(
+    record, reason = cli._ci_lock_verification(
         "BenchBox-dev/BenchBox",
         {"pr": 7, "base_sha": SHA_C, "head_sha": SHA_A},
         policy,
         [ChangedFile.from_api({"filename": promotion.LOCK_PATH, "status": "added"})],
     )
+    assert record is None
     assert reason is not None and error in reason
 
 
@@ -476,7 +558,7 @@ def test_ci_rename_away_from_canonical_lock_is_removal_hold(monkeypatch: pytest.
     from theseus_reviewer import cli, github
     from theseus_reviewer.classifier import ChangedFile
 
-    inputs = _check_inputs()
+    inputs = _preparation_inputs()
 
     def lock_text(endpoint: str, **_kwargs: Any) -> str:
         if endpoint.endswith(f"?ref={SHA_C}"):
@@ -484,7 +566,7 @@ def test_ci_rename_away_from_canonical_lock_is_removal_hold(monkeypatch: pytest.
         raise github.GitHubError("gh: Not Found (HTTP 404)")
 
     monkeypatch.setattr(github, "_gh", lock_text)
-    reason = cli._ci_lock_hold(
+    record, reason = cli._ci_lock_verification(
         inputs["repo"],
         {"pr": 7, "base_sha": SHA_C, "head_sha": SHA_A},
         replace(policy, promotion=inputs["rules"]),
@@ -498,6 +580,7 @@ def test_ci_rename_away_from_canonical_lock_is_removal_hold(monkeypatch: pytest.
             )
         ],
     )
+    assert record is None
     assert reason is not None and "lock cannot be removed" in reason
 
 
@@ -517,7 +600,7 @@ def test_local_lock_renames_resolve_only_canonical_base_and_head(
             errors="replace",
         ).stdout.strip()
 
-    inputs = _check_inputs(bootstrap=rename_into_lock)
+    inputs = _preparation_inputs(bootstrap=rename_into_lock)
     git("init", "--quiet")
     (tmp_path / ".github").mkdir()
     old_path = "alternate-lock.json" if rename_into_lock else promotion.LOCK_PATH
@@ -537,6 +620,7 @@ def test_local_lock_renames_resolve_only_canonical_base_and_head(
     with pytest.raises(promotion.PromotionError, match="git ls-tree"):
         cli._git_lock_text(tmp_path, "f" * 40)
     monkeypatch.setenv("REVIEW_LOCAL_ROOT", str(tmp_path))
+    monkeypatch.setattr(promotion, "default_source_loader", lambda **_kwargs: inputs["source_loader"])
     monkeypatch.setattr(promotion, "default_artifact_loader", lambda: inputs["artifact_loader"])
     monkeypatch.setattr(promotion, "local_ancestor_check", lambda _root: inputs["is_ancestor"])
     files = [ChangedFile.from_api({"filename": new_path, "previous_filename": old_path, "status": "renamed"})]
@@ -553,19 +637,21 @@ def test_local_lock_renames_resolve_only_canonical_base_and_head(
         base_changed_at=None,
         base_change_unreadable=False,
     )
-    reason = cli._local_lock_hold(
+    record, reason = cli._local_lock_verification(
         {"repo": inputs["repo"], "base_sha": base_sha, "head_sha": head_sha},
         replace(policy, promotion=inputs["rules"]),
         round_inputs,
     )
     if rename_into_lock:
+        assert record is not None and record["bootstrap"]
         assert reason is None
     else:
+        assert record is None
         assert reason is not None and "lock cannot be removed" in reason
 
 
 def test_pinned_native_dependency_still_requires_valid_record_integrity() -> None:
-    inputs = _check_inputs()
+    inputs = _preparation_inputs()
     dependency, _ = _build_wheel("pyyaml", "6.0.3", {"pyyaml/native.so": b"original native bytes"})
     entries = promotion._read_wheel_entries(dependency)
     entries["pyyaml/native.so"] = b"changed bytes with stale RECORD"
@@ -582,7 +668,7 @@ def test_pinned_native_dependency_still_requires_valid_record_integrity() -> Non
     original_loader = inputs["artifact_loader"]
     inputs["artifact_loader"] = lambda url: dependency if "pyyaml" in url else original_loader(url)
     with pytest.raises(promotion.PromotionError, match="wheel RECORD sha256 mismatch"):
-        promotion.check_lock_change(**inputs)
+        promotion.verify_lock_change(**inputs)
 
 
 @pytest.mark.parametrize("encrypted", [True, False])
@@ -610,6 +696,8 @@ def test_oversized_record_field_raises_promotion_error() -> None:
         promotion.verify_wheel_record(entries, "pyyaml", "6.0.3")
 
 
+STAGED_NEW = f"{promotion.STAGED_PROMOTION_DIR}/new/"
+STAGED_OLD = f"{promotion.STAGED_PROMOTION_DIR}/old/"
 THESEUS = "joeharris76/theseus"
 CONSUMER_WORKFLOWS = {
     ".github/workflows/review.yml": (
@@ -623,38 +711,108 @@ CONSUMER_WORKFLOWS = {
         "  # uses: joeharris76/theseus/.github/workflows/commented.yml@v1\n"
     )
 }
+SIMILAR_BODY = b"".join(f"line {number}\n".encode() for number in range(1, 21))
+SURFACE_OLD = {
+    "src/theseus_reviewer/__init__.py": b"VALUE = 1\n",
+    "src/theseus_reviewer/cli.py": b"def run():\n    return 1\n",
+    "src/theseus_reviewer/moved_from.py": b"identical\ncontent\nmoved\n",
+    "src/theseus_reviewer/edited_from.py": SIMILAR_BODY,
+    "pyproject.toml": b'[project]\nname = "theseus-reviewer"\nversion = "1"\n',
+    ".github/workflows/review.yml": b"name: review\n",
+    ".github/workflows/gate.yml": b"name: gate\n",
+    ".github/workflows/ci.yml": b"name: ci\n",
+    "docs/guide.md": b"guide\n",
+    "tests/test_cli.py": b"def test():\n    pass\n",
+    "tests/test_old_name.py": b"alpha\nbeta\ngamma\n",
+}
+SURFACE_NEW = {
+    "src/theseus_reviewer/__init__.py": b"VALUE = 1\n",
+    "src/theseus_reviewer/cli.py": b"def run():\n    return 2\n",
+    "src/theseus_reviewer/moved_to.py": b"identical\ncontent\nmoved\n",
+    "src/theseus_reviewer/edited_to.py": SIMILAR_BODY.replace(b"line 20", b"line twenty"),
+    "pyproject.toml": b'[project]\nname = "theseus-reviewer"\nversion = "2"\n',
+    ".github/workflows/review.yml": b"name: review changed\n",
+    ".github/workflows/gate.yml": b"name: gate\n",
+    ".github/workflows/ci.yml": b"name: ci changed\n",
+    "docs/guide.md": b"guide changed\n",
+    "tests/test_cli.py": b"def test():\n    assert True\n",
+    "tests/test_new_name.py": b"alpha\nbeta\ngamma\n",
+}
 
 
-def _pins(workflows: dict[str, str] | None = None) -> None:
-    chosen = CONSUMER_WORKFLOWS if workflows is None else workflows
-    promotion.check_workflow_pins(chosen, THESEUS, dict.fromkeys(chosen, SHA_B))
+def _surface(tree: dict[str, bytes], workflows: dict[str, str] | None = None, *, strict: bool = True) -> frozenset[str]:
+    return promotion.executed_surface(
+        tree,
+        package="theseus-reviewer",
+        repository=THESEUS,
+        consumer_workflows=(chosen := CONSUMER_WORKFLOWS if workflows is None else workflows),
+        pins=dict.fromkeys(chosen, SHA_B),
+        strict=strict,
+    )
 
 
-def test_flow_style_workflow_reference_is_checked() -> None:
-    reference = f"jobs: {{gate: {{uses: '{THESEUS}/.github/workflows/gate.yml@%s'}}}}\n"
-    _pins({"w.yml": reference % SHA_B})
-    with pytest.raises(promotion.PromotionError, match="not the promoted commit"):
-        _pins({"w.yml": reference % "main"})
+def test_flat_layout_package_files_are_executed() -> None:
+    tree = {"theseus_reviewer/__init__.py": b"x\n", "theseus_reviewer/data.json": b"{}\n", "other/mod.py": b"y\n"}
+    assert _surface(tree, {}) == {"theseus_reviewer/__init__.py", "theseus_reviewer/data.json"}
 
 
-def test_anchored_and_aliased_workflow_reference_is_checked() -> None:
+def test_nested_workflow_references_inside_the_theseus_tree_are_followed() -> None:
+    tree = {
+        **SURFACE_NEW,
+        ".github/workflows/review.yml": b"jobs:\n  a:\n    uses: ./.github/workflows/ci.yml\n",
+    }
+    assert ".github/workflows/ci.yml" in _surface(tree)
+    tree[".github/workflows/review.yml"] = (
+        f"jobs:\n  a:\n    uses: {THESEUS}/.github/workflows/missing.yml@{SHA_B}\n".encode()
+    )
+    with pytest.raises(promotion.PromotionError, match="missing.yml"):
+        _surface(tree)
+
+
+def test_missing_referenced_workflow_holds() -> None:
+    tree = {path: content for path, content in SURFACE_NEW.items() if path != ".github/workflows/gate.yml"}
+    with pytest.raises(promotion.PromotionError, match="gate.yml.*missing"):
+        _surface(tree)
+    inputs = _preparation_inputs()
+    inputs["workflow_loader"] = lambda ref: {
+        name: text.replace(SHA_B, SHA_C) if ref == SHA_C else text for name, text in CONSUMER_WORKFLOWS.items()
+    }
+    with pytest.raises(promotion.PromotionError, match="missing from the promoted source"):
+        promotion.verify_lock_change(**inputs)
+
+
+def test_flow_style_workflow_reference_is_found() -> None:
+    workflows = {"w.yml": f"jobs: {{gate: {{uses: '{THESEUS}/.github/workflows/gate.yml@{SHA_B}'}}}}\n"}
+    assert ".github/workflows/gate.yml" in _surface(SURFACE_NEW, workflows)
+    assert ".github/workflows/review.yml" not in _surface(SURFACE_NEW, workflows)
+
+
+def test_anchored_and_aliased_workflow_reference_is_found() -> None:
     workflows = {
         "w.yml": (
             "x-shared: &shared\n"
-            f"  uses: {THESEUS}/.github/workflows/review.yml@main\n"
+            f"  uses: {THESEUS}/.github/workflows/review.yml@{SHA_B}\n"
             "jobs:\n"
             "  first: *shared\n"
             "  second:\n"
             "    <<: *shared\n"
         )
     }
-    with pytest.raises(promotion.PromotionError, match="not the promoted commit"):
-        _pins(workflows)
+    assert ".github/workflows/review.yml" in _surface(SURFACE_NEW, workflows)
 
 
 def test_unparseable_workflow_holds() -> None:
     with pytest.raises(promotion.PromotionError, match="cannot be parsed"):
-        _pins({"w.yml": "jobs: [unclosed\n  - : :\n"})
+        _surface(SURFACE_NEW, {"w.yml": "jobs: [unclosed\n  - : :\n"})
+
+
+def test_workflow_references_from_the_base_widen_the_surface() -> None:
+    inputs = _preparation_inputs()
+    inputs["workflow_loader"] = lambda ref: (
+        {"w.yml": f"jobs:\n  a:\n    uses: {THESEUS}/.github/workflows/gate.yml@{SHA_C}\n"} if ref == SHA_C else {}
+    )
+    with pytest.raises(promotion.PromotionError, match="gate.yml"):
+        promotion.verify_lock_change(**inputs)
 
 
 def test_step_references_to_other_repositories_are_ignored() -> None:
@@ -667,7 +825,7 @@ def test_step_references_to_other_repositories_are_ignored() -> None:
         "      - uses: ./.github/actions/consumer-local\n"
         "      - run: echo\n"
     )
-    _pins({"w.yml": workflow})
+    assert _surface(SURFACE_NEW, {"w.yml": workflow}) == _surface(SURFACE_NEW, {})
 
 
 STEP_ACTION_REFERENCES = [
@@ -683,29 +841,61 @@ STEP_ACTION_REFERENCES = [
 @pytest.mark.parametrize("uses", STEP_ACTION_REFERENCES)
 def test_step_level_theseus_action_holds_whatever_its_kind(uses: str) -> None:
     workflow = f"jobs:\n  a:\n    steps:\n      - uses: {uses}\n"
-    with pytest.raises(promotion.PromotionError, match="actions in the Theseus repository are not supported"):
-        _pins({"w.yml": workflow})
+    for tree in (
+        SURFACE_NEW,
+        {**SURFACE_NEW, "x/action.yml": b"runs:\n  using: composite\n  steps: []\n"},
+        {**SURFACE_NEW, "x/action.yml": b"runs:\n  using: node20\n  main: i.js\n"},
+    ):
+        with pytest.raises(promotion.PromotionError, match="actions in the Theseus repository are not supported"):
+            _surface(tree, {"w.yml": workflow})
+
+
+def test_step_level_theseus_action_inside_a_theseus_workflow_holds() -> None:
+    tree = {
+        **SURFACE_NEW,
+        ".github/workflows/review.yml": f"jobs:\n  a:\n    steps:\n      - uses: {THESEUS}/x@{SHA_B}\n".encode(),
+    }
+    with pytest.raises(promotion.PromotionError, match="use job-level reusable workflows"):
+        _surface(tree)
+
+
+@pytest.mark.parametrize("uses", ["./.github/actions/x", "./", "."])
+def test_step_level_local_reference_inside_a_theseus_workflow_holds(uses: str) -> None:
+    tree = {
+        **SURFACE_NEW,
+        ".github/workflows/review.yml": f"jobs:\n  a:\n    steps:\n      - uses: {uses}\n".encode(),
+    }
+    with pytest.raises(promotion.PromotionError, match=r"resolves against \$GITHUB_WORKSPACE"):
+        _surface(tree)
+
+
+def test_job_level_local_workflow_reference_inside_a_theseus_workflow_is_supported() -> None:
+    tree = {
+        **SURFACE_NEW,
+        ".github/workflows/review.yml": b"jobs:\n  a:\n    uses: ./.github/workflows/ci.yml\n",
+    }
+    assert ".github/workflows/ci.yml" in _surface(tree)
 
 
 @pytest.mark.parametrize("ref", ["main", "v1", "refs/heads/main", "refs/tags/v1", SHA_C, SHA_B.upper(), SHA_B[:7]])
 def test_theseus_reference_not_pinned_to_the_promoted_commit_holds(ref: str) -> None:
     workflow = f"jobs:\n  a:\n    uses: {THESEUS}/.github/workflows/review.yml@{ref}\n"
     with pytest.raises(promotion.PromotionError, match="not the promoted commit"):
-        _pins({"w.yml": workflow})
+        _surface(SURFACE_NEW, {"w.yml": workflow})
 
 
 def test_theseus_reference_matches_owner_and_repository_case_insensitively() -> None:
     owner, name = THESEUS.split("/")
     spelled = f"{owner.upper()}/{name.title()}"
     workflow = f"jobs:\n  a:\n    uses: {spelled}/.github/workflows/review.yml@{SHA_B}\n"
-    _pins({"w.yml": workflow})
+    assert ".github/workflows/review.yml" in _surface(SURFACE_NEW, {"w.yml": workflow})
 
 
 def test_git_suffix_on_the_repository_name_is_the_same_repository() -> None:
     workflow = f"jobs:\n  a:\n    uses: {THESEUS}.git/.github/workflows/review.yml@{SHA_B}\n"
-    _pins({"w.yml": workflow})
+    assert ".github/workflows/review.yml" in _surface(SURFACE_NEW, {"w.yml": workflow})
     with pytest.raises(promotion.PromotionError, match="not the promoted commit"):
-        _pins({"w.yml": workflow.replace(SHA_B, "main")})
+        _surface(SURFACE_NEW, {"w.yml": workflow.replace(SHA_B, "main")})
 
 
 @pytest.mark.parametrize(
@@ -719,19 +909,76 @@ def test_git_suffix_on_the_repository_name_is_the_same_repository() -> None:
 )
 def test_job_level_theseus_reference_that_cannot_be_resolved_holds(uses: str) -> None:
     with pytest.raises(promotion.PromotionError, match="cannot be resolved|without a version"):
-        _pins({"w.yml": f"jobs:\n  a:\n    uses: {uses}\n"})
+        _surface(SURFACE_NEW, {"w.yml": f"jobs:\n  a:\n    uses: {uses}\n"})
 
 
 def test_step_level_reference_that_mentions_the_theseus_repository_but_does_not_parse_holds() -> None:
     workflow = f"jobs:\n  a:\n    steps:\n      - uses: https://github.com/{THESEUS}/x\n"
     with pytest.raises(promotion.PromotionError, match="cannot be resolved"):
-        _pins({"w.yml": workflow})
+        _surface(SURFACE_NEW, {"w.yml": workflow})
 
 
-def test_the_delta_digest_names_only_the_paths_whose_bytes_differ() -> None:
-    old = {"a.py": b"1\n", "dir/b.py": b"two\n", "gone.py": b"x\n"}
-    new = {"a.py": b"1\n", "dir2/b.py": b"two\n", "empty.txt": b""}
-    assert promotion.compute_delta_sha256(old, old) == promotion.compute_delta_sha256({}, {})
-    digest = promotion.compute_delta_sha256(old, new)
-    assert digest == "c3cde41ff4dbb4a8549eeb21418e2fac477b0895235c844b6c62c1a59a917927"
-    assert digest != promotion.compute_delta_sha256(new, old)
+def test_nested_local_job_reference_that_is_not_a_workflow_holds() -> None:
+    tree = {**SURFACE_NEW, ".github/workflows/review.yml": b"jobs:\n  a:\n    uses: ./scripts/run.yml\n"}
+    with pytest.raises(promotion.PromotionError, match="cannot be resolved"):
+        _surface(tree)
+
+
+def _with_head(inputs: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    head = json.loads(inputs["head_lock_text"])
+    head.update(changes)
+    return {**inputs, "head_lock_text": json.dumps(head)}
+
+
+def test_a_valid_lock_change_yields_the_evidence_record_of_the_exact_head_and_lock() -> None:
+    inputs = _preparation_inputs()
+    record = promotion.verify_lock_change(**inputs)
+    lock = promotion.parse_lock(inputs["head_lock_text"])
+    assert record is not None and promotion.valid_promotion_record(record.to_json())
+    assert record.head_sha == SHA_A and record.lock_sha256 == promotion.lock_digest(lock)
+    assert record.new_source_sha256 == lock.source_sha256 and record.delta_sha256 == lock.delta_sha256
+
+
+@pytest.mark.parametrize(
+    ("field", "match"),
+    [
+        ("source_sha256", "does not match head lock source_sha256"),
+        ("delta_sha256", "does not match the materialized upstream delta"),
+    ],
+)
+def test_a_lock_with_a_wrong_source_or_delta_hash_is_refused(field: str, match: str) -> None:
+    inputs = _with_head(_preparation_inputs(), **{field: "0" * 64})
+    with pytest.raises(promotion.PromotionError, match=match):
+        promotion.verify_lock_change(**inputs)
+
+
+def test_a_base_lock_whose_source_hash_does_not_match_its_tree_is_refused() -> None:
+    inputs = _preparation_inputs()
+    base = json.loads(inputs["base_lock_text"])
+    base["source_sha256"] = "0" * 64
+    with pytest.raises(promotion.PromotionError, match="prior locked theseus source tree"):
+        promotion.verify_lock_change(**{**inputs, "base_lock_text": json.dumps(base)})
+
+
+def test_a_wheel_that_differs_from_the_locked_source_is_refused() -> None:
+    inputs = _preparation_inputs()
+    other, digest = _build_wheel("theseus-reviewer", "0.2.0", {"theseus_reviewer/__init__.py": b"VALUE = 99\n"})
+    inputs = _with_head(inputs, artifact={**json.loads(inputs["head_lock_text"])["artifact"], "sha256": digest})
+    original = inputs["artifact_loader"]
+    inputs["artifact_loader"] = lambda url: other if "theseus" in url and "pyyaml" not in url else original(url)
+    with pytest.raises(promotion.PromotionError, match="do not match the reviewed upstream source tree"):
+        promotion.verify_lock_change(**inputs)
+
+
+def test_a_wheel_with_extra_package_files_is_refused() -> None:
+    inputs = _preparation_inputs()
+    other, digest = _build_wheel(
+        "theseus-reviewer",
+        "0.2.0",
+        {"theseus_reviewer/__init__.py": b"VALUE = 2\n", "theseus_reviewer/extra.py": b"BACKDOOR = 1\n"},
+    )
+    inputs = _with_head(inputs, artifact={**json.loads(inputs["head_lock_text"])["artifact"], "sha256": digest})
+    original = inputs["artifact_loader"]
+    inputs["artifact_loader"] = lambda url: other if "theseus" in url and "pyyaml" not in url else original(url)
+    with pytest.raises(promotion.PromotionError, match="file list does not match"):
+        promotion.verify_lock_change(**inputs)

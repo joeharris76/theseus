@@ -3,12 +3,13 @@ from __future__ import annotations
 import copy
 import json
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from theseus_reviewer import dedup, edits, github, minimize, protocol, review_check
+from theseus_reviewer import dedup, edits, github, minimize, promotion, protocol, review_check
 from theseus_reviewer.driver import GitHubSink
 
 from .conftest import POLICY_PATH
@@ -264,7 +265,7 @@ def test_a_minimised_review_yields_the_same_history_as_the_unminimised_one() -> 
 
 
 @pytest.mark.parametrize("state", STATES)
-def test_the_receipt_check_accepts_a_minimised_review(state: str) -> None:
+def test_the_receipt_check_and_promotion_reader_accept_a_minimised_review(state: str) -> None:
     _, _, review = _probe_review(state)
     head = review["commit_id"]
     uuid = protocol.decode_marker(review["body"]).get("run_uuid") or "4242"
@@ -273,6 +274,10 @@ def test_the_receipt_check_accepts_a_minimised_review(state: str) -> None:
     )
     assert review_check._receipt_candidates([review], head, None, BOT) == [review]
     assert review_check._receipt_agrees(review, head, uuid) is True
+    records, reason = promotion._head_app_records(
+        [review], head_sha=head, review_login=BOT, base_time=datetime(2026, 1, 1, tzinfo=UTC)
+    )
+    assert reason is None and [record["decision"] for record in records] == ["SHIP"]
 
 
 @pytest.mark.parametrize("state", STATES)

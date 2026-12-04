@@ -368,6 +368,7 @@ def test_local_configuration_reads_only_the_review_environment_names(monkeypatch
 def test_every_environment_name_theseus_reads_uses_the_review_prefix() -> None:
     names = [
         bootstrap.MIRROR_ENV,
+        promotion.SOURCES_ENV,
         promotion.ARTIFACT_MIRROR_ENV,
         gate.RESULT_FILE_ENV,
         omp_pin.BINARY_ENV,

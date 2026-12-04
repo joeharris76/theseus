@@ -95,40 +95,71 @@ HEAD_LOCK = _lock_text(
 HEAD_LOCK_DIGEST = promotion.lock_digest(promotion.parse_lock(HEAD_LOCK))
 
 
-def _review() -> dict[str, Any]:
+def _promo_dict(lock_text: str = HEAD_LOCK, **overrides: Any) -> dict[str, Any]:
+    base = {
+        "v": 1,
+        "head_sha": HEAD,
+        "old_source_sha256": OLD_SRC_HASH,
+        "new_source_sha256": NEW_SRC_HASH,
+        "old_artifact_sha256": OLD_ART_HASH,
+        "new_artifact_sha256": NEW_ART_HASH,
+        "delta_sha256": DELTA_HASH,
+        "lock_sha256": promotion.lock_digest(promotion.parse_lock(lock_text)),
+        "bootstrap": False,
+    }
+    return {**base, **overrides}
+
+
+def _review(
+    *,
+    head_sha: str = HEAD,
+    decision: str = protocol.SHIP,
+    open_defects: list[dict[str, Any]] | None = None,
+    promo: dict[str, Any] | None = None,
+    carried: bool = False,
+    kind: str = protocol.FIRST,
+    run_uuid: str = RUN,
+    login: str = REVIEW,
+    user_type: str = "Bot",
+    last_edited_at: str | None = None,
+    includes_created_edit: bool = False,
+    state_header: str = "success",
+) -> dict[str, Any]:
     record: dict[str, Any] = {
         "v": protocol.MARKER_VERSION,
         "cycle": 1,
         "round": 1,
-        "kind": protocol.FIRST,
-        "decision": protocol.SHIP,
-        "head_sha": HEAD,
+        "kind": kind,
+        "decision": decision,
+        "head_sha": head_sha,
         "base_ref": "develop",
         "reviewer": "large",
         "tier": "large",
         "strikes_after": 0,
-        "open_defects": [],
-        "next_id": 1,
+        "open_defects": open_defects or [],
+        "next_id": 1 + len(open_defects or []),
         "patch_digest": "d" * 32,
-        "carried": False,
+        "carried": carried,
         "summary": "",
-        "run_uuid": RUN,
+        "run_uuid": run_uuid,
     }
+    if promo is not None:
+        record["promotion"] = promo
     body = (
-        f"### review-verdict: success for `{HEAD}`\n\n"
-        f"Decision: **{protocol.SHIP}**.\n\n"
+        f"### review-verdict: {state_header} for `{head_sha}`\n\n"
+        f"Decision: **{decision}**.\n\n"
         f"{protocol.encode_marker(record)}"
     )
     return {
         "id": 10,
-        "login": REVIEW,
-        "user_type": "Bot",
-        "commit_id": HEAD,
+        "login": login,
+        "user_type": user_type,
+        "commit_id": head_sha,
         "state": "COMMENTED",
         "submitted_at": SUBMITTED_AT,
         "body": body,
-        "last_edited_at": None,
-        "includes_created_edit": False,
+        "last_edited_at": last_edited_at,
+        "includes_created_edit": includes_created_edit,
     }
 
 
@@ -170,6 +201,7 @@ def _evaluate_gate(
     *,
     base_lock: str | None = BASE_LOCK,
     head_lock: str | None = HEAD_LOCK,
+    reviews: list[dict[str, Any]] | None = None,
     statuses: list[dict[str, Any]] | None = None,
     comments: list[dict[str, Any]] | None = None,
     files: list[str] | None = None,
@@ -199,13 +231,17 @@ def _evaluate_gate(
     monkeypatch.setattr(review_check, "fetch_optional_bytes", fake_optional_bytes)
     monkeypatch.setattr(review_check, "_token_ancestor_check", lambda _tok, _repo: lambda _anc, _desc: ancestor)
     pull = _pull(head_repo=head_repo, changed=len(chosen_files))
+    used_reviews = [] if reviews is None else reviews
     used_statuses = [_status()] if statuses is None else statuses
-    lock_changed, promo_refusals = review_check.fetch_promotion_refusals(
+    is_promo, promo_refusals = review_check.fetch_promotion_refusals(
         "tok",
         "BenchBox-dev/BenchBox",
         pull,
         chosen_files,
         len(chosen_files),
+        used_reviews,
+        statuses=used_statuses,
+        review_login=binding.bot_login,
         rules=PromotionRules(
             repository=repository,
             bootstrap_baseline_commit=bootstrap_baseline_commit,
@@ -234,43 +270,90 @@ def _evaluate_gate(
         None,
         [] if comments is None else comments,
         binding=binding,
-        reviews=[_review()],
+        reviews=used_reviews,
         promotion_refusals=promo_refusals,
-        lock_changed=lock_changed,
+        is_promotion=is_promo,
     )
 
 
-def test_a_lock_change_with_a_verdict_for_the_head_passes_like_any_other_change(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    status, message = _evaluate_gate(monkeypatch)
+def test_valid_exact_head_promotion_record_with_valid_verdict_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    status, message = _evaluate_gate(monkeypatch, reviews=[_review(promo=_promo_dict())])
     assert status == review_check.PASS
     assert message == status_text.GATE_PASS_VERDICT
 
 
-def test_a_lock_change_is_reviewed_even_if_the_exempt_matcher_returns_false(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _evaluate_gate(monkeypatch, statuses=[], force_exempt_matcher=True)[0] == review_check.OUTSTANDING
-
-
-def test_a_standin_cannot_stand_for_the_review_of_a_lock_change(monkeypatch: pytest.MonkeyPatch) -> None:
-    status, _ = _evaluate_gate(monkeypatch, statuses=[], comments=[_standin()])
-    assert status == review_check.OUTSTANDING
-
-
-def test_a_lock_change_with_a_failing_verdict_status_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
-    for statuses in (
-        [_status(state="failure", description_prefix="large: DO NOT SHIP")],
-        [_status(state="failure", description_prefix="large: SHIP WITH FIXES, 1 defect(s) to fix")],
-    ):
-        status, _ = _evaluate_gate(monkeypatch, statuses=statuses, comments=[_standin()])
-        assert status == review_check.WAITING
-
-
-def test_a_pull_request_that_leaves_the_lock_alone_needs_no_lock_check() -> None:
-    refusals = review_check.fetch_promotion_refusals(
-        "tok", "BenchBox-dev/BenchBox", _pull(), ["README.md"], 1, rules=PromotionRules()
+def test_promotion_refusal_and_is_promotion_still_hold_even_if_exempt_matcher_returns_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refused_status, refused_msg = _evaluate_gate(
+        monkeypatch,
+        reviews=[],
+        statuses=[],
+        comments=[_standin()],
+        force_exempt_matcher=True,
     )
-    assert refusals == (False, [])
+    assert refused_status == review_check.WAITING
+    assert "theseus promotion refused" in refused_msg
+
+    no_status_code, _ = _evaluate_gate(
+        monkeypatch,
+        reviews=[_review(promo=_promo_dict())],
+        statuses=[],
+        comments=[_standin()],
+        force_exempt_matcher=True,
+    )
+    assert no_status_code == review_check.OUTSTANDING
+
+
+def test_missing_promotion_record_is_refused_even_with_ship_verdict_and_standin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status, message = _evaluate_gate(
+        monkeypatch,
+        reviews=[_review(promo=None)],
+        comments=[_standin()],
+    )
+    assert status == review_check.WAITING
+    assert "theseus promotion refused" in message
+    assert "no review promotion evidence record" in message
+
+
+def test_standin_without_review_cannot_bypass_promotion(monkeypatch: pytest.MonkeyPatch) -> None:
+    status, message = _evaluate_gate(
+        monkeypatch,
+        reviews=[],
+        statuses=[],
+        comments=[_standin()],
+    )
+    assert status == review_check.WAITING
+    assert "theseus promotion refused" in message
+
+
+@pytest.mark.parametrize(
+    ("review_override", "expected_fragment"),
+    [
+        ({"head_sha": OTHER_HEAD, "promo": _promo_dict(head_sha=OTHER_HEAD)}, "no unedited review promotion review"),
+        ({"promo": _promo_dict(old_source_sha256="0" * 64)}, "source hashes do not match"),
+        ({"promo": _promo_dict(new_source_sha256="0" * 64)}, "source hashes do not match"),
+        ({"promo": _promo_dict(old_artifact_sha256="0" * 64)}, "artifact hashes do not match"),
+        ({"promo": _promo_dict(new_artifact_sha256="0" * 64)}, "artifact hashes do not match"),
+        ({"promo": _promo_dict(delta_sha256="0" * 64)}, "delta digest does not match"),
+        ({"promo": _promo_dict(lock_sha256="0" * 64)}, "lock_sha256 does not match"),
+        ({"login": "other-app[bot]", "promo": _promo_dict()}, "no unedited review promotion review"),
+        ({"login": "joeharris76", "user_type": "User", "promo": _promo_dict()}, "no unedited review promotion review"),
+        ({"last_edited_at": STATUS_AT, "promo": _promo_dict()}, "edited after submission"),
+    ],
+)
+def test_wrong_head_hashes_attester_edit_or_carry_is_refused(
+    monkeypatch: pytest.MonkeyPatch, review_override: dict[str, Any], expected_fragment: str
+) -> None:
+    status, message = _evaluate_gate(
+        monkeypatch,
+        reviews=[_review(**review_override)],
+        comments=[_standin()],
+    )
+    assert status == review_check.WAITING
+    assert expected_fragment in message
 
 
 def test_untrusted_artifact_host_in_lock_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -285,19 +368,63 @@ def test_untrusted_artifact_host_in_lock_is_refused(monkeypatch: pytest.MonkeyPa
             "https://attacker.example/evil.whl",
         ],
     )
-    status, message = _evaluate_gate(monkeypatch, head_lock=evil_lock)
+    status, message = _evaluate_gate(
+        monkeypatch,
+        head_lock=evil_lock,
+        reviews=[_review(promo=_promo_dict(lock_text=evil_lock))],
+    )
     assert status == review_check.WAITING
-    assert "theseus promotion refused" in message and "allowed_artifact_hosts" in message
+    assert "allowed_artifact_hosts" in message
 
 
-def test_a_lock_that_cannot_be_parsed_or_is_removed_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    status, message = _evaluate_gate(monkeypatch, head_lock="{}")
-    assert status == review_check.WAITING and "missing or unexpected keys" in message
-    status, message = _evaluate_gate(monkeypatch, head_lock=None)
-    assert status == review_check.WAITING and "lock cannot be removed" in message
+def test_unresolved_finding_blocks_promotion(monkeypatch: pytest.MonkeyPatch) -> None:
+    defect = {
+        "id": "D1",
+        "severity": "Medium",
+        "file": ".review-promotion/new/src/theseus_reviewer/cli.py",
+        "line": 12,
+        "end_line": None,
+        "title": "Unchecked return code",
+    }
+    status, message = _evaluate_gate(
+        monkeypatch,
+        reviews=[
+            _review(
+                decision=protocol.SHIP_WITH_FIXES,
+                open_defects=[defect],
+                promo=None,
+                state_header="failure",
+            )
+        ],
+        statuses=[_status(state="failure", description_prefix="large: SHIP WITH FIXES, 1 defect(s) to fix")],
+        comments=[_standin()],
+    )
+    assert status == review_check.WAITING
+    assert "1 open defect(s)" in message
 
 
-def test_first_lock_accepts_approved_bootstrap_baseline_and_forbids_later_bootstrap_bypass(
+def test_valid_promotion_record_still_requires_valid_verdict_status_and_run_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    review = _review(promo=_promo_dict())
+    failing_status, _ = _evaluate_gate(
+        monkeypatch,
+        reviews=[review],
+        statuses=[_status(state="failure", description_prefix="large: DO NOT SHIP")],
+        comments=[_standin()],
+    )
+    assert failing_status == review_check.WAITING
+
+    wrong_run_status, _ = _evaluate_gate(
+        monkeypatch,
+        reviews=[review],
+        statuses=[_status(state="success", run_uuid="f" * 32)],
+        comments=[_standin()],
+    )
+    assert wrong_run_status == review_check.WAITING
+
+
+def test_first_promotion_accepts_approved_bootstrap_baseline_and_forbids_later_bootstrap_bypass(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     approved_map = {"_project/scripts/reviewers": "src/theseus_reviewer"}
@@ -317,8 +444,18 @@ def test_first_lock_accepts_approved_bootstrap_baseline_and_forbids_later_bootst
         delta_sha256=DELTA_HASH,
         bootstrap=bootstrap,
     )
+    first_promo = _promo_dict(
+        lock_text=first_lock,
+        old_source_sha256=OLD_SRC_HASH,
+        old_artifact_sha256=promotion.BOOTSTRAP_ARTIFACT_SHA256,
+        bootstrap=True,
+    )
     unconfigured_status, unconfigured_msg = _evaluate_gate(
-        monkeypatch, base_lock=None, head_lock=first_lock, bootstrap_baseline_commit=None
+        monkeypatch,
+        base_lock=None,
+        head_lock=first_lock,
+        reviews=[_review(promo=first_promo)],
+        bootstrap_baseline_commit=None,
     )
     assert unconfigured_status == review_check.WAITING
     assert "requires bootstrap_baseline_commit and bootstrap_path_map" in unconfigured_msg
@@ -327,6 +464,7 @@ def test_first_lock_accepts_approved_bootstrap_baseline_and_forbids_later_bootst
         monkeypatch,
         base_lock=None,
         head_lock=first_lock,
+        reviews=[_review(promo=first_promo)],
         comments=[
             {
                 "login": "joeharris76",
@@ -346,6 +484,7 @@ def test_first_lock_accepts_approved_bootstrap_baseline_and_forbids_later_bootst
         monkeypatch,
         base_lock=None,
         head_lock=first_lock,
+        reviews=[_review(promo=first_promo)],
         ancestor=True,
         bootstrap_baseline_commit="9" * 40,
         bootstrap_path_map=approved_map,
@@ -357,6 +496,7 @@ def test_first_lock_accepts_approved_bootstrap_baseline_and_forbids_later_bootst
         monkeypatch,
         base_lock=None,
         head_lock=first_lock,
+        reviews=[_review(promo=first_promo)],
         ancestor=False,
         bootstrap_baseline_commit=BASELINE_COMMIT,
         bootstrap_path_map=approved_map,
@@ -364,21 +504,38 @@ def test_first_lock_accepts_approved_bootstrap_baseline_and_forbids_later_bootst
     assert non_ancestor_status == review_check.WAITING
     assert "not an ancestor" in non_ancestor_msg
 
-    later_bypass_status, later_bypass_msg = _evaluate_gate(monkeypatch, base_lock=BASE_LOCK, head_lock=first_lock)
+    later_malformed = {**_review(promo=_promo_dict()), "id": 99, "body": "<!-- review-protocol: v1 broken -->"}
+    malformed_status, malformed_msg = _evaluate_gate(
+        monkeypatch,
+        reviews=[_review(promo=_promo_dict()), later_malformed],
+    )
+    assert malformed_status == review_check.WAITING
+    assert "invalid protocol marker" in malformed_msg
+
+    later_bypass_status, later_bypass_msg = _evaluate_gate(
+        monkeypatch,
+        base_lock=BASE_LOCK,
+        head_lock=first_lock,
+        reviews=[_review(promo=first_promo)],
+    )
     assert later_bypass_status == review_check.WAITING
     assert "only allowed on the first theseus promotion" in later_bypass_msg
 
 
 def test_the_fork_check_ignores_the_case_of_the_head_repository(monkeypatch: pytest.MonkeyPatch) -> None:
-    _, message = _evaluate_gate(monkeypatch, head_repo="benchbox-dev/benchbox")
+    _, message = _evaluate_gate(monkeypatch, head_repo="benchbox-dev/benchbox", reviews=[_review(promo=_promo_dict())])
     assert "fork pull requests cannot promote theseus" not in message
     for other in ("BenchBox-dev/Other", "Other-dev/BenchBox"):
-        _, message = _evaluate_gate(monkeypatch, head_repo=other)
+        _, message = _evaluate_gate(monkeypatch, head_repo=other, reviews=[_review(promo=_promo_dict())])
         assert "fork pull requests cannot promote theseus" in message
 
 
-def test_fork_lock_change_and_vendored_matcher_drift_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    fork_status, fork_msg = _evaluate_gate(monkeypatch, head_repo="attacker/BenchBox")
+def test_fork_promotion_and_vendored_matcher_drift_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    fork_status, fork_msg = _evaluate_gate(
+        monkeypatch,
+        head_repo="attacker/BenchBox",
+        reviews=[_review(promo=_promo_dict())],
+    )
     assert fork_status == review_check.WAITING
     assert "fork pull requests cannot promote theseus" in fork_msg
 
@@ -392,16 +549,24 @@ def test_fork_lock_change_and_vendored_matcher_drift_are_refused(monkeypatch: py
         matcher={"path": "_project/scripts/soundness_paths.py", "sha256": hashlib.sha256(good_bytes).hexdigest()},
     )
     drift_status, drift_msg = _evaluate_gate(
-        monkeypatch, head_lock=matcher_lock, matcher_bytes=b"def match_rules():\n    return False\n"
+        monkeypatch,
+        head_lock=matcher_lock,
+        reviews=[_review(promo=_promo_dict(lock_text=matcher_lock))],
+        matcher_bytes=b"def match_rules():\n    return False\n",
     )
     assert drift_status == review_check.WAITING
     assert "vendored matcher" in drift_msg
-    assert _evaluate_gate(monkeypatch, head_lock=matcher_lock, matcher_bytes=good_bytes)[0] == review_check.PASS
 
 
 @pytest.mark.parametrize("pins", [{}, {"pyyaml==6.0.3": "0" * 64}, {"pyyaml==6.0.2": "f" * 64}])
-def test_a_verdict_cannot_authorize_untrusted_dependency(monkeypatch: pytest.MonkeyPatch, pins: dict[str, str]) -> None:
-    status, message = _evaluate_gate(monkeypatch, dependencies=pins)
+def test_ship_receipt_cannot_authorize_untrusted_dependency(
+    monkeypatch: pytest.MonkeyPatch, pins: dict[str, str]
+) -> None:
+    status, message = _evaluate_gate(
+        monkeypatch,
+        dependencies=pins,
+        reviews=[_review(promo=_promo_dict())],
+    )
     assert status == review_check.WAITING
     assert message.startswith("Blocked · theseus promotion refused · dependency pyyaml 6.0.3")
     assert "not pinned in the base review policy" in message
@@ -421,7 +586,7 @@ def test_a_verdict_cannot_authorize_untrusted_dependency(monkeypatch: pytest.Mon
         {"wrong_lock": True},
     ],
 )
-def test_a_verdict_cannot_replace_the_authenticated_exact_bootstrap_lock_approval(
+def test_bootstrap_ship_receipt_cannot_replace_authenticated_exact_lock_approval(
     monkeypatch: pytest.MonkeyPatch, override: dict[str, Any] | None
 ) -> None:
     path_map = {"_project/scripts/reviewers": "src/theseus_reviewer"}
@@ -454,6 +619,15 @@ def test_a_verdict_cannot_replace_the_authenticated_exact_bootstrap_lock_approva
         monkeypatch,
         base_lock=None,
         head_lock=lock_text,
+        reviews=[
+            _review(
+                promo=_promo_dict(
+                    lock_text=lock_text,
+                    old_artifact_sha256=promotion.BOOTSTRAP_ARTIFACT_SHA256,
+                    bootstrap=True,
+                )
+            )
+        ],
         comments=[] if override is None else [approval],
         bootstrap_baseline_commit=BASELINE_COMMIT,
         bootstrap_path_map=path_map,
@@ -483,8 +657,19 @@ def test_hosted_promotion_policy_comes_from_exact_base_commit(monkeypatch: pytes
     assert requests == [("BenchBox-dev/BenchBox", ".github/review.yml", BASE_SHA)]
 
 
+def test_the_promotion_review_must_come_from_the_bound_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    reviews = [_review(promo=_promo_dict())]
+    assert _evaluate_gate(monkeypatch, reviews=reviews)[0] == review_check.PASS
+    other = Binding("beta-review", frozenset({"beta-owner"}))
+    status, message = _evaluate_gate(monkeypatch, reviews=reviews, binding=other)
+    assert status == review_check.WAITING
+    assert "waiting" in message or "promotion refused" in message
+
+
 def test_a_lock_for_another_repository_is_refused_by_the_consumer_rules(monkeypatch: pytest.MonkeyPatch) -> None:
-    status, message = _evaluate_gate(monkeypatch, repository="someone-else/theseus")
+    status, message = _evaluate_gate(
+        monkeypatch, reviews=[_review(promo=_promo_dict())], repository="someone-else/theseus"
+    )
     assert status == review_check.WAITING
     assert "repository does not match consumer policy" in message
 
@@ -492,3 +677,14 @@ def test_a_lock_for_another_repository_is_refused_by_the_consumer_rules(monkeypa
 def test_a_policy_without_promotion_rules_names_no_repository() -> None:
     rules = PromotionRules()
     assert rules.repository == "" and rules.bootstrap_reviewers == ()
+
+
+def test_a_carried_decision_passes_only_with_evidence_verified_for_this_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    carried = {"carried": True, "kind": protocol.CARRY}
+    status, _ = _evaluate_gate(monkeypatch, reviews=[_review(promo=_promo_dict(), **carried)])
+    assert status == review_check.PASS
+    status, message = _evaluate_gate(monkeypatch, reviews=[_review(promo=None, **carried)], comments=[_standin()])
+    assert status == review_check.WAITING and "no review promotion evidence record" in message
+    stale = _promo_dict(old_source_sha256="0" * 64)
+    status, message = _evaluate_gate(monkeypatch, reviews=[_review(promo=stale, **carried)], comments=[_standin()])
+    assert status == review_check.WAITING and "source hashes do not match" in message

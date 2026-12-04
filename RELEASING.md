@@ -5,7 +5,7 @@
 - A release is cut when a consumer needs a change, not after every merge to `main`.
 - The version bump may ride in the last reviewed feature pull request before the release; a separate release pull request is not required.
 - Theseus's own lock (`.github/theseus-lock.json`) is updated when Theseus needs the new behaviour for its own reviews, not after every release.
-- A consumer's lock update is an ordinary small pull request reviewed under that consumer's gate; its review reads the lock diff only and never Theseus source, and the mechanical lock checks (hashes, hosts, dependency pins, workflow pins, bootstrap approval, matcher hash) run without a model.
+- A consumer's lock update is an ordinary small pull request reviewed under that consumer's gate; its review reads the lock diff only and never shows Theseus source to the reviewer, and the mechanical lock checks (source, delta and wheel hashes, hosts, dependency pins, workflow pins, bootstrap approval, matcher hash) run without a model.
 - A release tag points at a head of `main` that has been merged under the rule in [CONTRIBUTING.md](CONTRIBUTING.md); never at an unreviewed or PR-only commit.
 - Release assets are the wheel and sdist built from that exact commit. Their SHA-256 hashes are published with the release and recorded in the consumer lock; hashing a release label alone is not verification.
 - The consumer lock needs two distinct https URLs for the identical wheel bytes (the installer refuses a lock with fewer): the primary release asset and a retained copy published under a second asset name. A wrong hash from either refuses; a blocked primary falls back only to the retained copy.

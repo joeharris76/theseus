@@ -666,9 +666,14 @@ def _ci_lock_text(repo: str, ref: str) -> str | None:
         raise
 
 
-def _ci_lock_hold(repo: str, plan: Mapping[str, Any], policy: Policy, files: Sequence[ChangedFile]) -> str | None:
-    if not any(promotion.LOCK_PATH in item.paths for item in files):
-        return None
+def _ci_lock_verification(
+    repo: str, plan: Mapping[str, Any], policy: Policy, files: Sequence[ChangedFile]
+) -> tuple[dict[str, Any] | None, str | None]:
+    pr_paths = [path for item in files for path in item.paths]
+    if not any(promotion.LOCK_PATH in item.paths for item in files) and not promotion.has_planted_promotion_path(
+        pr_paths
+    ):
+        return None, None
     try:
         base_lock_text = _ci_lock_text(repo, plan["base_sha"])
         head_lock_text = _ci_lock_text(repo, plan["head_sha"])
@@ -680,20 +685,22 @@ def _ci_lock_hold(repo: str, plan: Mapping[str, Any], policy: Policy, files: Seq
             if base_lock_text is None and head_lock_text is not None
             else []
         )
-        promotion.check_lock_change(
+        record = promotion.verify_lock_change(
             repo=repo,
             base_sha=plan["base_sha"],
             head_sha=plan["head_sha"],
             base_lock_text=base_lock_text,
             head_lock_text=head_lock_text,
+            source_loader=promotion.default_source_loader(),
             is_ancestor=promotion.ci_ancestor_check(repo),
             workflow_loader=promotion.ci_workflow_loader(repo),
+            pr_paths=pr_paths,
             rules=policy.promotion,
             approval_comments=approval_comments,
         )
     except (github.GitHubError, promotion.PromotionError) as exc:
-        return f"theseus promotion hold: {exc}"
-    return None
+        return None, f"theseus promotion hold: {exc}"
+    return (None if record is None else record.to_json()), None
 
 
 def _initial_scope_stop(
@@ -834,7 +841,7 @@ def command_plan(args: argparse.Namespace) -> int:
     states = _file_states(plan, files, merge_base) if complete else None
     base_changed_at, base_change_unreadable = _base_changed_at(repo, pr, event_name, event)
     owner_reset = retry.reset_applies(previous, plan["head_sha"], reset_at)
-    lock_hold = _ci_lock_hold(repo, plan, policy, files)
+    lock_record, lock_hold = _ci_lock_verification(repo, plan, policy, files)
     if lock_hold is not None:
         plan.update({"decision": HOLD, "decision_reason": lock_hold})
         return _finish_plan(out_dir, plan)
@@ -858,6 +865,7 @@ def command_plan(args: argparse.Namespace) -> int:
             deferred=deferred,
             marked=marked,
             body=pull.get("body") or "",
+            lock_record=lock_record,
             title=pull.get("title") or "",
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
@@ -900,6 +908,7 @@ class RoundInputs:
     title: str = ""
     linked: Sequence[Mapping[str, str]] = ()
     since_diff: Callable[[str], str | None] | None = None
+    lock_record: Mapping[str, Any] | None = None
     description: str | None = None
     allow_derived: bool = True
     prove: Callable[[derived.ValidatedEntry, tuple[str, ...]], dict[str, Any] | str] | None = None
@@ -936,26 +945,36 @@ def _git_lock_text(root: Path, ref: str) -> str | None:
     return _git_show_text(root, ref, promotion.LOCK_PATH)
 
 
-def _local_lock_hold(plan: Mapping[str, Any], policy: Policy, inputs: RoundInputs) -> str | None:
+def _local_lock_verification(
+    plan: Mapping[str, Any], policy: Policy, inputs: RoundInputs
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    if inputs.lock_record is not None:
+        return inputs.lock_record, None
     local_root_raw = os.environ.get("REVIEW_LOCAL_ROOT", "").strip()
-    if not local_root_raw or not any(promotion.LOCK_PATH in item.paths for item in inputs.files):
-        return None
+    pr_paths = [path for item in inputs.files for path in item.paths]
+    if not local_root_raw or (
+        not any(promotion.LOCK_PATH in item.paths for item in inputs.files)
+        and not promotion.has_planted_promotion_path(pr_paths)
+    ):
+        return None, None
     local_root = Path(local_root_raw)
     try:
-        promotion.check_lock_change(
+        record = promotion.verify_lock_change(
             repo=plan["repo"],
             base_sha=plan["base_sha"],
             head_sha=plan["head_sha"],
             base_lock_text=_git_lock_text(local_root, plan["base_sha"]),
             head_lock_text=_git_lock_text(local_root, plan["head_sha"]),
+            source_loader=promotion.default_source_loader(local_git_root=local_root, local_consumer_repo=plan["repo"]),
             is_ancestor=promotion.local_ancestor_check(local_root),
             workflow_loader=promotion.local_workflow_loader(local_root),
+            pr_paths=pr_paths,
             rules=policy.promotion,
             approval_comments=None,
         )
     except promotion.PromotionError as exc:
-        return f"theseus promotion hold: {exc}"
-    return None
+        return None, f"theseus promotion hold: {exc}"
+    return (None if record is None else record.to_json()), None
 
 
 def _derived_eligibility(
@@ -1005,10 +1024,12 @@ def _without_files(text: str | None, paths: Sequence[str]) -> str | None:
 
 
 def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: RoundInputs, matchers: Matchers) -> int:
-    hold_reason = _local_lock_hold(plan, policy, inputs)
+    lock_record, hold_reason = _local_lock_verification(plan, policy, inputs)
     if hold_reason is not None:
         plan.update({"decision": HOLD, "decision_reason": hold_reason})
         return _finish_plan(out_dir, plan)
+    if lock_record is not None:
+        plan["promotion"] = dict(lock_record)
     eligible = _derived_eligibility(policy, inputs, matchers)
     recorded = (inputs.found.latest or {}).get("derived")
     if eligible is not None and recorded is not None and recorded["digest"] != eligible.entry.digest():

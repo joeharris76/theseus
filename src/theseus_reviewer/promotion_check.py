@@ -24,7 +24,7 @@ def command_check(args: argparse.Namespace) -> int:
                 f"the source tree under {args.source} hashes to {actual}, but the lock pins source_sha256 "
                 f"{lock.source_sha256}"
             )
-        promotion.verify_lock_artifacts(lock, promotion.default_artifact_loader(), rules, tree)
+        promotion.verify_lock_artifacts(lock, tree, promotion.default_artifact_loader(), rules)
     except (OSError, PolicyError, promotion.PromotionError) as exc:
         print(f"theseus promotion-check: refused: {exc}", file=sys.stderr)
         return 1
