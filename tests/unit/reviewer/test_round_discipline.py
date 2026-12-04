@@ -143,11 +143,12 @@ def test_a_step_back_review_says_so_in_the_body_and_records_it(policy: Policy, t
     assert "step_back" not in protocol.decode_marker(ordinary.review["body"])
 
 
-def _brief(policy: Policy, tmp_path: Path, **protocol_over: Any) -> tuple[str, Path]:
+def _brief(policy: Policy, tmp_path: Path, *, scope: str = "full", **protocol_over: Any) -> tuple[str, Path]:
     base = _file_list_plan(_plan(policy, ("large", "huge")))
     plan = {
         **base,
         "brief_mode": "inline",
+        "scope": scope,
         "diff_inline": "diff --git a/x b/x\n+x\n",
         "protocol": {
             "prior": [_prior("D1"), _prior("D2")],
@@ -176,6 +177,20 @@ def test_the_step_back_brief_asks_for_every_remaining_instance_of_each_class(pol
 def test_an_ordinary_follow_up_brief_has_no_step_back_instruction(policy: Policy, tmp_path: Path) -> None:
     brief, _ = _brief(policy, tmp_path)
     assert "step-back" not in brief
+
+
+@pytest.mark.parametrize(
+    ("scope", "says", "never"),
+    [
+        ("changed", "defects in other files are not counted", "reviews every file"),
+        ("full", "This round reviews every file this pull request changes", "defects in other files are not counted"),
+    ],
+)
+def test_the_brief_states_the_scope_the_round_counts(
+    policy: Policy, tmp_path: Path, scope: str, says: str, never: str
+) -> None:
+    brief, _ = _brief(policy, tmp_path, scope=scope, forced=scope == "full")
+    assert says in brief and never not in brief
 
 
 def test_the_class_level_rule_is_in_every_template() -> None:

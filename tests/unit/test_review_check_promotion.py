@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import urllib.error
 from typing import Any
 
 import pytest
@@ -196,6 +197,12 @@ def _pull(
     }
 
 
+def _ancestry(ancestor: Any) -> Any:
+    if callable(ancestor):
+        return ancestor
+    return lambda _repo, _anc, _desc: ancestor
+
+
 def _evaluate_gate(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -206,7 +213,8 @@ def _evaluate_gate(
     comments: list[dict[str, Any]] | None = None,
     files: list[str] | None = None,
     head_repo: str = "BenchBox-dev/BenchBox",
-    ancestor: bool = True,
+    ancestor: Any = True,
+    gate: Any = True,
     matcher_bytes: bytes | None = None,
     bootstrap_baseline_commit: str | None = None,
     bootstrap_path_map: dict[str, str] | None = None,
@@ -229,7 +237,8 @@ def _evaluate_gate(
         return None
 
     monkeypatch.setattr(review_check, "fetch_optional_bytes", fake_optional_bytes)
-    monkeypatch.setattr(review_check, "_token_ancestor_check", lambda _tok, _repo: lambda _anc, _desc: ancestor)
+    monkeypatch.setattr(review_check, "_token_ancestor_check", lambda _tok: _ancestry(ancestor))
+    monkeypatch.setattr(review_check, "_token_gate_proof", lambda _tok: _ancestry(gate))
     pull = _pull(head_repo=head_repo, changed=len(chosen_files))
     used_reviews = [] if reviews is None else reviews
     used_statuses = [_status()] if statuses is None else statuses
@@ -247,6 +256,7 @@ def _evaluate_gate(
             bootstrap_baseline_commit=bootstrap_baseline_commit,
             bootstrap_path_map=bootstrap_path_map or {},
             bootstrap_reviewers=bootstrap_reviewers,
+            gate_login="theseus-review",
             dependencies={"pyyaml==6.0.3": "f" * 64} if dependencies is None else dependencies,
         ),
         comments=[] if comments is None else comments,
@@ -342,10 +352,6 @@ def test_standin_without_review_cannot_bypass_promotion(monkeypatch: pytest.Monk
         ({"login": "other-app[bot]", "promo": _promo_dict()}, "no unedited review promotion review"),
         ({"login": "joeharris76", "user_type": "User", "promo": _promo_dict()}, "no unedited review promotion review"),
         ({"last_edited_at": STATUS_AT, "promo": _promo_dict()}, "edited after submission"),
-        (
-            {"carried": True, "kind": protocol.CARRY, "promo": _promo_dict()},
-            "cannot be carried",
-        ),
     ],
 )
 def test_wrong_head_hashes_attester_edit_or_carry_is_refused(
@@ -681,3 +687,199 @@ def test_a_lock_for_another_repository_is_refused_by_the_consumer_rules(monkeypa
 def test_a_policy_without_promotion_rules_names_no_repository() -> None:
     rules = PromotionRules()
     assert rules.repository == "" and rules.bootstrap_reviewers == ()
+
+
+def test_a_carried_decision_passes_only_with_evidence_verified_for_this_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    carried = {"carried": True, "kind": protocol.CARRY}
+    status, _ = _evaluate_gate(monkeypatch, reviews=[_review(promo=_promo_dict(), **carried)])
+    assert status == review_check.PASS
+    status, message = _evaluate_gate(monkeypatch, reviews=[_review(promo=None, **carried)], comments=[_standin()])
+    assert status == review_check.WAITING and "no review promotion evidence record" in message
+    stale = _promo_dict(old_source_sha256="0" * 64)
+    status, message = _evaluate_gate(monkeypatch, reviews=[_review(promo=stale, **carried)], comments=[_standin()])
+    assert status == review_check.WAITING and "source hashes do not match" in message
+
+
+def _facts(*, on_default: bool = True, at_tag: bool = True, descends: bool = True, broken: bool = False) -> Any:
+    def check(_repo: str, ancestor: str, descendant: str) -> bool:
+        if broken:
+            raise promotion.ProvenanceUnavailable("the compare API is unreachable")
+        if descendant == promotion.DEFAULT_BRANCH:
+            return on_default
+        if ancestor == "v0.2.0" or descendant == "v0.2.0":
+            return at_tag
+        if ancestor == OLD_SRC_COMMIT:
+            return descends
+        return True
+
+    return check
+
+
+def test_a_lock_change_on_the_default_branch_at_its_tag_descending_from_the_base_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status, _ = _evaluate_gate(monkeypatch, ancestor=_facts(), reviews=[_review(promo=_promo_dict())])
+    assert status == review_check.PASS
+
+
+@pytest.mark.parametrize(
+    ("facts", "fragment"),
+    [
+        ({"on_default": False}, "is not on the default branch"),
+        ({"at_tag": False}, "is not the commit tag v0.2.0 points to"),
+        ({"descends": False}, "is not a descendant of the locked"),
+        ({"broken": True}, "provenance could not be verified"),
+    ],
+    ids=["unmerged", "wrong-tag", "downgrade", "api-failure"],
+)
+def test_the_gate_repeats_the_provenance_checks_and_refuses_what_it_cannot_verify(
+    monkeypatch: pytest.MonkeyPatch, facts: dict[str, bool], fragment: str
+) -> None:
+    status, message = _evaluate_gate(monkeypatch, ancestor=_facts(**facts), comments=[_standin()])
+    assert status == review_check.WAITING
+    assert "theseus promotion refused" in message and fragment in message
+
+
+def test_provenance_that_cannot_be_checked_is_refused() -> None:
+    lock = promotion.parse_lock(HEAD_LOCK)
+    assert promotion.provenance_refusals(lock, None, None) == ["theseus source provenance cannot be verified"]
+
+
+def test_a_lock_pinning_a_later_default_branch_commit_than_its_tag_is_refused_by_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lineage_support import lineage_check
+
+    later = "4" * 40
+    lock = _lock_text(
+        version="0.2.0",
+        source_commit=later,
+        source_sha256=NEW_SRC_HASH,
+        artifact_sha256=NEW_ART_HASH,
+        delta_sha256=DELTA_HASH,
+    )
+    lineage = [OLD_SRC_COMMIT, NEW_SRC_COMMIT, later]
+    review = _review(promo=_promo_dict(lock_text=lock))
+    status, message = _evaluate_gate(
+        monkeypatch,
+        head_lock=lock,
+        reviews=[review],
+        ancestor=lineage_check(lineage, {"v0.2.0": NEW_SRC_COMMIT}),
+    )
+    assert status == review_check.WAITING and "is not the commit tag v0.2.0 points to" in message
+    status, _ = _evaluate_gate(
+        monkeypatch, head_lock=lock, reviews=[review], ancestor=lineage_check(lineage, {"v0.2.0": later})
+    )
+    assert status == review_check.PASS
+    status, message = _evaluate_gate(
+        monkeypatch, reviews=[_review(promo=_promo_dict())], ancestor=lineage_check(lineage, {"v0.2.0": later})
+    )
+    assert status == review_check.WAITING and "is not the commit tag v0.2.0 points to" in message
+
+
+class _FakeGitHub:
+    def __init__(self, routes: dict[str, Any]) -> None:
+        self.routes = routes
+        self.urls: list[str] = []
+
+    def __call__(self, request: Any, retry: bool = True) -> bytes:
+        self.urls.append(request.full_url)
+        outcome = self.routes[request.full_url.removeprefix(review_check.API_ROOT)]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return json.dumps(outcome).encode()
+
+
+def test_the_gate_compare_resolves_the_default_branch_and_quotes_refs(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = "joeharris76/theseus"
+    tag = "v0.2.0+build/1"
+    fake = _FakeGitHub(
+        {
+            f"/repos/{repo}": {"default_branch": "trunk/main"},
+            f"/repos/{repo}/compare/{OLD_SRC_COMMIT}...trunk%2Fmain": {"status": "ahead"},
+            f"/repos/{repo}/compare/v0.2.0%2Bbuild%2F1...{NEW_SRC_COMMIT}": {"status": "behind"},
+        }
+    )
+    monkeypatch.setattr(review_check.transient_reads, "open_read", fake)
+    check = review_check._token_ancestor_check("tok")
+    assert check(repo, OLD_SRC_COMMIT, promotion.DEFAULT_BRANCH) is True
+    assert check(repo, tag, NEW_SRC_COMMIT) is False
+    assert check(repo, NEW_SRC_COMMIT, NEW_SRC_COMMIT) is True
+    assert len(fake.urls) == 3
+
+
+COMPARE = f"/repos/joeharris76/theseus/compare/{OLD_SRC_COMMIT}...{NEW_SRC_COMMIT}"
+
+
+@pytest.mark.parametrize(
+    "routes",
+    [
+        {"/repos/joeharris76/theseus": review_check.CheckError("HTTP 500")},
+        {"/repos/joeharris76/theseus": {"name": "no default branch"}},
+        {COMPARE: urllib.error.HTTPError("u", 404, "nf", {}, None)},
+    ],
+    ids=["lookup-error", "missing-key", "http-404"],
+)
+def test_the_gate_compare_turns_every_failure_into_an_unverifiable_refusal(
+    monkeypatch: pytest.MonkeyPatch, routes: dict[str, Any]
+) -> None:
+    monkeypatch.setattr(review_check.transient_reads, "open_read", _FakeGitHub(routes))
+    check = review_check._token_ancestor_check("tok")
+    descendant = NEW_SRC_COMMIT if COMPARE in routes else promotion.DEFAULT_BRANCH
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        check("joeharris76/theseus", OLD_SRC_COMMIT, descendant)
+
+
+def test_the_gate_compare_does_not_trust_an_unexpected_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(review_check.transient_reads, "open_read", _FakeGitHub({COMPARE: [1]}))
+    check = review_check._token_ancestor_check("tok")
+    assert check("joeharris76/theseus", OLD_SRC_COMMIT, NEW_SRC_COMMIT) is False
+
+
+def test_the_gate_refuses_a_lock_whose_source_commit_has_no_gate_evidence_from_the_review_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    review = _review(promo=_promo_dict())
+    assert _evaluate_gate(monkeypatch, reviews=[review], gate=True)[0] == review_check.PASS
+    status, message = _evaluate_gate(monkeypatch, reviews=[review], gate=False, comments=[_standin()])
+    assert status == review_check.WAITING and "has no merged pull request with a review-gate success" in message
+
+    def broken(*_args: str) -> bool:
+        raise promotion.ProvenanceUnavailable("the API is unreachable")
+
+    status, message = _evaluate_gate(monkeypatch, reviews=[review], gate=broken, comments=[_standin()])
+    assert status == review_check.WAITING and "provenance could not be verified" in message
+
+
+def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = "joeharris76/theseus"
+    squash, head = "5" * 40, "6" * 40
+    app = {"login": "theseus-review[bot]", "type": "Bot"}
+    status = {
+        "id": 1,
+        "context": "review-gate",
+        "state": "success",
+        "creator": app,
+        "created_at": "2026-12-03T09:00:00Z",
+    }
+    fake = _FakeGitHub(
+        {
+            f"/repos/{repo}/commits/{squash}/pulls?per_page=100": [
+                {
+                    "merged_at": "2026-12-03T10:00:00Z",
+                    "merge_commit_sha": squash,
+                    "head": {"sha": head},
+                    "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                }
+            ],
+            f"/repos/{repo}/commits/{head}/statuses?per_page=100": [status],
+        }
+    )
+    monkeypatch.setattr(review_check.transient_reads, "open_read", fake)
+    proof = review_check._token_gate_proof("tok")
+    assert proof(repo, squash, "theseus-review") is True
+    assert proof(repo, squash, "another-app") is False
+    broken = _FakeGitHub({f"/repos/{repo}/commits/{squash}/pulls?per_page=100": review_check.CheckError("HTTP 500")})
+    monkeypatch.setattr(review_check.transient_reads, "open_read", broken)
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        proof(repo, squash, "theseus-review")

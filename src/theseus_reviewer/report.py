@@ -300,7 +300,6 @@ def _record(
     escalated: Sequence[str] = (),
     adjudicated: Sequence[Mapping[str, str]] = (),
     disputed: Sequence[str] = (),
-    promotion_record: Mapping[str, Any] | None = None,
     coverage: bool = False,
     advisory: Sequence[Mapping[str, Any]] = (),
     derived_record: Mapping[str, Any] | None = None,
@@ -336,8 +335,8 @@ def _record(
         record["advisory"] = [dict(item) for item in advisory[: protocol.ADVISORY_RECORD_LIMIT]]
     if coverage and decision in (protocol.SHIP, protocol.SHIP_WITH_FIXES):
         record["coverage"] = int(coverage)
-    if promotion_record is not None and not carried and decision == protocol.SHIP and not open_defects:
-        record["promotion"] = dict(promotion_record)
+    if plan.get("promotion") and decision == protocol.SHIP and not open_defects:
+        record["promotion"] = dict(plan["promotion"])
     if derived_record is not None:
         record["derived"] = dict(derived_record)
     if bound_run(plan):
@@ -561,9 +560,6 @@ def _marked(
             disputed=disputed,
             summary=judgement.summary,
             secrets=secrets,
-            promotion_record=plan.get("promotion")
-            if isinstance(plan.get("promotion"), Mapping) and judgement.decision == protocol.SHIP and not open_defects
-            else None,
             coverage=bool(plan.get("coverage")),
             advisory=[protocol.defect_entry(defect_id, item) for item, defect_id in (advisory or {}).items()],
             derived_record=derived.record_of(plan),

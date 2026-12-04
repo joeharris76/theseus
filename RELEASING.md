@@ -2,21 +2,34 @@
 
 ## Rules
 
+- A release is cut when a consumer needs a change, not after every merge to `main`.
+- The version bump may ride in the last reviewed feature pull request before the release; a separate release pull request is not required.
+- Theseus's own lock (`.github/theseus-lock.json`) is updated when Theseus needs the new behaviour for its own reviews, not after every release.
+- A release commit must reach `main` through a pull request whose head has a `review-gate` success from the Theseus review App; a consumer's lock update refuses a commit without that evidence (direct pushes, or a pull request merged without a gate success), and a consumer's policy must name that App in `promotion.gate_login`.
+- A consumer's lock update is an ordinary small pull request reviewed under that consumer's gate; its review reads the lock diff only and never shows Theseus source to the reviewer, and the mechanical lock checks (source, delta and wheel hashes, hosts, dependency pins, workflow pins, bootstrap approval, matcher hash) run without a model.
 - A release tag points at a head of `main` that has been merged under the rule in [CONTRIBUTING.md](CONTRIBUTING.md); never at an unreviewed or PR-only commit.
 - Release assets are the wheel and sdist built from that exact commit. Their SHA-256 hashes are published with the release and recorded in the consumer lock; hashing a release label alone is not verification.
 - The consumer lock needs two distinct https URLs for the identical wheel bytes (the installer refuses a lock with fewer): the primary release asset and a retained copy published under a second asset name. A wrong hash from either refuses; a blocked primary falls back only to the retained copy.
 - Release builds run without App, tailnet or gateway credentials. Any publisher credential is available only to a publish step on the tagged `main` commit, never to fork PRs or candidate builds.
 - The first live Theseus gate depends on an owner-reviewed bootstrap source and committed lock, not on the release whose publication it protects.
 
+## Rollout check before a repository adopts a release
+
+Before each repository takes a release that stops reading Theseus source in lock-change reviews, the person adopting it:
+
+1. Lists that repository's open pull requests, including any that changed or reverted `.github/theseus-lock.json`, and reads each one's review records.
+2. For every open lock-change pull request whose record history has a finding on a `.review-promotion/` path, either merges it under the current pin, closes it, or has the owner WITHDRAW the finding. Only an owner adjudication WITHDRAW settles such a finding after adoption: a finding the pinned reviewer marked fixed, or one the owner ruled MAINTAIN and the author then fixed, still holds the pull request and the owner cannot clear it. No new adjudication code or override exists for this.
+3. Only then updates the lock. From then on, every review round of a pull request holds (no first review, follow-up, forced, restart or local review runs) while any record of that pull request, in any cycle, lists an open finding on a `.review-promotion/` path that no owner adjudication WITHDRAW has settled (a record's `adjudicated` entry with the same cycle and id). A DO NOT SHIP round, a base change or a new cycle does not drop it. The hold names the finding ids. Only an owner adjudication WITHDRAW settles one, and only for a finding that is escalated (or a claimed prior) and open on the latest review record, whose decision is SHIP WITH FIXES, on that record's head (the hold posts no record). If it is not, or after a new push, the way out is closing the pull request and opening a new one (restoring that head also works for a finding that qualifies). A finding that an earlier blind round marked fixed and dropped still counts, so close such pull requests before adopting.
+
 ## Procedure
 
 1. Confirm `main` CI is green at the intended head and every diff since the previous tag merged under the rule in [CONTRIBUTING.md](CONTRIBUTING.md).
-2. Confirm `version` in `pyproject.toml` equals the tag (`0.1.0` for `v0.1.0`); change it only through a reviewed PR. Record the frozen source hash of the release in [PROVENANCE.md](PROVENANCE.md): the sha256 over the sorted lines `<path>\t<sha256 of file bytes>\n` for every tracked file under `src/theseus_reviewer/` at the tag.
+2. Confirm `version` in `pyproject.toml` equals the tag (`0.1.0` for `v0.1.0`); change it only through a reviewed PR, which may be the last feature pull request. Record the frozen source hash of the release in [PROVENANCE.md](PROVENANCE.md): the sha256 over the sorted lines `<path>\t<sha256 of file bytes>\n` for every tracked file under `src/theseus_reviewer/` at the tag.
 3. From a clean checkout of the merge commit: `uv sync --locked && uv run -- pytest && uv build`.
 4. Compute hashes: `cd dist && shasum -a 256 *`. The wheel is deterministic, so rebuilding the same source reproduces its hash.
 5. Create an annotated tag `v<version>` on the merge commit (signed when a key is configured) and publish a GitHub Release attaching the wheel, the sdist and the hash list. Attach the wheel a second time under a different asset name (for example `theseus_reviewer-<version>-py3-none-any.retained.whl`) as the retained copy; the file bytes must be identical.
 6. Verify by downloading both wheel URLs and re-checking that each hashes to the recorded value before updating any consumer lock.
-7. Record in the consumer lock (`.github/theseus-lock.json`) the wheel sha256 and both URLs, `source_commit` and `workflow_sha` (both the tagged merge commit), and the source and delta hashes, through that consumer's reviewed promotion pull request.
+7. Record in the consumer lock (`.github/theseus-lock.json`) the wheel sha256 and both URLs, `source_commit` and `workflow_sha` (both the tagged merge commit), and the source and delta hashes, through that consumer's ordinary lock-update pull request.
 
 ## Owner actions on GitHub
 

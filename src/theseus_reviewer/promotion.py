@@ -7,10 +7,8 @@ import io
 import json
 import os
 import re
-import shutil
 import subprocess
 import tarfile
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,21 +18,16 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from . import github, omp_pin
 from ._vendor import yaml
 from .policy import PromotionRules
 from .verdict import valid_path
 
-if TYPE_CHECKING:
-    from .classifier import ChangedFile
-
 LOCK_PATH = ".github/theseus-lock.json"
 WORKFLOW_DIR = ".github/workflows"
 STAGED_PROMOTION_DIR = ".review-promotion"
-PROMOTION_PLAN_DIR = "promotion"
-UPSTREAM_DIFF_NAME = "upstream.diff"
 SOURCES_ENV = "REVIEW_PROMOTION_SOURCES"
 ARTIFACT_MIRROR_ENV = "REVIEW_PROMOTION_MIRROR"
 BOOTSTRAP_ARTIFACT_SHA256 = "0" * 64
@@ -78,6 +71,16 @@ BOOTSTRAP_KEYS = frozenset(
         "approved_head",
     }
 )
+
+SourceLoader = Callable[[str, str, tuple[str, ...] | None], dict[str, bytes]]
+ArtifactLoader = Callable[[str], bytes]
+AncestorCheck = Callable[[str, str, str], bool]
+GateProof = Callable[[str, str, str], bool]
+SOURCE_GATE_CONTEXT = "review-gate"
+DEFAULT_BRANCH = "@default"
+WorkflowLoader = Callable[[str], Mapping[str, str]]
+
+
 PROMOTION_RECORD_KEYS = frozenset(
     {
         "v",
@@ -92,13 +95,12 @@ PROMOTION_RECORD_KEYS = frozenset(
     }
 )
 
-SourceLoader = Callable[[str, str, tuple[str, ...] | None], dict[str, bytes]]
-ArtifactLoader = Callable[[str], bytes]
-AncestorCheck = Callable[[str, str], bool]
-WorkflowLoader = Callable[[str], Mapping[str, str]]
-
 
 class PromotionError(ValueError):
+    pass
+
+
+class ProvenanceUnavailable(PromotionError):
     pass
 
 
@@ -206,17 +208,6 @@ class PromotionRecord:
             "lock_sha256": self.lock_sha256,
             "bootstrap": self.bootstrap,
         }
-
-
-@dataclass(frozen=True)
-class PromotionBundle:
-    record: PromotionRecord
-    changed_files: tuple[ChangedFile, ...]
-    diff_text: str
-    old_tree: Mapping[str, bytes]
-    new_tree: Mapping[str, bytes]
-    required_paths: frozenset[str] = frozenset()
-    whole_paths: frozenset[str] = frozenset()
 
 
 def _require(condition: bool, message: str) -> None:
@@ -393,29 +384,6 @@ def lock_digest(lock: TheseusLock) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def valid_promotion_record(value: Any) -> bool:
-    if not isinstance(value, Mapping) or set(value) != PROMOTION_RECORD_KEYS:
-        return False
-    return (
-        value.get("v") == RECORD_VERSION
-        and not isinstance(value.get("v"), bool)
-        and isinstance(value.get("bootstrap"), bool)
-        and isinstance(value.get("head_sha"), str)
-        and _COMMIT_SHA.fullmatch(value["head_sha"]) is not None
-        and all(
-            isinstance(value.get(key), str) and _SHA256.fullmatch(value[key]) is not None
-            for key in (
-                "old_source_sha256",
-                "new_source_sha256",
-                "old_artifact_sha256",
-                "new_artifact_sha256",
-                "delta_sha256",
-                "lock_sha256",
-            )
-        )
-    )
-
-
 def tree_sha256(files: Mapping[str, bytes]) -> str:
     digest = hashlib.sha256()
     for path in sorted(files):
@@ -424,24 +392,6 @@ def tree_sha256(files: Mapping[str, bytes]) -> str:
         digest.update(path.encode("utf-8") + b"\0" + str(len(raw)).encode("ascii") + b"\0")
         digest.update(hashlib.sha256(raw).digest())
     return digest.hexdigest()
-
-
-def apply_path_map(files: Mapping[str, bytes], path_map: Mapping[str, str]) -> dict[str, bytes]:
-    mapped: dict[str, bytes] = {}
-    ordered = sorted(path_map.items(), key=lambda item: -len(item[0]))
-    for path, content in sorted(files.items()):
-        for src, dst in ordered:
-            target: str | None = None
-            if path == src:
-                target = dst
-            elif path.startswith(src + "/"):
-                target = f"{dst}/{path[len(src) + 1 :]}"
-            if target is not None:
-                _require(valid_path(target), f"mapped path {target!r} is invalid")
-                _require(target not in mapped, f"bootstrap path_map collides at {target!r}")
-                mapped[target] = content
-                break
-    return mapped
 
 
 def compute_delta_sha256(old_tree: Mapping[str, bytes], new_tree: Mapping[str, bytes]) -> str:
@@ -462,148 +412,6 @@ def compute_delta_sha256(old_tree: Mapping[str, bytes], new_tree: Mapping[str, b
     return hashlib.sha256(raw).hexdigest()
 
 
-def _git_scratch(repo: Path | None, *args: str, stdin: bytes | None = None) -> bytes:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "LC_ALL": "C"})
-    if repo is not None:
-        env["GIT_DIR"] = str(repo)
-    result = subprocess.run(["git", *args], input=stdin, capture_output=True, env=env, check=False)
-    _require(
-        result.returncode == 0,
-        f"git failed while building the upstream delta: {result.stderr.decode('utf-8', 'replace').strip()}",
-    )
-    return result.stdout
-
-
-def _write_tree_objects(repo: Path, tree: Mapping[str, bytes], blob_dir: Path) -> str:
-    contents = sorted(set(tree.values()))
-    blob_dir.mkdir(parents=True, exist_ok=True)
-    names: list[str] = []
-    for index, content in enumerate(contents):
-        target = blob_dir / f"blob-{index}"
-        target.write_bytes(content)
-        names.append(str(target))
-    shas: dict[bytes, str] = {}
-    if names:
-        written = _git_scratch(repo, "hash-object", "-w", "--stdin-paths", stdin="\n".join(names).encode()).decode()
-        listed = written.split()
-        _require(len(listed) == len(contents), "git hash-object returned an unexpected number of objects")
-        shas = dict(zip(contents, listed, strict=True))
-    root: dict[str, Any] = {}
-    for path, content in tree.items():
-        parts = path.split("/")
-        node = root
-        for part in parts[:-1]:
-            child = node.setdefault(part, {})
-            _require(isinstance(child, dict), f"source tree path {path!r} conflicts with a file")
-            node = child
-        _require(parts[-1] not in node, f"source tree path {path!r} conflicts with a directory")
-        node[parts[-1]] = shas[content]
-
-    def write(node: Mapping[str, Any]) -> str:
-        rows = bytearray()
-        for name in sorted(node):
-            child = node[name]
-            if isinstance(child, dict):
-                rows += b"040000 tree " + write(child).encode() + b"\t" + name.encode("utf-8") + b"\0"
-            else:
-                rows += b"100644 blob " + child.encode() + b"\t" + name.encode("utf-8") + b"\0"
-        return _git_scratch(repo, "mktree", "-z", stdin=bytes(rows)).decode().strip()
-
-    return write(root)
-
-
-def _raw_entries(raw: bytes) -> list[tuple[str, str, str | None]]:
-    tokens = raw.split(b"\0")
-    entries: list[tuple[str, str, str | None]] = []
-    position = 0
-    while position < len(tokens) and tokens[position].startswith(b":"):
-        status = tokens[position].decode("ascii").split(" ")[4]
-        if status[0] in "RC":
-            old_path = tokens[position + 1].decode("utf-8")
-            entries.append((status, old_path, tokens[position + 2].decode("utf-8")))
-            position += 3
-        else:
-            entries.append((status, tokens[position + 1].decode("utf-8"), None))
-            position += 2
-    return entries
-
-
-def _numstat(raw: bytes) -> dict[str, tuple[int, int]]:
-    tokens = raw.split(b"\0")
-    counts: dict[str, tuple[int, int]] = {}
-    position = 0
-    while position < len(tokens) and tokens[position]:
-        added, deleted, path = tokens[position].decode("utf-8").split("\t", 2)
-        if path == "":
-            path = tokens[position + 2].decode("utf-8")
-            position += 3
-        else:
-            position += 1
-        counts[path] = (int(added) if added.isdigit() else 0, int(deleted) if deleted.isdigit() else 0)
-    return counts
-
-
-def compute_upstream_delta(
-    old_tree: Mapping[str, bytes], new_tree: Mapping[str, bytes]
-) -> tuple[tuple[ChangedFile, ...], str, str]:
-    from .classifier import ChangedFile
-
-    delta_digest = compute_delta_sha256(old_tree, new_tree)
-    with tempfile.TemporaryDirectory(prefix="theseus-delta-") as scratch_name:
-        scratch = Path(scratch_name)
-        repo = scratch / "objects.git"
-        _git_scratch(None, "init", "--bare", "-q", str(repo))
-        old_oid = _write_tree_objects(repo, old_tree, scratch / "old-blobs")
-        new_oid = _write_tree_objects(repo, new_tree, scratch / "new-blobs")
-        rename_flags = ("-M", f"-l{MAX_TREE_FILES}")
-        raw = _git_scratch(repo, "diff-tree", "-r", *rename_flags, "--raw", "-z", old_oid, new_oid)
-        stats = _numstat(_git_scratch(repo, "diff-tree", "-r", *rename_flags, "--numstat", "-z", old_oid, new_oid))
-        diff_bytes = _git_scratch(
-            repo,
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            *rename_flags,
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            old_oid,
-            new_oid,
-        )
-    old_prefix = f"{STAGED_PROMOTION_DIR}/old/"
-    new_prefix = f"{STAGED_PROMOTION_DIR}/new/"
-    changed: list[tuple[str, ChangedFile]] = []
-    for status, first, second in _raw_entries(raw):
-        path = second if second is not None else first
-        added, deleted = stats.get(path, (0, 0))
-        if status[0] == "R":
-            item = ChangedFile(
-                path=new_prefix + path,
-                previous_path=old_prefix + first,
-                additions=added,
-                deletions=deleted,
-                status="renamed",
-            )
-        elif status == "D":
-            item = ChangedFile(
-                path=old_prefix + path, previous_path=None, additions=0, deletions=deleted, status="removed"
-            )
-        else:
-            item = ChangedFile(
-                path=new_prefix + path,
-                previous_path=None,
-                additions=added,
-                deletions=deleted,
-                status="added" if status == "A" else "modified",
-            )
-        changed.append((path, item))
-    changed.sort(key=lambda entry: entry[0])
-    return tuple(item for _, item in changed), diff_bytes.decode("utf-8", errors="replace"), delta_digest
-
-
 def _package_source_files(source_tree: Mapping[str, bytes], pkg_prefix: str) -> dict[str, str]:
     has_src_layout = any(path.startswith(f"src/{pkg_prefix}") for path in source_tree)
     source_prefix = "src/" if has_src_layout else ""
@@ -612,43 +420,6 @@ def _package_source_files(source_tree: Mapping[str, bytes], pkg_prefix: str) -> 
         for path in source_tree
         if path.startswith(f"{source_prefix}{pkg_prefix}")
     }
-
-
-def executed_surface(
-    tree: Mapping[str, bytes],
-    *,
-    package: str,
-    repository: str,
-    consumer_workflows: Mapping[str, str],
-    pins: Mapping[str, str | None],
-    strict: bool = True,
-) -> frozenset[str]:
-    surface = set(_package_source_files(tree, f"{_normalized_dist_name(package)}/"))
-    if "pyproject.toml" in tree:
-        surface.add("pyproject.toml")
-    pending: list[tuple[str, str | None]] = []
-    for name, text in sorted(consumer_workflows.items()):
-        pin = pins.get(name)
-        pending.extend(
-            (path, pin) for path in sorted(_workflow_references(text, repository, pin=pin, nested=False, label=name))
-        )
-    visited: set[tuple[str, str | None]] = set()
-    while pending:
-        item = pending.pop()
-        if item in visited:
-            continue
-        visited.add(item)
-        path, pin = item
-        raw = tree.get(path)
-        if raw is None:
-            _require(not strict, f"workflow {path} referenced by the consumer is missing from the promoted source")
-            continue
-        surface.add(path)
-        text = raw.decode("utf-8", errors="replace")
-        pending.extend(
-            (nested, pin) for nested in sorted(_workflow_references(text, repository, pin=pin, nested=True, label=path))
-        )
-    return frozenset(surface)
 
 
 def _mentions_repository(target: str, repository: str) -> bool:
@@ -738,111 +509,8 @@ def _workflow_references(text: str, repository: str, *, pin: str | None, nested:
     return found
 
 
-def read_requirements(
-    changed_files: Iterable[ChangedFile],
-    old_tree: Mapping[str, bytes],
-    new_tree: Mapping[str, bytes],
-    surface: Iterable[str],
-    old_surface: Iterable[str],
-) -> tuple[frozenset[str], frozenset[str]]:
-    executed = set(surface)
-    previously_executed = set(old_surface)
-    old_prefix = f"{STAGED_PROMOTION_DIR}/old/"
-    new_prefix = f"{STAGED_PROMOTION_DIR}/new/"
-    required: set[str] = set()
-    whole: set[str] = set()
-    decided: set[str] = set()
-    for item in changed_files:
-        if item.removed:
-            if item.path.startswith(old_prefix) and item.path.removeprefix(old_prefix) in previously_executed:
-                required.add(item.path)
-            continue
-        if not item.path.startswith(new_prefix):
-            continue
-        tree_path = item.path.removeprefix(new_prefix)
-        decided.add(tree_path)
-        renamed = item.status == "renamed" and item.previous_path is not None
-        old_path = item.previous_path.removeprefix(old_prefix) if renamed and item.previous_path else None
-        if tree_path not in executed:
-            if old_path is not None and old_path in previously_executed:
-                required.add(f"{old_prefix}{old_path}")
-                whole.add(f"{old_prefix}{old_path}")
-            continue
-        if old_path is not None:
-            if old_path not in previously_executed:
-                required.add(item.path)
-                whole.add(item.path)
-                continue
-            if old_tree.get(old_path) == new_tree.get(tree_path):
-                continue
-        elif item.status == "modified" and tree_path not in previously_executed:
-            whole.add(item.path)
-        required.add(item.path)
-    for tree_path in sorted(executed - previously_executed):
-        staged = f"{new_prefix}{tree_path}"
-        if tree_path in new_tree and tree_path not in decided:
-            required.add(staged)
-            whole.add(staged)
-    return frozenset(required), frozenset(whole)
-
-
-def required_read_paths(
-    changed_files: Iterable[ChangedFile],
-    old_tree: Mapping[str, bytes],
-    new_tree: Mapping[str, bytes],
-    surface: Iterable[str],
-    old_surface: Iterable[str],
-) -> frozenset[str]:
-    return read_requirements(changed_files, old_tree, new_tree, surface, old_surface)[0]
-
-
 def _within(path: str, prefixes: tuple[str, ...] | None) -> bool:
     return prefixes is None or any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes)
-
-
-def extract_tar_tree(
-    archive_bytes: bytes, *, strip_single_root: bool = False, prefixes: tuple[str, ...] | None = None
-) -> dict[str, bytes]:
-    raw_entries: list[tuple[str, bytes]] = []
-    total_bytes = 0
-    try:
-        with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:*") as bundle:
-            for member in bundle.getmembers():
-                if member.isdir() or member.name == "pax_global_header":
-                    continue
-                cleaned = member.name.removeprefix("./")
-                relative = cleaned.split("/", 1)[1] if strip_single_root and "/" in cleaned else cleaned
-                if not _within(relative, prefixes):
-                    continue
-                _require(member.isfile(), f"upstream archive contains non-regular entry {member.name!r}")
-                _require(member.size >= 0, f"upstream archive entry {member.name!r} has negative size")
-                _require(len(raw_entries) < MAX_TREE_FILES, "upstream archive exceeds maximum file count")
-                _require(valid_path(cleaned), f"upstream archive entry {member.name!r} has invalid path")
-                extracted = bundle.extractfile(member)
-                _require(extracted is not None, f"cannot read upstream archive entry {member.name!r}")
-                data = extracted.read(MAX_TREE_BYTES - total_bytes + 1)
-                total_bytes += len(data)
-                _require(total_bytes <= MAX_TREE_BYTES, "upstream archive exceeds maximum uncompressed size")
-                raw_entries.append((cleaned, data))
-    except (tarfile.TarError, OSError, EOFError) as exc:
-        raise PromotionError(f"cannot read upstream source archive: {exc}") from exc
-    if strip_single_root and raw_entries:
-        roots = {name.split("/", 1)[0] for name, _ in raw_entries if "/" in name}
-        _require(
-            len(roots) == 1 and all("/" in name for name, _ in raw_entries),
-            "upstream tarball does not have a single root directory",
-        )
-        stripped = [(name.split("/", 1)[1], data) for name, data in raw_entries]
-    else:
-        stripped = raw_entries
-    files: dict[str, bytes] = {}
-    for path, data in stripped:
-        if path.startswith(".git/") or path == ".git":
-            continue
-        _require(valid_path(path), f"invalid upstream source path {path!r}")
-        _require(path not in files, f"duplicate upstream source path {path!r}")
-        files[path] = data
-    return files
 
 
 def load_tree_from_dir(directory: Path, prefixes: tuple[str, ...] | None = None) -> dict[str, bytes]:
@@ -868,49 +536,6 @@ def load_tree_from_dir(directory: Path, prefixes: tuple[str, ...] | None = None)
             _require(len(files) < MAX_TREE_FILES, "source directory exceeds maximum file count")
             files[rel] = data
     return files
-
-
-def _git_archive_tree(git_root: Path, commit_sha: str, prefixes: tuple[str, ...] | None = None) -> dict[str, bytes]:
-    result = subprocess.run(
-        ["git", "-C", str(git_root), "archive", "--format=tar", commit_sha],
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.decode("utf-8", errors="replace").strip()[:300]
-        raise PromotionError(f"git archive {commit_sha[:12]} failed: {detail}")
-    return extract_tar_tree(result.stdout, strip_single_root=False, prefixes=prefixes)
-
-
-def default_source_loader(
-    *, local_git_root: Path | None = None, local_consumer_repo: str | None = None
-) -> SourceLoader:
-    configured = os.environ.get(SOURCES_ENV, "").strip()
-
-    def load(repo_slug: str, commit_sha: str, prefixes: tuple[str, ...] | None = None) -> dict[str, bytes]:
-        if configured:
-            base = Path(configured)
-            folder = base / commit_sha
-            tar_file = base / f"{commit_sha}.tar"
-            tgz_file = base / f"{commit_sha}.tar.gz"
-            if folder.is_dir():
-                return load_tree_from_dir(folder, prefixes)
-            if tar_file.is_file():
-                return extract_tar_tree(tar_file.read_bytes(), strip_single_root=False, prefixes=prefixes)
-            if tgz_file.is_file():
-                return extract_tar_tree(tgz_file.read_bytes(), strip_single_root=True, prefixes=prefixes)
-            if (base / ".git").exists():
-                return _git_archive_tree(base, commit_sha, prefixes)
-            raise PromotionError(f"promotion source {commit_sha} was not found under {SOURCES_ENV}")
-        if local_git_root is not None and (local_consumer_repo or "").casefold() == repo_slug.casefold():
-            return _git_archive_tree(local_git_root, commit_sha, prefixes)
-        try:
-            archive = github._gh_bytes(f"repos/{repo_slug}/tarball/{commit_sha}")
-        except github.GitHubError as exc:
-            raise PromotionError(f"cannot fetch {repo_slug}@{commit_sha[:12]}: {exc}") from exc
-        return extract_tar_tree(archive, strip_single_root=True, prefixes=prefixes)
-
-    return load
 
 
 def _normalized_dist_name(name: str) -> str:
@@ -1146,17 +771,59 @@ def verify_lock_artifacts(
             verify_wheel_record(dep_entries, dep.name, dep.version)
 
 
-def ci_ancestor_check(repo: str) -> AncestorCheck:
-    def check(ancestor: str, descendant: str) -> bool:
-        if ancestor == descendant:
-            return True
-        try:
-            comparison = github.get_json(f"repos/{repo}/compare/{ancestor}...{descendant}")
-        except (github.GitHubError, ValueError):
-            return False
-        return comparison.get("status") in ("ahead", "identical")
+def _compare_ancestor(repo: str, ancestor: str, descendant: str) -> bool:
+    if ancestor == descendant:
+        return True
+    try:
+        if descendant == DEFAULT_BRANCH:
+            descendant = github.get_json(f"repos/{repo}")["default_branch"]
+        comparison = github.get_json(f"repos/{repo}/compare/{ancestor}...{descendant}")
+    except (github.GitHubError, ValueError, KeyError, TypeError) as exc:
+        raise ProvenanceUnavailable(f"{repo} {ancestor[:12]}...{descendant[:12]}: {exc}") from exc
+    return comparison.get("status") in ("ahead", "identical")
 
-    return check
+
+def ci_ancestor_check() -> AncestorCheck:
+    return _compare_ancestor
+
+
+def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
+    def proven(repo: str, commit: str, login: str) -> bool:
+        try:
+            pulls = read(f"repos/{repo}/commits/{commit}/pulls?per_page=100")
+            if not isinstance(pulls, list):
+                raise TypeError("the pull request list is not a list")
+            heads = [
+                pull["head"]["sha"]
+                for pull in pulls
+                if isinstance(pull, Mapping)
+                and pull.get("merged_at")
+                and pull.get("merge_commit_sha") == commit
+                and pull["base"]["ref"] == pull["base"]["repo"]["default_branch"]
+            ]
+            for head in heads:
+                statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page=100")
+                if not isinstance(statuses, list):
+                    raise TypeError("the status list is not a list")
+                own = [
+                    item
+                    for item in statuses
+                    if isinstance(item, Mapping)
+                    and item.get("context") == SOURCE_GATE_CONTEXT
+                    and github.is_app_status(item, login)
+                ]
+                latest = max(own, key=lambda item: (item.get("created_at") or "", item.get("id") or 0), default=None)
+                if latest is not None and latest.get("state") == "success":
+                    return True
+        except (github.GitHubError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ProvenanceUnavailable(f"{repo} {commit[:12]}: {exc}") from exc
+        return False
+
+    return proven
+
+
+def ci_gate_proof() -> GateProof:
+    return gate_proof_from(github.get_json)
 
 
 def local_workflow_loader(git_root: Path) -> WorkflowLoader:
@@ -1205,8 +872,10 @@ def ci_workflow_loader(repo: str) -> WorkflowLoader:
     return load
 
 
-def local_ancestor_check(git_root: Path) -> AncestorCheck:
-    def check(ancestor: str, descendant: str) -> bool:
+def local_ancestor_check(git_root: Path, local_repo: str) -> AncestorCheck:
+    def check(repo: str, ancestor: str, descendant: str) -> bool:
+        if repo.casefold() != local_repo.casefold() or descendant == DEFAULT_BRANCH:
+            return _compare_ancestor(repo, ancestor, descendant)
         result = subprocess.run(
             ["git", "-C", str(git_root), "merge-base", "--is-ancestor", ancestor, descendant],
             capture_output=True,
@@ -1217,8 +886,36 @@ def local_ancestor_check(git_root: Path) -> AncestorCheck:
     return check
 
 
-def has_planted_promotion_path(paths: Iterable[str]) -> bool:
-    return any(path == STAGED_PROMOTION_DIR or path.startswith(f"{STAGED_PROMOTION_DIR}/") for path in paths)
+def provenance_refusals(
+    head_lock: TheseusLock,
+    base_lock: TheseusLock | None,
+    is_ancestor: AncestorCheck | None,
+    gate_proof: GateProof | None = None,
+    gate_login: str = "",
+) -> list[str]:
+    if is_ancestor is None or gate_proof is None:
+        return ["theseus source provenance cannot be verified"]
+    if not gate_login:
+        return ["theseus source provenance cannot be verified: the policy's promotion section names no gate_login"]
+    repo, commit, tag = head_lock.repository, head_lock.source_commit, f"v{head_lock.version}"
+    reasons: list[str] = []
+    try:
+        if not is_ancestor(repo, commit, DEFAULT_BRANCH):
+            reasons.append(f"theseus source_commit {commit[:12]} is not on the default branch of {repo}")
+        if not (is_ancestor(repo, tag, commit) and is_ancestor(repo, commit, tag)):
+            reasons.append(f"theseus source_commit {commit[:12]} is not the commit tag {tag} points to")
+        if base_lock is not None and not is_ancestor(repo, base_lock.source_commit, commit):
+            reasons.append(
+                f"theseus source_commit {commit[:12]} is not a descendant of the locked {base_lock.source_commit[:12]}"
+            )
+        if not gate_proof(repo, commit, gate_login):
+            reasons.append(
+                f"theseus source_commit {commit[:12]} has no merged pull request with a {SOURCE_GATE_CONTEXT}"
+                f" success from {gate_login}"
+            )
+    except ProvenanceUnavailable as exc:
+        return [f"theseus source provenance could not be verified: {exc}"]
+    return reasons
 
 
 def _validate_bootstrap_against_policy(
@@ -1248,239 +945,189 @@ def _validate_bootstrap_against_policy(
         reasons.append("bootstrap path_map does not match the configured bootstrap_path_map")
     if bootstrap.reviewer not in rules.bootstrap_reviewers:
         reasons.append("bootstrap reviewer is not in the configured bootstrap_reviewers")
-    if is_ancestor is not None and base_sha is not None and not is_ancestor(bootstrap.baseline_commit, base_sha):
-        reasons.append("bootstrap baseline_commit is not an ancestor of the base branch")
+    if is_ancestor is not None and base_sha is not None:
+        try:
+            if not is_ancestor(repo, bootstrap.baseline_commit, base_sha):
+                reasons.append("bootstrap baseline_commit is not an ancestor of the base branch")
+        except ProvenanceUnavailable as exc:
+            reasons.append(f"bootstrap baseline ancestry could not be verified: {exc}")
     if approval_comments is not None and not reasons:
         reasons.extend(bootstrap_approval_refusals(approval_comments, head_lock, rules.bootstrap_reviewers))
     return reasons
 
 
-def prepare_promotion(
-    *,
-    repo: str,
-    base_sha: str,
-    head_sha: str,
-    base_lock_text: str | None,
-    head_lock_text: str | None,
-    source_loader: SourceLoader,
-    is_ancestor: AncestorCheck,
-    artifact_loader: ArtifactLoader | None = None,
-    pr_paths: Iterable[str] = (),
-    rules: PromotionRules,
-    approval_comments: Iterable[Mapping[str, Any]] | None,
-    workflow_loader: WorkflowLoader | None = None,
-) -> PromotionBundle | None:
-    _require(not has_planted_promotion_path(pr_paths), f"pull request cannot touch {STAGED_PROMOTION_DIR}")
-    if head_lock_text is None:
-        if base_lock_text is not None:
-            raise PromotionError("theseus lock cannot be removed")
-        return None
-    head_lock = parse_lock(head_lock_text)
-    _require(head_lock.package == rules.package, "theseus lock package does not match consumer policy")
-    _require(
-        head_lock.repository.casefold() == rules.repository.casefold(),
-        "theseus lock repository does not match consumer policy",
-    )
-    validate_lock_policy(head_lock, rules)
-    base_pin: str | None = None
-    if base_lock_text is not None:
-        base_lock = parse_lock(base_lock_text)
-        base_pin = base_lock.source_commit
+def apply_path_map(files: Mapping[str, bytes], path_map: Mapping[str, str]) -> dict[str, bytes]:
+    mapped: dict[str, bytes] = {}
+    ordered = sorted(path_map.items(), key=lambda item: -len(item[0]))
+    for path, content in sorted(files.items()):
+        for src, dst in ordered:
+            target: str | None = None
+            if path == src:
+                target = dst
+            elif path.startswith(src + "/"):
+                target = f"{dst}/{path[len(src) + 1 :]}"
+            if target is not None:
+                _require(valid_path(target), f"mapped path {target!r} is invalid")
+                _require(target not in mapped, f"bootstrap path_map collides at {target!r}")
+                mapped[target] = content
+                break
+    return mapped
+
+
+def extract_tar_tree(
+    archive_bytes: bytes, *, strip_single_root: bool = False, prefixes: tuple[str, ...] | None = None
+) -> dict[str, bytes]:
+    raw_entries: list[tuple[str, bytes]] = []
+    total_bytes = 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:*") as bundle:
+            for member in bundle.getmembers():
+                if member.isdir() or member.name == "pax_global_header":
+                    continue
+                cleaned = member.name.removeprefix("./")
+                relative = cleaned.split("/", 1)[1] if strip_single_root and "/" in cleaned else cleaned
+                if not _within(relative, prefixes):
+                    continue
+                _require(member.isfile(), f"upstream archive contains non-regular entry {member.name!r}")
+                _require(member.size >= 0, f"upstream archive entry {member.name!r} has negative size")
+                _require(len(raw_entries) < MAX_TREE_FILES, "upstream archive exceeds maximum file count")
+                _require(valid_path(cleaned), f"upstream archive entry {member.name!r} has invalid path")
+                extracted = bundle.extractfile(member)
+                _require(extracted is not None, f"cannot read upstream archive entry {member.name!r}")
+                data = extracted.read(MAX_TREE_BYTES - total_bytes + 1)
+                total_bytes += len(data)
+                _require(total_bytes <= MAX_TREE_BYTES, "upstream archive exceeds maximum uncompressed size")
+                raw_entries.append((cleaned, data))
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        raise PromotionError(f"cannot read upstream source archive: {exc}") from exc
+    if strip_single_root and raw_entries:
+        roots = {name.split("/", 1)[0] for name, _ in raw_entries if "/" in name}
         _require(
-            head_lock.bootstrap is None,
-            "bootstrap baseline is only valid when no prior theseus lock exists on the base branch",
+            len(roots) == 1 and all("/" in name for name, _ in raw_entries),
+            "upstream tarball does not have a single root directory",
         )
-        _require(
-            (head_lock.package, head_lock.repository) == (base_lock.package, base_lock.repository),
-            "theseus lock package/repository cannot change across promotions",
-        )
-        if lock_digest(base_lock) == lock_digest(head_lock):
-            return None
-        old_tree = source_loader(base_lock.repository, base_lock.source_commit, None)
-        _require(
-            tree_sha256(old_tree) == base_lock.source_sha256,
-            "prior locked theseus source tree does not match base lock source_sha256",
-        )
-        old_source_sha256 = base_lock.source_sha256
-        old_artifact_sha256 = base_lock.artifact_sha256
-        is_bootstrap = False
+        stripped = [(name.split("/", 1)[1], data) for name, data in raw_entries]
     else:
-        bootstrap_errors = _validate_bootstrap_against_policy(
-            head_lock.bootstrap,
-            head_lock,
-            repo=repo,
-            base_sha=base_sha,
-            is_ancestor=is_ancestor,
-            rules=rules,
-            approval_comments=approval_comments,
-        )
-        _require(not bootstrap_errors, "; ".join(bootstrap_errors))
-        bootstrap = head_lock.bootstrap
-        assert bootstrap is not None
-        raw_baseline = source_loader(bootstrap.baseline_repo, bootstrap.baseline_commit, tuple(bootstrap.path_map))
-        old_tree = apply_path_map(raw_baseline, bootstrap.path_map)
-        _require(
-            tree_sha256(old_tree) == bootstrap.baseline_source_sha256,
-            "mapped bootstrap baseline tree does not match baseline_source_sha256",
-        )
-        old_source_sha256 = bootstrap.baseline_source_sha256
-        old_artifact_sha256 = BOOTSTRAP_ARTIFACT_SHA256
-        is_bootstrap = True
-    new_tree = source_loader(head_lock.repository, head_lock.source_commit, None)
-    _require(
-        tree_sha256(new_tree) == head_lock.source_sha256,
-        "promoted theseus source tree does not match head lock source_sha256",
-    )
-    verify_lock_artifacts(
-        head_lock,
-        new_tree,
-        artifact_loader or default_artifact_loader(),
-        rules,
-    )
-    changed_files, diff_text, actual_delta_sha256 = compute_upstream_delta(old_tree, new_tree)
-    _require(
-        actual_delta_sha256 == head_lock.delta_sha256,
-        "theseus lock delta_sha256 does not match the materialized upstream delta",
-    )
-    record = PromotionRecord(
-        head_sha=head_sha,
-        old_source_sha256=old_source_sha256,
-        new_source_sha256=head_lock.source_sha256,
-        old_artifact_sha256=old_artifact_sha256,
-        new_artifact_sha256=head_lock.artifact_sha256,
-        delta_sha256=actual_delta_sha256,
-        lock_sha256=lock_digest(head_lock),
-        bootstrap=is_bootstrap,
-    )
-    base_workflows: dict[str, str] = {}
-    head_workflows: dict[str, str] = {}
-    if workflow_loader is not None:
-        base_workflows = {f"{base_sha}:{name}": text for name, text in workflow_loader(base_sha).items()}
-        head_workflows = {f"{head_sha}:{name}": text for name, text in workflow_loader(head_sha).items()}
-    surface = executed_surface(
-        new_tree,
-        package=head_lock.package,
-        repository=head_lock.repository,
-        consumer_workflows={**base_workflows, **head_workflows},
-        pins={**dict.fromkeys(base_workflows, base_pin), **dict.fromkeys(head_workflows, head_lock.source_commit)},
-    )
-    old_surface = executed_surface(
-        old_tree,
-        package=head_lock.package,
-        repository=head_lock.repository,
-        consumer_workflows=base_workflows,
-        pins=dict.fromkeys(base_workflows, base_pin),
-        strict=False,
-    )
-    required_paths, whole_paths = read_requirements(changed_files, old_tree, new_tree, surface, old_surface)
-    return PromotionBundle(
-        record=record,
-        changed_files=changed_files,
-        diff_text=diff_text,
-        old_tree=old_tree,
-        new_tree=new_tree,
-        required_paths=required_paths,
-        whole_paths=whole_paths,
-    )
+        stripped = raw_entries
+    files: dict[str, bytes] = {}
+    for path, data in stripped:
+        if path.startswith(".git/") or path == ".git":
+            continue
+        _require(valid_path(path), f"invalid upstream source path {path!r}")
+        _require(path not in files, f"duplicate upstream source path {path!r}")
+        files[path] = data
+    return files
 
 
-def _write_tree_secure(target: Path, tree: Mapping[str, bytes]) -> None:
-    target.mkdir(parents=True, exist_ok=True)
-    for rel, content in sorted(tree.items()):
-        _require(valid_path(rel), f"invalid staged path {rel!r}")
-        dest = target / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(dest, flags, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
-
-
-def write_materialized_bundle(bundle: PromotionBundle, plan_out_dir: Path) -> Path:
-    root = plan_out_dir / PROMOTION_PLAN_DIR
-    if root.exists():
-        shutil.rmtree(root)
-    _write_tree_secure(root / "old", bundle.old_tree)
-    _write_tree_secure(root / "new", bundle.new_tree)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(root / UPSTREAM_DIFF_NAME, flags, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
-        handle.write(bundle.diff_text)
-    return root
-
-
-def _workspace_has_tracked_promotion_dir(workspace: Path) -> bool:
-    head_obj = subprocess.run(
-        ["git", "-C", str(workspace), "cat-file", "-e", f"HEAD:{STAGED_PROMOTION_DIR}"],
-        capture_output=True,
-        check=False,
-    )
-    if head_obj.returncode == 0:
-        return True
-    tracked = subprocess.run(
-        ["git", "-C", str(workspace), "ls-files", "--", STAGED_PROMOTION_DIR],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return tracked.returncode != 0 or bool(tracked.stdout.strip())
-
-
-def stage_promotion_workspace(plan_dir: Path, workspace: Path) -> Path | None:
-    source = plan_dir / PROMOTION_PLAN_DIR
-    target = workspace / STAGED_PROMOTION_DIR
-    if not source.is_dir() or target.is_symlink() or _workspace_has_tracked_promotion_dir(workspace):
-        return None
-    try:
-        expected_digest = tree_sha256(load_tree_from_dir(source))
-    except PromotionError:
-        return None
-    if os.path.lexists(target):
-        return target if staged_tree_digest(workspace) == expected_digest else None
+def _git_archive_tree(git_root: Path, commit_sha: str, prefixes: tuple[str, ...] | None = None) -> dict[str, bytes]:
     result = subprocess.run(
-        ["git", "-C", str(workspace), "rev-parse", "--git-path", "info/exclude"],
+        ["git", "-C", str(git_root), "archive", "--format=tar", commit_sha],
         capture_output=True,
-        encoding="utf-8",
-        errors="replace",
         check=False,
     )
-    exclude = result.stdout.strip() if result.returncode == 0 else ""
-    if not exclude:
-        return None
-    exclude_path = workspace / exclude
-    try:
-        exclude_path.parent.mkdir(parents=True, exist_ok=True)
-        existing = exclude_path.read_text(encoding="utf-8") if exclude_path.is_file() else ""
-        rule = f"/{STAGED_PROMOTION_DIR}\n"
-        if rule not in existing:
-            with exclude_path.open("a", encoding="utf-8") as handle:
-                handle.write(rule)
-        old_tree = load_tree_from_dir(source / "old") if (source / "old").is_dir() else {}
-        new_tree = load_tree_from_dir(source / "new") if (source / "new").is_dir() else {}
-        diff_bytes = (source / UPSTREAM_DIFF_NAME).read_bytes() if (source / UPSTREAM_DIFF_NAME).is_file() else b""
-        _write_tree_secure(target / "old", old_tree)
-        _write_tree_secure(target / "new", new_tree)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(target / UPSTREAM_DIFF_NAME, flags, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(diff_bytes)
-    except (OSError, PromotionError):
-        return None
-    return target
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace").strip()[:300]
+        raise PromotionError(f"git archive {commit_sha[:12]} failed: {detail}")
+    return extract_tar_tree(result.stdout, strip_single_root=False, prefixes=prefixes)
 
 
-def staged_tree_digest(workspace: Path) -> str | None:
-    target = workspace / STAGED_PROMOTION_DIR
-    if not os.path.lexists(target):
-        return None
-    if target.is_symlink() or not target.is_dir():
-        return "invalid"
-    try:
-        files = load_tree_from_dir(target)
-    except PromotionError:
-        return "invalid"
-    return tree_sha256(files)
+def default_source_loader(
+    *, local_git_root: Path | None = None, local_consumer_repo: str | None = None
+) -> SourceLoader:
+    configured = os.environ.get(SOURCES_ENV, "").strip()
+
+    def load(repo_slug: str, commit_sha: str, prefixes: tuple[str, ...] | None = None) -> dict[str, bytes]:
+        if configured:
+            base = Path(configured)
+            folder = base / commit_sha
+            tar_file = base / f"{commit_sha}.tar"
+            tgz_file = base / f"{commit_sha}.tar.gz"
+            if folder.is_dir():
+                return load_tree_from_dir(folder, prefixes)
+            if tar_file.is_file():
+                return extract_tar_tree(tar_file.read_bytes(), strip_single_root=False, prefixes=prefixes)
+            if tgz_file.is_file():
+                return extract_tar_tree(tgz_file.read_bytes(), strip_single_root=True, prefixes=prefixes)
+            if (base / ".git").exists():
+                return _git_archive_tree(base, commit_sha, prefixes)
+            raise PromotionError(f"promotion source {commit_sha} was not found under {SOURCES_ENV}")
+        if local_git_root is not None and (local_consumer_repo or "").casefold() == repo_slug.casefold():
+            return _git_archive_tree(local_git_root, commit_sha, prefixes)
+        try:
+            archive = github._gh_bytes(f"repos/{repo_slug}/tarball/{commit_sha}")
+        except github.GitHubError as exc:
+            raise PromotionError(f"cannot fetch {repo_slug}@{commit_sha[:12]}: {exc}") from exc
+        return extract_tar_tree(archive, strip_single_root=True, prefixes=prefixes)
+
+    return load
+
+
+def executed_surface(
+    tree: Mapping[str, bytes],
+    *,
+    package: str,
+    repository: str,
+    consumer_workflows: Mapping[str, str],
+    pins: Mapping[str, str | None],
+    strict: bool = True,
+) -> frozenset[str]:
+    surface = set(_package_source_files(tree, f"{_normalized_dist_name(package)}/"))
+    if "pyproject.toml" in tree:
+        surface.add("pyproject.toml")
+    pending: list[tuple[str, str | None]] = []
+    for name, text in sorted(consumer_workflows.items()):
+        pin = pins.get(name)
+        pending.extend(
+            (path, pin) for path in sorted(_workflow_references(text, repository, pin=pin, nested=False, label=name))
+        )
+    visited: set[tuple[str, str | None]] = set()
+    while pending:
+        item = pending.pop()
+        if item in visited:
+            continue
+        visited.add(item)
+        path, pin = item
+        raw = tree.get(path)
+        if raw is None:
+            _require(not strict, f"workflow {path} referenced by the consumer is missing from the promoted source")
+            continue
+        surface.add(path)
+        text = raw.decode("utf-8", errors="replace")
+        pending.extend(
+            (nested, pin) for nested in sorted(_workflow_references(text, repository, pin=pin, nested=True, label=path))
+        )
+    return frozenset(surface)
+
+
+def is_staging_path(path: str) -> bool:
+    return path == STAGED_PROMOTION_DIR or path.startswith(f"{STAGED_PROMOTION_DIR}/")
+
+
+def has_planted_promotion_path(paths: Iterable[str]) -> bool:
+    return any(is_staging_path(path) for path in paths)
+
+
+def valid_promotion_record(value: Any) -> bool:
+    if not isinstance(value, Mapping) or set(value) != PROMOTION_RECORD_KEYS:
+        return False
+    return (
+        value.get("v") == RECORD_VERSION
+        and not isinstance(value.get("v"), bool)
+        and isinstance(value.get("bootstrap"), bool)
+        and isinstance(value.get("head_sha"), str)
+        and _COMMIT_SHA.fullmatch(value["head_sha"]) is not None
+        and all(
+            isinstance(value.get(key), str) and _SHA256.fullmatch(value[key]) is not None
+            for key in (
+                "old_source_sha256",
+                "new_source_sha256",
+                "old_artifact_sha256",
+                "new_artifact_sha256",
+                "delta_sha256",
+                "lock_sha256",
+            )
+        )
+    )
 
 
 def _parse_review_time(value: Any) -> datetime | None:
@@ -1588,8 +1235,6 @@ def _record_refusals(
         return [
             f"theseus promotion review for head {head_sha[:12]} decided {latest.get('decision')} with {count} open defect(s)"
         ]
-    if latest.get("carried") or latest.get("kind") == protocol.CARRY:
-        return [f"theseus promotion review for head {head_sha[:12]} cannot be carried across heads"]
     promo = latest.get("promotion")
     if not valid_promotion_record(promo):
         return [
@@ -1629,6 +1274,7 @@ def refusals(
     rules: PromotionRules,
     comments: Sequence[Mapping[str, Any]] = (),
     is_ancestor: AncestorCheck | None = None,
+    gate_proof: GateProof | None = None,
     base_sha: str | None = None,
     matcher_sha256_at_head: str | None = None,
     expected_run_uuid: str | None = None,
@@ -1661,6 +1307,7 @@ def refusals(
         base_sha=base_sha,
     )
     reasons.extend(baseline_reasons)
+    reasons.extend(provenance_refusals(head_lock, base_lock, is_ancestor, gate_proof, rules.gate_login))
     if expected is None:
         return True, reasons
     if head_lock.matcher is not None and matcher_sha256_at_head != head_lock.matcher.sha256:
@@ -1685,3 +1332,114 @@ def refusals(
     if not reasons and expected_run_uuid is not None and decoded and decoded[-1].get("run_uuid") != expected_run_uuid:
         reasons.append("promotion review run_uuid does not match the latest review-verdict status")
     return True, reasons
+
+
+def verify_lock_change(
+    *,
+    repo: str,
+    base_sha: str,
+    head_sha: str,
+    base_lock_text: str | None,
+    head_lock_text: str | None,
+    source_loader: SourceLoader,
+    is_ancestor: AncestorCheck,
+    gate_proof: GateProof | None = None,
+    artifact_loader: ArtifactLoader | None = None,
+    pr_paths: Iterable[str] = (),
+    rules: PromotionRules,
+    approval_comments: Iterable[Mapping[str, Any]] | None,
+    workflow_loader: WorkflowLoader | None = None,
+) -> PromotionRecord | None:
+    _require(not has_planted_promotion_path(pr_paths), f"pull request cannot touch {STAGED_PROMOTION_DIR}")
+    if head_lock_text is None:
+        if base_lock_text is not None:
+            raise PromotionError("theseus lock cannot be removed")
+        return None
+    head_lock = parse_lock(head_lock_text)
+    _require(head_lock.package == rules.package, "theseus lock package does not match consumer policy")
+    _require(
+        head_lock.repository.casefold() == rules.repository.casefold(),
+        "theseus lock repository does not match consumer policy",
+    )
+    validate_lock_policy(head_lock, rules)
+    base_pin: str | None = None
+    if base_lock_text is not None:
+        base_lock = parse_lock(base_lock_text)
+        base_pin = base_lock.source_commit
+        _require(
+            head_lock.bootstrap is None,
+            "bootstrap baseline is only valid when no prior theseus lock exists on the base branch",
+        )
+        _require(
+            (head_lock.package, head_lock.repository) == (base_lock.package, base_lock.repository),
+            "theseus lock package/repository cannot change across promotions",
+        )
+        if lock_digest(base_lock) == lock_digest(head_lock):
+            return None
+        provenance = provenance_refusals(head_lock, base_lock, is_ancestor, gate_proof, rules.gate_login)
+        _require(not provenance, "; ".join(provenance))
+        old_tree = source_loader(base_lock.repository, base_lock.source_commit, None)
+        _require(
+            tree_sha256(old_tree) == base_lock.source_sha256,
+            "prior locked theseus source tree does not match base lock source_sha256",
+        )
+        old_source_sha256 = base_lock.source_sha256
+        old_artifact_sha256 = base_lock.artifact_sha256
+        is_bootstrap = False
+    else:
+        bootstrap_errors = _validate_bootstrap_against_policy(
+            head_lock.bootstrap,
+            head_lock,
+            repo=repo,
+            base_sha=base_sha,
+            is_ancestor=is_ancestor,
+            rules=rules,
+            approval_comments=approval_comments,
+        )
+        _require(not bootstrap_errors, "; ".join(bootstrap_errors))
+        provenance = provenance_refusals(head_lock, None, is_ancestor, gate_proof, rules.gate_login)
+        _require(not provenance, "; ".join(provenance))
+        bootstrap = head_lock.bootstrap
+        assert bootstrap is not None
+        raw_baseline = source_loader(bootstrap.baseline_repo, bootstrap.baseline_commit, tuple(bootstrap.path_map))
+        old_tree = apply_path_map(raw_baseline, bootstrap.path_map)
+        _require(
+            tree_sha256(old_tree) == bootstrap.baseline_source_sha256,
+            "mapped bootstrap baseline tree does not match baseline_source_sha256",
+        )
+        old_source_sha256 = bootstrap.baseline_source_sha256
+        old_artifact_sha256 = BOOTSTRAP_ARTIFACT_SHA256
+        is_bootstrap = True
+    new_tree = source_loader(head_lock.repository, head_lock.source_commit, None)
+    _require(
+        tree_sha256(new_tree) == head_lock.source_sha256,
+        "promoted theseus source tree does not match head lock source_sha256",
+    )
+    verify_lock_artifacts(head_lock, new_tree, artifact_loader or default_artifact_loader(), rules)
+    actual_delta_sha256 = compute_delta_sha256(old_tree, new_tree)
+    _require(
+        actual_delta_sha256 == head_lock.delta_sha256,
+        "theseus lock delta_sha256 does not match the materialized upstream delta",
+    )
+    base_workflows: dict[str, str] = {}
+    head_workflows: dict[str, str] = {}
+    if workflow_loader is not None:
+        base_workflows = {f"{base_sha}:{name}": text for name, text in workflow_loader(base_sha).items()}
+        head_workflows = {f"{head_sha}:{name}": text for name, text in workflow_loader(head_sha).items()}
+    executed_surface(
+        new_tree,
+        package=head_lock.package,
+        repository=head_lock.repository,
+        consumer_workflows={**base_workflows, **head_workflows},
+        pins={**dict.fromkeys(base_workflows, base_pin), **dict.fromkeys(head_workflows, head_lock.source_commit)},
+    )
+    return PromotionRecord(
+        head_sha=head_sha,
+        old_source_sha256=old_source_sha256,
+        new_source_sha256=head_lock.source_sha256,
+        old_artifact_sha256=old_artifact_sha256,
+        new_artifact_sha256=head_lock.artifact_sha256,
+        delta_sha256=actual_delta_sha256,
+        lock_sha256=lock_digest(head_lock),
+        bootstrap=is_bootstrap,
+    )

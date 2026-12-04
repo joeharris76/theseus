@@ -5,7 +5,7 @@ Theseus was extracted from BenchBox (`BenchBox-dev/BenchBox`) at commit `95c423c
 ## History
 
 - Releases v0.1.0 through v0.1.6 were proven to behave identically to the in-tree reviewer that was extracted, by running the same scenarios through both.
-- From 0.1.7 on, releases rely on Theseus's own tests and on each consumer's promotion review. No parity run is recorded for them.
+- From 0.1.7 on, releases rely on Theseus's own tests and its own gate. No parity run is recorded for them.
 
 ## Notices
 

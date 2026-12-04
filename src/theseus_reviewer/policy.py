@@ -192,6 +192,7 @@ class PromotionRules:
     bootstrap_reviewers: tuple[str, ...] = ()
     allowed_artifact_hosts: tuple[str, ...] = DEFAULT_ALLOWED_ARTIFACT_HOSTS
     dependencies: Mapping[str, str] = field(default_factory=dict)
+    gate_login: str = ""
 
 
 @dataclass(frozen=True)
@@ -429,6 +430,11 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
     _require(isinstance(promotion_raw, Mapping), "promotion must be a mapping")
     promo_package = promotion_raw.get("package", "theseus-reviewer")
     promo_repository = promotion_raw.get("repository", "")
+    gate_login = promotion_raw.get("gate_login", "")
+    _require(
+        isinstance(gate_login, str) and (not gate_login or gate_login == gate_login.strip()),
+        "promotion gate_login must be a login",
+    )
     _require(
         not promotion_raw or bool(promo_repository),
         "promotion repository is required when the policy has a promotion section",
@@ -528,6 +534,7 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
             bootstrap_reviewers=promo_reviewers,
             allowed_artifact_hosts=allowed_hosts,
             dependencies=dependencies,
+            gate_login=gate_login.removesuffix("[bot]"),
         ),
         brief=_brief_rules(data.get("brief")),
         minimize_superseded=data.get("minimize_superseded", False),

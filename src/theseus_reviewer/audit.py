@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from . import cli, coverage, evidence, local, promotion, runner
+from . import cli, coverage, evidence, local, runner
 from .policy import PolicyError
 
 SCHEMA = 1
@@ -137,9 +137,6 @@ def _workspace(root: Path, head: str, plan_dir: Path, destination: Path) -> Path
     if diff_file.is_file() and diff_file.read_text(encoding="utf-8").strip():
         if runner.stage_pull_request_diff(diff_file, destination) is None:
             raise Undetermined("the pull request diff could not be staged into the audit workspace")
-    if (plan_dir / promotion.PROMOTION_PLAN_DIR).is_dir():
-        if promotion.stage_promotion_workspace(plan_dir, destination) is None:
-            raise Undetermined("the promotion tree could not be staged into the audit workspace")
     return destination
 
 

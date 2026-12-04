@@ -335,7 +335,7 @@ def test_the_plan_carries_the_statement_only_when_the_policy_asks_for_it(
 
 
 def test_unseen_hints_name_only_the_hunks_that_were_not_seen() -> None:
-    texts = {STAGED_DIFF_NAME: "line\n" * 100, coverage.UPSTREAM_DIFF: ""}
+    texts = {STAGED_DIFF_NAME: "line\n" * 100}
     hints = coverage.unseen_hints(
         [("a.py", STAGED_DIFF_NAME, 30, 35), ("a.py", STAGED_DIFF_NAME, 50, 50), ("b.py", "the file itself", 1, 9)],
         texts,
@@ -346,14 +346,11 @@ def test_unseen_hints_name_only_the_hunks_that_were_not_seen() -> None:
     }
 
 
-@pytest.mark.parametrize("path", ["a.py", ".review-promotion/old/a.py"])
-def test_worst_case_retry_hint_bounds_include_whole_file_reads(path: str) -> None:
+def test_worst_case_retry_hint_bounds_include_whole_file_reads() -> None:
+    path = "a.py"
     diff = "diff --git a/a.py b/a.py\nBinary files a/a.py and b/a.py differ\n"
-    whole = [path] if path.startswith(".review-promotion/") else []
-    bounds = coverage.retry_hint_bounds([path], diff, "", whole)
-    hints = coverage.unseen_hints(
-        [(path, "the file itself", 1, 99)], {STAGED_DIFF_NAME: diff, coverage.UPSTREAM_DIFF: ""}
-    )
+    bounds = coverage.retry_hint_bounds([path], diff)
+    hints = coverage.unseen_hints([(path, "the file itself", 1, 99)], {STAGED_DIFF_NAME: diff})
     assert bounds[path] >= len(hints[path].encode("utf-8"))
 
 
@@ -661,11 +658,6 @@ def test_a_cited_path_that_is_not_a_file_in_the_head_tree_never_demotes(policy: 
     other = _plan_with(policy)
     untouched = validate(_v("s", [{**_old("Medium", 2), "file": "src/x.py"}]))
     assert protocol.judge_planned(untouched, other, workspace=tmp_path).decision == protocol.SHIP_WITH_FIXES
-
-
-def test_a_promotion_review_never_demotes(policy: Policy) -> None:
-    plan = _plan_with(policy, promotion={"schema": 1})
-    assert _judged(plan, _old("Medium")).decision == protocol.SHIP_WITH_FIXES
 
 
 def test_a_cited_directory_never_demotes(policy: Policy, tmp_path: Path) -> None:
