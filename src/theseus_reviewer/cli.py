@@ -591,7 +591,8 @@ def _maintainer_requested(event_name: str, event: Mapping[str, Any]) -> bool:
         return not (isinstance(inputs, dict) and inputs.get("reason") == sweep.STATELESS_RETRY_REASON)
     if event_name == "issue_comment":
         comment = event.get("comment") or {}
-        return _is_rerun_command(event) and comment.get("author_association") in MAINTAINER_ASSOCIATIONS
+        requested = _is_rerun_command(event) or _is_adjudication(event_name, event)
+        return requested and comment.get("author_association") in MAINTAINER_ASSOCIATIONS
     return False
 
 
@@ -600,6 +601,21 @@ def _is_adjudication(event_name: str, event: Mapping[str, Any]) -> bool:
     return event_name == "issue_comment" and body.lstrip().casefold().startswith(
         tuple(t.casefold() for t in adjudication.TRIGGERS)
     )
+
+
+SAME_HEAD_ACTIONS = ("reopened", "ready_for_review")
+
+
+def _fork_head_already_reviewed(
+    repo: str, pr: int, plan: Mapping[str, Any], event_name: str, event: Mapping[str, Any]
+) -> bool:
+    if event_name != "pull_request_target" or event.get("action") not in SAME_HEAD_ACTIONS:
+        return False
+    try:
+        previous = github.latest_state(repo, pr, plan["base_ref"])
+    except (github.GitHubError, KeyError, ValueError):
+        return False
+    return previous is not None and previous.head_sha == plan["head_sha"]
 
 
 def _settled_round(
@@ -781,6 +797,8 @@ def command_plan(args: argparse.Namespace) -> int:
     in_scope_initial, stopped = _initial_scope_stop(
         plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event)
     )
+    if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
+        plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})
     if stopped or in_scope_initial is None:
         return _finish_plan(out_dir, plan)
     manual = event_name in ("issue_comment", "workflow_dispatch")

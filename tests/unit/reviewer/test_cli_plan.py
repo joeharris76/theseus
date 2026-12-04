@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from theseus_reviewer import cli, coverage, gitdiff, github, protocol, render, status_text, sweep
+from theseus_reviewer import adjudication, cli, coverage, gitdiff, github, protocol, render, status_text, sweep
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
 from theseus_reviewer.dedup import fingerprint
@@ -493,6 +493,40 @@ def test_a_maintainer_dispatch_reviews_a_fork_pr_but_a_sweep_retry_does_not(
         event=retry_event,
     )
     assert values["decision"] == "fork"
+
+
+@pytest.mark.parametrize("association", ["OWNER", "CONTRIBUTOR"])
+def test_only_a_maintainer_adjudication_on_a_fork_pr_passes_the_fork_stop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str
+) -> None:
+    body = f"{adjudication.TRIGGERS[0]} finding 1 is a false positive"
+    event = {**COMMENT_EVENT, "comment": {"body": body, "author_association": association}}
+    _, values, plan = _plan(
+        monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
+    )
+    assert (values["decision"] == "fork") == (association == "CONTRIBUTOR")
+    assert (plan["decision_reason"] == "fork: owner review") == (association == "CONTRIBUTOR")
+
+
+@pytest.mark.parametrize("action", ["reopened", "ready_for_review"])
+def test_a_same_head_fork_event_keeps_the_maintainer_requested_verdict(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    fake = FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS)
+    fake.state = State(7, HEAD, "success", datetime.now(UTC) - timedelta(hours=1))
+    _, values, _ = _plan(monkeypatch, tmp_path, fake, event={"action": action})
+    assert values["decision"] == "skip" and values["post"] == "false"
+
+
+@pytest.mark.parametrize(("action", "state_head"), [("synchronize", HEAD), ("reopened", "c" * 40), ("reopened", None)])
+def test_a_fork_event_without_a_review_of_this_head_posts_the_fork_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str, state_head: str | None
+) -> None:
+    fake = FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS)
+    if state_head is not None:
+        fake.state = State(7, state_head, "success", datetime.now(UTC) - timedelta(hours=1))
+    _, values, _ = _plan(monkeypatch, tmp_path, fake, event={"action": action})
+    assert values["decision"] == "fork" and values["post"] == "true"
 
 
 @pytest.mark.parametrize(
