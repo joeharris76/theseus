@@ -575,6 +575,7 @@ def adjudicate_round(
 
 RERUN_COMMAND = "/review"
 _RERUN_COMMAND = re.compile(rf"{re.escape(RERUN_COMMAND)}(?![\w-])", re.IGNORECASE)
+_RERUN_HEAD = re.compile(rf"{re.escape(RERUN_COMMAND)}\s+([0-9a-f]{{40}})(?![0-9a-z])", re.IGNORECASE)
 
 
 def _is_rerun_command(event: Mapping[str, Any]) -> bool:
@@ -582,14 +583,22 @@ def _is_rerun_command(event: Mapping[str, Any]) -> bool:
     return _RERUN_COMMAND.match(body.strip()) is not None
 
 
-def _maintainer_requested(event_name: str, event: Mapping[str, Any]) -> bool:
+def _maintainer_requested(event_name: str, event: Mapping[str, Any], head_sha: str) -> bool:
     if event_name == "workflow_dispatch":
         inputs = event.get("inputs") or {}
-        return not (isinstance(inputs, dict) and inputs.get("reason") == sweep.STATELESS_RETRY_REASON)
+        return (
+            isinstance(inputs, dict)
+            and inputs.get("reason") != sweep.STATELESS_RETRY_REASON
+            and inputs.get("head") == head_sha
+        )
     if event_name == "issue_comment":
         comment = event.get("comment") or {}
-        requested = _is_rerun_command(event) or _is_adjudication(event_name, event)
-        return requested and comment.get("author_association") in github.TRUSTED_ASSOCIATIONS
+        if comment.get("author_association") not in github.TRUSTED_ASSOCIATIONS:
+            return False
+        if _is_adjudication(event_name, event):
+            return True
+        bound = _RERUN_HEAD.match(str(comment.get("body") or "").strip())
+        return bound is not None and bound.group(1).lower() == head_sha
     return False
 
 
@@ -799,7 +808,7 @@ def command_plan(args: argparse.Namespace) -> int:
         plan["decision_reason"] = "the comment is not a review command"
         return _finish_plan(out_dir, plan)
     in_scope_initial, stopped = _initial_scope_stop(
-        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event)
+        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
     )
     if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
         plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})

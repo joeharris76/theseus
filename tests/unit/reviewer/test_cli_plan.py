@@ -448,10 +448,10 @@ FORK_PULL = {"sha": HEAD, "repo": {"full_name": "someone/BenchBox"}}
 
 
 @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
-def test_a_maintainer_review_command_reviews_a_fork_pr(
+def test_a_maintainer_review_command_naming_the_head_reviews_a_fork_pr(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str
 ) -> None:
-    event = {**COMMENT_EVENT, "comment": {"body": "/review", "author_association": association}}
+    event = {**COMMENT_EVENT, "comment": {"body": f"/review {HEAD.upper()}", "author_association": association}}
     _, values, plan = _plan(
         monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
     )
@@ -459,11 +459,13 @@ def test_a_maintainer_review_command_reviews_a_fork_pr(
     assert plan["scope_paths"] == [CHECKER]
 
 
-@pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", None])
-def test_a_review_command_from_anyone_else_leaves_a_fork_pr_unreviewed(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str | None
+@pytest.mark.parametrize(
+    "body", ["/review", "/review please", f"/review {'c' * 40}", f"/review {HEAD}0", f"/review {HEAD[:12]}"]
+)
+def test_a_maintainer_review_command_not_naming_the_current_head_leaves_a_fork_pr_unreviewed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: str
 ) -> None:
-    event = {**COMMENT_EVENT, "comment": {"body": "/review", "author_association": association}}
+    event = {**COMMENT_EVENT, "comment": {"body": body, "author_association": "OWNER"}}
     _, values, plan = _plan(
         monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
     )
@@ -471,28 +473,38 @@ def test_a_review_command_from_anyone_else_leaves_a_fork_pr_unreviewed(
     assert plan["chain"] == []
 
 
-def test_a_maintainer_dispatch_reviews_a_fork_pr_but_a_sweep_retry_does_not(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", None])
+def test_a_review_command_from_anyone_else_leaves_a_fork_pr_unreviewed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str | None
 ) -> None:
-    dispatch = {"inputs": {"pr": "7", "head": HEAD}}
+    event = {**COMMENT_EVENT, "comment": {"body": f"/review {HEAD}", "author_association": association}}
+    _, values, plan = _plan(
+        monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
+    )
+    assert values["decision"] == "fork"
+    assert plan["chain"] == []
+
+
+@pytest.mark.parametrize(
+    ("inputs", "decision"),
+    [
+        ({"pr": "7", "head": HEAD}, "review"),
+        ({"pr": "7", "head": HEAD, "reason": sweep.STATELESS_RETRY_REASON}, "fork"),
+        ({"pr": "7"}, "fork"),
+    ],
+    ids=["maintainer", "sweep-stateless-retry", "no-head"],
+)
+def test_only_a_head_bound_non_retry_dispatch_reviews_a_fork_pr(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, inputs: dict[str, str], decision: str
+) -> None:
     _, values, _ = _plan(
         monkeypatch,
         tmp_path,
         FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS),
         event_name="workflow_dispatch",
-        event=dispatch,
+        event={"inputs": inputs},
     )
-    assert values["decision"] == "review"
-    retry_event = {"inputs": {"pr": "7", "head": HEAD, "reason": sweep.STATELESS_RETRY_REASON}}
-    (tmp_path / "retry").mkdir()
-    _, values, _ = _plan(
-        monkeypatch,
-        tmp_path / "retry",
-        FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS),
-        event_name="workflow_dispatch",
-        event=retry_event,
-    )
-    assert values["decision"] == "fork"
+    assert values["decision"] == decision
 
 
 @pytest.mark.parametrize("association", ["OWNER", "CONTRIBUTOR"])
