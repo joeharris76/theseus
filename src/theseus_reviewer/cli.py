@@ -1037,9 +1037,10 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
                 "decision": HOLD,
                 "decision_reason": (
                     f"open finding(s) {', '.join(retired)} are on Theseus source, which this reviewer can no longer"
-                    " review, so no round can clear or drop them. If a finding is already escalated, an owner"
-                    f" adjudication clears it ({adjudication.GRAMMAR}); otherwise close this pull request and open a"
-                    " new one"
+                    " review, so no round can clear or drop them. An owner adjudication"
+                    f" ({adjudication.GRAMMAR}) clears a finding only on the head of the latest review record, since"
+                    " this hold posts none; after a new push, restore the reviewed head, or close this pull request"
+                    " and open a new one"
                 ),
             }
         )

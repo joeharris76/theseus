@@ -269,7 +269,9 @@ def _held(plan: dict[str, Any]) -> bool:
     return (
         plan["decision"] == "hold"
         and "c1-D1" in plan["decision_reason"]
-        and "close this pull request" in (plan["decision_reason"])
+        and "restore the reviewed head" in plan["decision_reason"]
+        and "latest review record" in plan["decision_reason"]
+        and "close this pull request" in plan["decision_reason"]
     )
 
 
@@ -346,3 +348,11 @@ def test_a_withdrawal_in_one_cycle_does_not_settle_the_same_id_in_another() -> N
     assert protocol.unsettled_retired_findings(records[:2]) == []
     assert protocol.unsettled_retired_findings([record(1, open_defects=[_defect(".review-promotion")])]) == ["c1-D1"]
     assert protocol.unsettled_retired_findings([]) == []
+
+
+def test_a_finding_later_marked_fixed_by_a_blind_round_still_holds(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixed = {"decision": protocol.SHIP, "kind": protocol.FOLLOW_UP, "round": 2, "open_defects": []}
+    _, records = _history(policy, tmp_path, monkeypatch, fixed)
+    assert _held(_plan(policy, tmp_path / "next", monkeypatch, [CODE], head=SECOND_HEAD, records=records))
