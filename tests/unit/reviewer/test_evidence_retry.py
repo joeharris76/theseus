@@ -426,42 +426,34 @@ def _spans(path: str, text: str) -> list[tuple[int, int]]:
 
 def test_block_hints_name_the_staged_diff_lines_of_each_hunk() -> None:
     text = _modified("a.py", 2) + _added("b.py", 3)
-    hints = coverage.block_hints(["a.py", "b.py"], text, "", ["a.py", "b.py"])
+    hints = coverage.block_hints(["a.py", "b.py"], text, ["a.py", "b.py"])
     first = ", ".join(f"{start}-{end}" for start, end in _spans("a.py", text))
     assert hints["a.py"] == f"({coverage.STAGED_DIFF_NAME} lines {first})"
     start, end = _spans("b.py", text)[0]
     assert hints["b.py"] == f"({coverage.STAGED_DIFF_NAME} lines {start}-{end})"
 
 
-def test_block_hints_for_a_promotion_new_file_point_at_the_upstream_diff() -> None:
-    upstream = _modified("src/x.py", 1)
-    path = f"{coverage.STAGED_PROMOTION_DIR}/new/src/x.py"
-    hints = coverage.block_hints([path], "", upstream, [path])
-    start, end = _spans("src/x.py", upstream)[0]
-    assert hints == {path: f"({coverage.UPSTREAM_DIFF} lines {start}-{end})"}
-
-
 def test_block_hints_for_a_text_file_the_diff_calls_binary_say_to_read_the_whole_file() -> None:
     text = "diff --git a/t.txt b/t.txt\nindex 111..222 100644\nBinary files a/t.txt and b/t.txt differ\n"
-    assert coverage.block_hints(["t.txt"], text, "", ["t.txt"]) == {"t.txt": "(read the whole file)"}
+    assert coverage.block_hints(["t.txt"], text, ["t.txt"]) == {"t.txt": "(read the whole file)"}
 
 
 def test_block_hints_skip_files_the_diff_does_not_list_and_files_not_asked_about() -> None:
     text = _modified("a.py", 1) + _modified("c.py", 1)
-    assert coverage.block_hints(["a.py", "ghost.py", "c.py"], text, "", ["ghost.py", "a.py"]).keys() == {"a.py"}
-    assert coverage.block_hints(["a.py"], "", "", ["a.py"]) == {}
+    assert coverage.block_hints(["a.py", "ghost.py", "c.py"], text, ["ghost.py", "a.py"]).keys() == {"a.py"}
+    assert coverage.block_hints(["a.py"], "", ["a.py"]) == {}
 
 
 def test_block_hints_for_a_listed_file_with_no_hunks_say_nothing() -> None:
     text = "diff --git a/m.py b/m.py\nold mode 100644\nnew mode 100755\n"
-    assert coverage.block_hints(["m.py"], text, "", ["m.py"]) == {}
+    assert coverage.block_hints(["m.py"], text, ["m.py"]) == {}
 
 
 def test_block_hints_bound_the_span_list_and_count_the_rest() -> None:
     text = _modified("a.py", 9)
     spans = _spans("a.py", text)
     shown = ", ".join(f"{start}-{end}" for start, end in spans[:6])
-    assert coverage.block_hints(["a.py"], text, "", ["a.py"])["a.py"] == (
+    assert coverage.block_hints(["a.py"], text, ["a.py"])["a.py"] == (
         f"({coverage.STAGED_DIFF_NAME} lines {shown} and 3 more)"
     )
 

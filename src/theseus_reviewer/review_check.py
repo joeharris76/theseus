@@ -299,7 +299,7 @@ def decide(
     reviews: Iterable[dict[str, Any]] = (),
     bump_refusals: Iterable[str] = (),
     promotion_refusals: Iterable[str] = (),
-    is_promotion: bool = False,
+    lock_changed: bool = False,
 ) -> tuple[int, str]:
     refused = list(bump_refusals)
     if refused:
@@ -307,7 +307,7 @@ def decide(
     promo_refused = list(promotion_refusals)
     if promo_refused:
         return WAITING, status_text.gate_refusals("theseus promotion refused", promo_refused)
-    if not is_promotion and not paths(files):
+    if not lock_changed and not paths(files):
         return PASS, status_text.GATE_PASS_EXEMPT
     base_time = _parse_time(base_date) if base_date else None
     verdicts = _verdict_statuses(statuses, base_time, binding.bot_login)
@@ -320,7 +320,7 @@ def decide(
     findings_open = _open_findings(verdicts)
     standin = (
         None
-        if findings_open or is_promotion
+        if findings_open or lock_changed
         else next(
             (comment for comment in comments if _is_standin(comment, head_sha, standin_after, binding.attesters)), None
         )
@@ -608,19 +608,13 @@ def fetch_promotion_refusals(
     pull: dict[str, Any],
     files: list[str],
     listed_files: int,
-    reviews: list[dict[str, Any]],
-    base_date: str | None = None,
     *,
-    statuses: Iterable[dict[str, Any]] = (),
-    review_login: str,
     rules: PromotionRules,
     comments: Sequence[dict[str, Any]] = (),
 ) -> tuple[bool, list[str]]:
     from . import promotion
 
     complete = listed_files >= pull["changed_files"]
-    if promotion.has_planted_promotion_path(files):
-        return True, [f"pull request cannot touch {promotion.STAGED_PROMOTION_DIR}"]
     if promotion.LOCK_PATH not in files and complete:
         return False, []
     head_repo = ((pull["head"].get("repo") or {}).get("full_name")) or repo
@@ -639,27 +633,17 @@ def fetch_promotion_refusals(
         if parsed_head.matcher is not None:
             matcher_raw = fetch_optional_bytes(token, head_repo, parsed_head.matcher.path, head_sha)
             matcher_sha256 = hashlib.sha256(matcher_raw).hexdigest() if matcher_raw is not None else None
-    base_time = _parse_time(base_date) if base_date else None
-    verdict_list = _verdict_statuses(statuses, base_time, review_login)
-    expected_uuid = (
-        _status_run_uuid(verdict_list[-1]) if verdict_list and verdict_list[-1].get("state") == "success" else None
-    )
-    return promotion.refusals(
+    return promotion.lock_refusals(
         [*files, promotion.LOCK_PATH] if not complete else files,
         base_text,
         head_text,
-        reviews,
-        head_sha,
         repo=repo,
         complete=complete,
-        base_time=base_time,
-        review_login=review_login,
         rules=rules,
         comments=comments,
         is_ancestor=_token_ancestor_check(token, repo),
         base_sha=pull["base"].get("sha"),
         matcher_sha256_at_head=matcher_sha256,
-        expected_run_uuid=expected_uuid,
     )
 
 

@@ -92,7 +92,7 @@ def test_advisories_name_the_reviewers_that_cannot_hold_the_change(
     assert any(capacity.SKIP_PREFIX in note for note in report["advisories"])
 
 
-def test_a_change_that_carries_a_promotion_is_refused_with_the_split_instruction(
+def test_a_lock_change_is_judged_by_the_plan_like_any_other_change(
     home: Path,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -105,7 +105,7 @@ def test_a_change_that_carries_a_promotion_is_refused_with_the_split_instruction
     code, report = _run(repo, monkeypatch, capsys, _reader(WINDOWS))
     assert code == preflight.EXIT_NOT_REVIEWABLE
     assert report["reviewable"] is False
-    assert report["reasons"] == ["contains a Theseus promotion; land the lock change as its own pull request"]
+    assert len(report["reasons"]) == 1 and report["reasons"][0].startswith("theseus promotion hold: theseus lock")
 
 
 def test_a_change_above_every_reviewer_capacity_is_refused_with_its_token_need(

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import coverage, promotion
+from theseus_reviewer import coverage
 from theseus_reviewer.coverage import Target
 from theseus_reviewer.diff import STAGED_DIFF_NAME, hunk_index
 from theseus_reviewer.diff import binary_files as diff_binary_files
@@ -145,8 +145,8 @@ def _put(workspace: Path, name: str, text: str = "x = 1\n") -> Path:
     return target
 
 
-def _listed(path: str, *hunks: Any, diff: str | None = None, removed: bool = False) -> Target:
-    return Target(path, diff, tuple(hunks), True, removed)
+def _listed(path: str, *hunks: Any, diff: str | None = None) -> Target:
+    return Target(path, diff, tuple(hunks), True)
 
 
 def _report(workspace: Path, required: list[str], run: Trace, plan: dict[str, Any] | None = None) -> coverage.Report:
@@ -563,20 +563,6 @@ def test_rename_without_hunks_needs_no_read(tmp_path: Path) -> None:
         )
         is None
     )
-
-
-def test_removed_promotion_file_is_covered_by_whole_old_read_or_its_diff_block(tmp_path: Path) -> None:
-    directory = promotion.STAGED_PROMOTION_DIR
-    upstream = f"{directory}/{promotion.UPSTREAM_DIFF_NAME}"
-    old = f"{directory}/old/pkg/gone.py"
-    _put(tmp_path, old, "a\nb\nc\n")
-    diff = "diff --git a/pkg/gone.py b/pkg/gone.py\ndeleted file mode 100644\n--- a/pkg/gone.py\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-a\n-b\n-c\n"
-    _put(tmp_path, upstream, diff)
-    assert not _report(tmp_path, [old], Trace()).complete
-    assert not _report(tmp_path, [old], _spans((old, (1, 2)))).complete
-    assert _report(tmp_path, [old], _spans((old, (1, 3)))).complete
-    assert _report(tmp_path, [old], _spans((upstream, (5, 8)))).complete
-    assert not _report(tmp_path, [old], _spans((upstream, (5, 7)))).complete
 
 
 def test_check_requires_coverage_in_inline_mode_only_for_listing(tmp_path: Path) -> None:
@@ -1468,7 +1454,7 @@ def test_a_raw_read_of_the_hinted_span_covers_a_hunk_with_a_cut_line(tmp_path: P
     diff = f"diff --git a/w.py b/w.py\n--- a/w.py\n+++ b/w.py\n@@ -1 +1 @@\n-a\n+{wide}\n"
     _staged(tmp_path, diff)
     (hunk,) = hunk_index(diff)["w.py"]
-    hint = coverage.block_hints(["w.py"], diff, "", ["w.py"])["w.py"]
+    hint = coverage.block_hints(["w.py"], diff, ["w.py"])["w.py"]
     pasted = f"{STAGED_DIFF_NAME}:raw:{hunk.block_start}-{hunk.block_end}"
     assert hint == f"(read with :raw as {pasted})"
     cut = _read_details(1, hunk.block_end, total=hunk.block_end)

@@ -1,0 +1,225 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from conftest import ALPHA_POLICY
+from theseus_reviewer import cli, coverage, protocol
+from theseus_reviewer._vendor import yaml
+from theseus_reviewer.classifier import ChangedFile
+from theseus_reviewer.matchers import load_matchers
+from theseus_reviewer.policy import Policy, PromotionRules, parse_policy
+
+from .conftest import POLICY_PATH
+from .test_attempt_loop import _git
+from .test_attempts import _classification
+
+pytestmark = [pytest.mark.unit, pytest.mark.fast]
+
+LOCK = ".github/theseus-lock.json"
+CODE = "benchbox/core/equivalence/checker.py"
+FIRST_HEAD = "a" * 40
+SECOND_HEAD = "c" * 40
+OLD = ("100644", "1" * 40)
+NEW = ("100644", "2" * 40)
+LEGACY_PROMOTION = {
+    "v": 1,
+    "head_sha": FIRST_HEAD,
+    "old_source_sha256": "1" * 64,
+    "new_source_sha256": "2" * 64,
+    "old_artifact_sha256": "3" * 64,
+    "new_artifact_sha256": "4" * 64,
+    "delta_sha256": "5" * 64,
+    "lock_sha256": "6" * 64,
+    "bootstrap": False,
+}
+
+
+def _diff(path: str) -> str:
+    return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+new\n"
+
+
+def _plan(
+    policy: Policy,
+    out_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    paths: list[str],
+    *,
+    head: str,
+    records: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("REVIEW_LOCAL_ROOT", raising=False)
+    monkeypatch.setattr(cli.github, "review_threads", lambda *_args: [])
+    monkeypatch.setattr(cli.github, "issue_comments", lambda *_args: [])
+    monkeypatch.setattr(cli.github, "commit_statuses", lambda *_args: [])
+    monkeypatch.setattr(cli.edits, "status_agrees", lambda *_args: True)
+    files = [ChangedFile(path, None, 1, 1, status="modified") for path in paths]
+    plan = cli._base_plan(policy, "owner/repo", 7, "1")
+    plan.update({"base_sha": "b" * 40, "base_ref": "develop", "head_sha": head})
+    inputs = cli.RoundInputs(
+        files=files,
+        in_scope={item.path for item in files},
+        full_diff="".join(_diff(path) for path in paths),
+        states=[protocol.file_state(path, None, OLD, NEW) for path in paths],
+        found=protocol.History(records=records or []),
+        previous_strikes=0,
+        pool_blocks={},
+        manual=False,
+        event_name="pull_request_target",
+        base_changed_at=None,
+        base_change_unreadable=False,
+    )
+    matchers = load_matchers(policy.consumer, POLICY_PATH.parents[1])
+    assert cli.plan_decision(plan, policy, out_dir, inputs, matchers) == 0
+    return plan
+
+
+def _record(plan: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    rules = plan["protocol"]
+    return {
+        "v": protocol.MARKER_VERSION,
+        "cycle": rules["cycle"],
+        "round": rules["round"],
+        "kind": protocol.FIRST,
+        "decision": protocol.SHIP,
+        "head_sha": plan["head_sha"],
+        "base_ref": rules["base_ref"],
+        "reviewer": "large",
+        "tier": "large",
+        "strikes_after": 0,
+        "open_defects": [],
+        "next_id": 1,
+        "patch_digest": rules["patch_digest"],
+        "patch_map": rules["patch_map"],
+        "carried": False,
+        "summary": "",
+        "run_uuid": "9" * 32,
+        "coverage": 1,
+        **extra,
+    }
+
+
+def test_a_pull_request_that_changes_the_lock_is_planned_as_an_ordinary_one(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _plan(policy, tmp_path / "plan", monkeypatch, [LOCK, CODE], head=FIRST_HEAD)
+    assert plan["decision"] == "review" and plan["protocol"]["kind"] == protocol.FIRST
+    assert "promotion" not in plan
+    assert plan["evidence_files"] == [LOCK, CODE]
+    assert {item["path"] for item in plan["reviewed_files"]} == {LOCK, CODE}
+    assert plan["changed_paths"] == [LOCK, CODE]
+    assert not (tmp_path / "plan" / "promotion").exists()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    _git(workspace, "init", "--quiet")
+    brief = cli._assemble_prompt(plan, tmp_path / "plan", _classification("large"), workspace)
+    assert "promotion" not in brief.lower() and ".review-promotion" not in brief and "upstream" not in brief.lower()
+    assert not (workspace / ".review-promotion").exists()
+
+
+def test_a_later_head_with_the_same_patch_carries_the_verdict_of_a_lock_change(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _plan(policy, tmp_path / "first", monkeypatch, [LOCK, CODE], head=FIRST_HEAD)
+    second = _plan(policy, tmp_path / "second", monkeypatch, [LOCK, CODE], head=SECOND_HEAD, records=[_record(first)])
+    assert second["decision"] == "carry" and second["protocol"]["kind"] == protocol.CARRY
+    assert second["protocol"]["reason"] == f"the patch is unchanged since head {FIRST_HEAD}"
+
+
+def test_a_record_that_carries_a_promotion_still_plans_and_carries_like_any_other(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _plan(policy, tmp_path / "first", monkeypatch, [LOCK, CODE], head=FIRST_HEAD)
+    legacy = _record(first, promotion=LEGACY_PROMOTION)
+    assert protocol.checked_record(legacy) is not None
+    assert protocol.decode_marker(protocol.encode_marker(legacy))["promotion"] == LEGACY_PROMOTION
+    second = _plan(policy, tmp_path / "second", monkeypatch, [LOCK, CODE], head=SECOND_HEAD, records=[legacy])
+    assert second["decision"] == "carry" and second["protocol"]["kind"] == protocol.CARRY
+    changed = _plan(policy, tmp_path / "third", monkeypatch, [CODE], head=SECOND_HEAD, records=[legacy])
+    assert changed["protocol"]["kind"] in (protocol.FOLLOW_UP, protocol.FIRST)
+    assert "promotion" not in changed
+
+
+def test_a_malformed_legacy_promotion_record_is_still_rejected(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _plan(policy, tmp_path / "first", monkeypatch, [CODE], head=FIRST_HEAD)
+    assert protocol.checked_record(_record(first, promotion={**LEGACY_PROMOTION, "delta_sha256": "short"})) is None
+
+
+def test_a_policy_with_the_whole_promotion_section_still_parses() -> None:
+    raw = yaml.safe_load(ALPHA_POLICY.read_text(encoding="utf-8"))
+    raw["promotion"] = {
+        "package": "theseus-reviewer",
+        "repository": "joeharris76/theseus",
+        "bootstrap_baseline_commit": "c" * 40,
+        "bootstrap_path_map": {"src/theseus_reviewer": "src/theseus_reviewer"},
+        "bootstrap_reviewers": ["joeharris76"],
+        "allowed_artifact_hosts": ["github.com", "files.pythonhosted.org"],
+        "dependencies": {"pyyaml==6.0.3": "4" * 64},
+    }
+    rules = parse_policy(raw).promotion
+    assert rules == PromotionRules(
+        package="theseus-reviewer",
+        repository="joeharris76/theseus",
+        bootstrap_baseline_commit="c" * 40,
+        bootstrap_path_map={"src/theseus_reviewer": "src/theseus_reviewer"},
+        bootstrap_reviewers=("joeharris76",),
+        allowed_artifact_hosts=("github.com", "files.pythonhosted.org"),
+        dependencies={"pyyaml==6.0.3": "4" * 64},
+    )
+
+
+TWO_HUNK_DIFF = (
+    f"diff --git a/{LOCK} b/{LOCK}\n--- a/{LOCK}\n+++ b/{LOCK}\n"
+    "@@ -1,3 +1,3 @@\n a\n-b\n+c\n d\n"
+    "@@ -40,3 +40,3 @@\n e\n-f\n+g\n h\n"
+)
+
+
+def _staged(tmp_path: Path) -> dict[str, Any]:
+    from theseus_reviewer.diff import STAGED_DIFF_NAME
+
+    (tmp_path / STAGED_DIFF_NAME).write_text(TWO_HUNK_DIFF, encoding="utf-8")
+    return coverage.targets({"evidence_files": [LOCK]}, tmp_path)
+
+
+def test_a_lock_change_review_that_leaves_a_hunk_unread_is_refused(tmp_path: Path) -> None:
+    from theseus_reviewer.diff import STAGED_DIFF_NAME, hunk_index
+
+    found = _staged(tmp_path)
+    first, second = hunk_index(TWO_HUNK_DIFF)[LOCK]
+    one = {STAGED_DIFF_NAME: ((first.block_start, first.block_end),)}
+    both = {STAGED_DIFF_NAME: ((first.block_start, second.block_end),)}
+    partial = coverage.evaluate(found, [LOCK], one, tmp_path)
+    assert not partial.complete and partial.covered == 1 and partial.total == 2
+    assert [item.path for item in partial.uncovered] == [LOCK]
+    assert coverage.evaluate(found, [LOCK], both, tmp_path).complete
+    assert not coverage.evaluate(found, [LOCK], {}, tmp_path).complete
+
+
+def test_an_open_finding_on_a_retired_upstream_path_does_not_stop_a_follow_up(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _plan(policy, tmp_path / "first", monkeypatch, [LOCK, CODE], head=FIRST_HEAD)
+    stale = {
+        "id": "D1",
+        "severity": "High",
+        "file": ".review-promotion/new/src/theseus_reviewer/gate.py",
+        "line": 12,
+        "end_line": None,
+        "title": "Unchecked return",
+    }
+    legacy = _record(
+        first, decision=protocol.SHIP_WITH_FIXES, open_defects=[stale], next_id=2, promotion=LEGACY_PROMOTION
+    )
+    assert protocol.checked_record(legacy) is not None
+    second = _plan(policy, tmp_path / "second", monkeypatch, [LOCK], head=SECOND_HEAD, records=[legacy])
+    assert second["decision"] == "review" and second["protocol"]["kind"] == protocol.FOLLOW_UP
+    assert [item["id"] for item in second["protocol"]["prior"]] == ["D1"]
+    assert not (tmp_path / "second" / "promotion").exists()

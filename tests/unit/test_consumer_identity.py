@@ -131,7 +131,7 @@ def test_gate_posts_only_for_the_consumers_gated_base(own, other, monkeypatch):
     assert message == status_text.GATE_DO_NOT_SHIP
 
 
-def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkeypatch):
+def test_gate_passes_the_configured_login_to_the_receipt_check(monkeypatch):
     config = _config(BETA)
     seen: dict[str, object] = {}
     pull = {"base": {"ref": "main", "sha": "e" * 40}, "head": {"sha": HEAD}, "changed_files": 1}
@@ -145,12 +145,9 @@ def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkey
         gate, "annotate_receipt", lambda token, reviews, head, login, base_date=None: seen.update(receipt=login)
     )
     monkeypatch.setattr(gate, "fetch_bump_refusals", lambda *a, **k: seen.update(bump=k) or [])
-    monkeypatch.setattr(
-        gate, "fetch_promotion_refusals", lambda *a, **k: seen.update(promotion=k["review_login"]) or (False, [])
-    )
+    monkeypatch.setattr(gate, "fetch_promotion_refusals", lambda *a, **k: (False, []))
     gate.evaluate("acme/r", 7, "token", config)
     assert seen["receipt"] == "beta-review"
-    assert seen["promotion"] == "beta-review"
     assert seen["bump"] == {
         "policy_path": POLICY_PATH,
         "fixture_prefix": "fixtures/omp/",

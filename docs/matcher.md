@@ -13,7 +13,7 @@ python -I -S soundness_paths.py --print-source-sha256
 
 ## Vendoring and drift
 
-The owner-approved arrangement is a single verbatim copy in each consumer, recorded in the lock's `matcher` entry (`path`, `sha256`) and updated only by promotion pull requests. Drift is checked against the installed release:
+The owner-approved arrangement is a single verbatim copy in each consumer, recorded in the lock's `matcher` entry (`path`, `sha256`) and updated only by a pull request that changes the lock. Drift is checked against the installed release:
 
 ```
 theseus matcher verify --copy PATH_TO_VENDORED_COPY [--sha256 PINNED_DIGEST]

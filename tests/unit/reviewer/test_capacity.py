@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import absence, capacity, driver, promotion, providers, report, retry
+from theseus_reviewer import absence, capacity, driver, providers, report, retry
 from theseus_reviewer.policy import Policy
 from theseus_reviewer.selection import ABSENT, PENDING, REVIEW, Attempt, SelectionInput, next_step
 
@@ -64,7 +64,7 @@ def test_review_load_adds_the_overhead_and_both_token_estimates() -> None:
     assert capacity.tokens(227) == 100
     for mode, overhead in capacity.OVERHEAD_TOKENS.items():
         assert capacity.review_load(227_000, 22_700, mode) == overhead + 100_000 + 10_000
-    assert set(capacity.OVERHEAD_TOKENS) == {"inline", "file-list", "promotion"}
+    assert set(capacity.OVERHEAD_TOKENS) == {"inline", "file-list"}
     assert capacity.OVERHEAD_TOKENS["inline"] < capacity.OVERHEAD_TOKENS["file-list"]
 
 
@@ -78,27 +78,6 @@ def test_required_bytes_counts_hunk_blocks_of_required_files_only() -> None:
     assert capacity.required_bytes(["a.py", "missing.py"], diff) == len(hunk)
     assert capacity.required_bytes([], diff) == 0
     assert capacity.required_bytes(["a.py"], None) == 0
-
-
-def test_required_bytes_counts_whole_removed_promotion_files_and_staged_upstream_hunks(tmp_path: Path) -> None:
-    root = tmp_path / promotion.PROMOTION_PLAN_DIR
-    (root / "old").mkdir(parents=True)
-    (root / "old" / "gone.py").write_bytes(b"x" * 500)
-    upstream = "diff --git a/kept.py b/kept.py\n--- a/kept.py\n+++ b/kept.py\n@@ -1 +1 @@\n-x\n+y\n"
-    (root / promotion.UPSTREAM_DIFF_NAME).write_text(upstream, encoding="utf-8")
-    staged = promotion.STAGED_PROMOTION_DIR
-    total = capacity.required_bytes([f"{staged}/old/gone.py", f"{staged}/new/kept.py"], "", tmp_path)
-    assert total == 500 + len("@@ -1 +1 @@\n-x\n+y\n")
-
-
-def test_required_bytes_frames_staged_upstream_hunks_on_newlines_only(tmp_path: Path) -> None:
-    root = tmp_path / promotion.PROMOTION_PLAN_DIR
-    root.mkdir(parents=True)
-    hunk = "@@ -1 +1 @@\n-a\rb\n+c\n"
-    upstream = f"diff --git a/kept.py b/kept.py\n--- a/kept.py\n+++ b/kept.py\n{hunk}"
-    (root / promotion.UPSTREAM_DIFF_NAME).write_bytes(upstream.encode("utf-8"))
-    staged = promotion.STAGED_PROMOTION_DIR
-    assert capacity.required_bytes([f"{staged}/new/kept.py"], "", tmp_path) == len(hunk.encode("utf-8"))
 
 
 def test_capacity_uses_fallback_chain_minimum() -> None:

@@ -11,7 +11,7 @@ import re
 import shutil
 import sys
 import tempfile
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -339,7 +339,6 @@ def _dispute_step(
     base_changed_at: datetime | None = None,
     base_change_unreadable: bool = False,
     local: Sequence[Mapping[str, Any]] | None = None,
-    is_promotion: bool = False,
     derived_digest: str | None = None,
 ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None, protocol.Round]:
     if step.kind not in (protocol.SKIP, protocol.CARRY, protocol.REPOST):
@@ -355,7 +354,6 @@ def _dispute_step(
         force=True,
         base_changed_at=base_changed_at,
         base_change_unreadable=base_change_unreadable,
-        is_promotion=is_promotion,
         derived_digest=derived_digest,
     )
     if local is not None:
@@ -668,16 +666,9 @@ def _ci_lock_text(repo: str, ref: str) -> str | None:
         raise
 
 
-def _load_ci_promotion(
-    repo: str,
-    plan: Mapping[str, Any],
-    policy: Policy,
-    files: Sequence[ChangedFile],
-) -> tuple[promotion.PromotionBundle | None, str | None]:
-    pr_paths = [path for item in files for path in item.paths]
-    lock_item = next((item for item in files if promotion.LOCK_PATH in item.paths), None)
-    if lock_item is None and not promotion.has_planted_promotion_path(pr_paths):
-        return None, None
+def _ci_lock_hold(repo: str, plan: Mapping[str, Any], policy: Policy, files: Sequence[ChangedFile]) -> str | None:
+    if not any(promotion.LOCK_PATH in item.paths for item in files):
+        return None
     try:
         base_lock_text = _ci_lock_text(repo, plan["base_sha"])
         head_lock_text = _ci_lock_text(repo, plan["head_sha"])
@@ -689,22 +680,20 @@ def _load_ci_promotion(
             if base_lock_text is None and head_lock_text is not None
             else []
         )
-        bundle = promotion.prepare_promotion(
+        promotion.check_lock_change(
             repo=repo,
             base_sha=plan["base_sha"],
             head_sha=plan["head_sha"],
             base_lock_text=base_lock_text,
             head_lock_text=head_lock_text,
-            source_loader=promotion.default_source_loader(),
             is_ancestor=promotion.ci_ancestor_check(repo),
             workflow_loader=promotion.ci_workflow_loader(repo),
-            pr_paths=pr_paths,
             rules=policy.promotion,
             approval_comments=approval_comments,
         )
-        return bundle, None
     except (github.GitHubError, promotion.PromotionError) as exc:
-        return None, f"theseus promotion hold: {exc}"
+        return f"theseus promotion hold: {exc}"
+    return None
 
 
 def _initial_scope_stop(
@@ -845,9 +834,9 @@ def command_plan(args: argparse.Namespace) -> int:
     states = _file_states(plan, files, merge_base) if complete else None
     base_changed_at, base_change_unreadable = _base_changed_at(repo, pr, event_name, event)
     owner_reset = retry.reset_applies(previous, plan["head_sha"], reset_at)
-    promotion_bundle, promotion_hold = _load_ci_promotion(repo, plan, policy, files)
-    if promotion_hold is not None:
-        plan.update({"decision": HOLD, "decision_reason": promotion_hold})
+    lock_hold = _ci_lock_hold(repo, plan, policy, files)
+    if lock_hold is not None:
+        plan.update({"decision": HOLD, "decision_reason": lock_hold})
         return _finish_plan(out_dir, plan)
     return plan_decision(
         plan,
@@ -869,7 +858,6 @@ def command_plan(args: argparse.Namespace) -> int:
             deferred=deferred,
             marked=marked,
             body=pull.get("body") or "",
-            promotion=promotion_bundle,
             title=pull.get("title") or "",
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
@@ -909,7 +897,6 @@ class RoundInputs:
     marked: bool = False
     body: str = ""
     disputes: Sequence[Mapping[str, Any]] | None = None
-    promotion: promotion.PromotionBundle | None = None
     title: str = ""
     linked: Sequence[Mapping[str, str]] = ()
     since_diff: Callable[[str], str | None] | None = None
@@ -949,36 +936,26 @@ def _git_lock_text(root: Path, ref: str) -> str | None:
     return _git_show_text(root, ref, promotion.LOCK_PATH)
 
 
-def _resolve_promotion_bundle(
-    plan: Mapping[str, Any], policy: Policy, inputs: RoundInputs
-) -> tuple[promotion.PromotionBundle | None, str | None]:
-    if inputs.promotion is not None:
-        return inputs.promotion, None
+def _local_lock_hold(plan: Mapping[str, Any], policy: Policy, inputs: RoundInputs) -> str | None:
     local_root_raw = os.environ.get("REVIEW_LOCAL_ROOT", "").strip()
-    pr_paths = [path for item in inputs.files for path in item.paths]
-    lock_item = next((item for item in inputs.files if promotion.LOCK_PATH in item.paths), None)
-    if not local_root_raw or (lock_item is None and not promotion.has_planted_promotion_path(pr_paths)):
-        return None, None
+    if not local_root_raw or not any(promotion.LOCK_PATH in item.paths for item in inputs.files):
+        return None
     local_root = Path(local_root_raw)
     try:
-        base_lock_text = _git_lock_text(local_root, plan["base_sha"])
-        head_lock_text = _git_lock_text(local_root, plan["head_sha"])
-        bundle = promotion.prepare_promotion(
+        promotion.check_lock_change(
             repo=plan["repo"],
             base_sha=plan["base_sha"],
             head_sha=plan["head_sha"],
-            base_lock_text=base_lock_text,
-            head_lock_text=head_lock_text,
-            source_loader=promotion.default_source_loader(local_git_root=local_root, local_consumer_repo=plan["repo"]),
+            base_lock_text=_git_lock_text(local_root, plan["base_sha"]),
+            head_lock_text=_git_lock_text(local_root, plan["head_sha"]),
             is_ancestor=promotion.local_ancestor_check(local_root),
             workflow_loader=promotion.local_workflow_loader(local_root),
-            pr_paths=pr_paths,
             rules=policy.promotion,
             approval_comments=None,
         )
-        return bundle, None
     except promotion.PromotionError as exc:
-        return None, f"theseus promotion hold: {exc}"
+        return f"theseus promotion hold: {exc}"
+    return None
 
 
 def _derived_eligibility(
@@ -1028,14 +1005,11 @@ def _without_files(text: str | None, paths: Sequence[str]) -> str | None:
 
 
 def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: RoundInputs, matchers: Matchers) -> int:
-    active_promotion, hold_reason = _resolve_promotion_bundle(plan, policy, inputs)
+    hold_reason = _local_lock_hold(plan, policy, inputs)
     if hold_reason is not None:
         plan.update({"decision": HOLD, "decision_reason": hold_reason})
         return _finish_plan(out_dir, plan)
-    is_promotion = active_promotion is not None
-    upstream_files = list(active_promotion.changed_files) if active_promotion is not None else []
-    upstream_in_scope = set(active_promotion.required_paths) if active_promotion is not None else set()
-    eligible = None if is_promotion else _derived_eligibility(policy, inputs, matchers)
+    eligible = _derived_eligibility(policy, inputs, matchers)
     recorded = (inputs.found.latest or {}).get("derived")
     if eligible is not None and recorded is not None and recorded["digest"] != eligible.entry.digest():
         eligible = None
@@ -1051,19 +1025,8 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
         plan["derived"] = eligible.to_plan()
-    all_files = [*inputs.files, *upstream_files]
-    in_scope = set(inputs.in_scope) | upstream_in_scope
     scoped = (
-        list(inputs.files)
-        if eligible is not None
-        else [
-            *_scoped_files(inputs.files, inputs.in_scope, policy, matchers),
-            *[
-                item
-                for item in upstream_files
-                if item.path in upstream_in_scope or not item.path.endswith(PROSE_SUFFIXES)
-            ],
-        ]
+        list(inputs.files) if eligible is not None else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
     )
     derived_digest = eligible.entry.digest() if eligible is not None else None
     found = inputs.found
@@ -1078,7 +1041,6 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         base_changed_at=inputs.base_changed_at,
         base_change_unreadable=inputs.base_change_unreadable,
         manual=inputs.manual,
-        is_promotion=is_promotion,
         derived_digest=derived_digest,
     )
     threads, comments, step = _dispute_step(
@@ -1094,7 +1056,6 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.base_changed_at,
         inputs.base_change_unreadable,
         inputs.disputes,
-        is_promotion=is_promotion,
         derived_digest=derived_digest,
     )
     settled = _settled_round(out_dir, plan, policy, step, found, inputs.deferred, inputs.marked)
@@ -1125,8 +1086,6 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     if claims is not None:
         plan["protocol"].update(claims.rules())
         plan["disputes"] = [*claims.disputes, *plan["disputes"]]
-    if active_promotion is not None:
-        promotion.write_materialized_bundle(active_promotion, out_dir)
     _stage_since_review(plan, out_dir, step, inputs)
     if matchers.guidance is not None:
         plan["reviewer_guidance"] = matchers.guidance
@@ -1139,20 +1098,17 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         out_dir,
         policy,
         step,
-        all_files,
+        inputs.files,
         scoped,
-        in_scope,
+        inputs.in_scope,
         inputs.full_diff,
         inputs.pool_blocks,
         matchers,
-        promotion_record=active_promotion.record.to_json() if active_promotion is not None else None,
-        upstream_protected=upstream_in_scope,
-        whole_files=set(active_promotion.whole_paths) if active_promotion is not None else set(),
         eligible=eligible,
     )
     plan["added_lines"] = _added_ranges(inputs.full_diff)
-    plan["new_files"] = sorted(item.path for item in all_files if item.status in ("added", "renamed", "copied"))
-    plan["changed_paths"] = sorted({path for item in all_files for path in item.paths})
+    plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
+    plan["changed_paths"] = sorted({path for item in inputs.files for path in item.paths})
     plan["decision_reason"] = step.reason if reason is None else f"{step.reason}; {reason}"
     return _finish_plan(out_dir, plan)
 
@@ -1255,7 +1211,6 @@ def _protocol_round(
     base_changed_at: datetime | None = None,
     base_change_unreadable: bool = False,
     manual: bool = False,
-    is_promotion: bool = False,
     derived_digest: str | None = None,
 ) -> protocol.Round:
     paths = sorted(item.path for item in scoped)
@@ -1276,7 +1231,6 @@ def _protocol_round(
         base_changed_at=base_changed_at,
         base_change_unreadable=base_change_unreadable,
         manual=manual,
-        is_promotion=is_promotion,
         max_finding_rounds=policy.protocol.max_finding_rounds,
         derived_digest=derived_digest,
     )
@@ -1370,15 +1324,6 @@ def _inline_complete(diff_text: str, evidence_files: Sequence[str]) -> bool:
     return all(path in index for path in evidence_files)
 
 
-def _block_hints(
-    evidence_files: Sequence[str], request_text: str, plan_dir: Path, whole: Collection[str] = ()
-) -> dict[str, str]:
-    upstream = plan_dir / promotion.PROMOTION_PLAN_DIR / promotion.UPSTREAM_DIFF_NAME
-    upstream_text = upstream.read_bytes().decode("utf-8", "replace") if upstream.is_file() else ""
-    staged = plan_dir / promotion.PROMOTION_PLAN_DIR
-    return coverage.block_hints(evidence_files, request_text, upstream_text, evidence_files, whole, staged)
-
-
 def _brief_plan(policy: Policy, files: list[ChangedFile], matchers: Matchers) -> dict[str, Any]:
     """The plan keys of the optional brief and thread features; none when every flag is off."""
     rules = policy.brief
@@ -1405,9 +1350,6 @@ def _plan_review(
     pool_blocks: Mapping[str, selection.PoolBlock],
     matchers: Matchers,
     *,
-    promotion_record: Mapping[str, Any] | None = None,
-    upstream_protected: frozenset[str] | set[str] = frozenset(),
-    whole_files: frozenset[str] | set[str] = frozenset(),
     eligible: derived.Eligible | derived.ValidatedEligible | None = None,
 ) -> None:
     latest = step.previous or {}
@@ -1433,46 +1375,27 @@ def _plan_review(
             chain.append(reviewer)
     names = {reviewer.name for reviewer in chain}
     follow_up_reviewer = latest.get("reviewer") if follow_up and latest.get("reviewer") in names else None
-    old_staged_prefix = f"{promotion.STAGED_PROMOTION_DIR}/old/"
-    delta_paths = {path for item in files for path in item.paths}
     evidence_files = (
         sorted(eligible.required)
         if eligible is not None
-        else sorted(
-            {
-                *(
-                    item.path
-                    for item in reviewed_now
-                    if item.path in in_scope and (not item.removed or item.path.startswith(old_staged_prefix))
-                ),
-                *(
-                    item.previous_path
-                    for item in reviewed_now
-                    if item.previous_path in whole_files and item.previous_path in in_scope
-                ),
-                *(path for path in sorted(whole_files) if path in in_scope and path not in delta_paths and not partial),
-            }
-        )
+        else sorted({item.path for item in reviewed_now if item.path in in_scope and not item.removed})
     )
     held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths, *policy.classifier.data_paths)
 
     def _protected(path: str) -> bool:
-        return path in upstream_protected or matchers.is_protected(path) or bool(matching([path], held))
+        return matchers.is_protected(path) or bool(matching([path], held))
 
-    evidence_set = set(evidence_files)
     plan.update(
         {
             "decision": REVIEW,
             "evidence_files": evidence_files,
-            "evidence_whole_files": sorted(set(whole_files) & evidence_set),
             "evidence_protected_files": sorted(
                 {
                     *(
                         item.path
                         for item in reviewed_now
-                        if item.path in evidence_set and any(_protected(path) for path in item.paths)
+                        if item.path in set(evidence_files) and any(_protected(path) for path in item.paths)
                     ),
-                    *(path for path in whole_files if path in evidence_set),
                     *(eligible.required if eligible is not None else ()),
                 }
             ),
@@ -1513,21 +1436,18 @@ def _plan_review(
             },
         }
     )
-    if promotion_record is not None:
-        plan["promotion"] = dict(promotion_record)
     brief_mode, brief_bytes = _choose_brief_mode(
         plan,
         out_dir,
         diff_text,
-        inline_eligible=promotion_record is None
-        and diff_text is not None
+        inline_eligible=diff_text is not None
         and _inline_complete(diff_text, evidence_files)
         and not _opaque_in_diff(diff_text, _protected),
     )
     plan["brief_mode"] = brief_mode
     plan["diff_inline"] = diff_text if brief_mode == "inline" else None
-    required = 0 if brief_mode == "inline" else capacity.required_bytes(evidence_files, full_diff, out_dir, whole_files)
-    load_mode = "promotion" if promotion_record is not None else "inline" if brief_mode == "inline" else "file-list"
+    required = 0 if brief_mode == "inline" else capacity.required_bytes(evidence_files, full_diff)
+    load_mode = "inline" if brief_mode == "inline" else "file-list"
     plan[capacity.LOAD_KEY] = capacity.review_load(required, brief_bytes, load_mode)
 
 
@@ -1724,8 +1644,6 @@ def _chain_reviewer(plan: Mapping[str, Any], name: str) -> Reviewer:
 
 
 def _retry_hints(
-    plan: Mapping[str, Any],
-    plan_dir: Path,
     diff_file: Path,
     evidence_files: Sequence[str],
     marked: Sequence[str],
@@ -1733,18 +1651,11 @@ def _retry_hints(
     worst_case: bool = False,
 ) -> dict[str, str]:
     request_text = diff_file.read_bytes().decode("utf-8") if diff_file.is_file() else ""
-    hints = _block_hints(evidence_files, request_text, plan_dir, plan.get("evidence_whole_files", ()))
-    upstream = plan_dir / promotion.PROMOTION_PLAN_DIR / promotion.UPSTREAM_DIFF_NAME
-    texts = {
-        STAGED_DIFF_NAME: request_text,
-        coverage.UPSTREAM_DIFF: upstream.read_bytes().decode("utf-8", "replace") if upstream.is_file() else "",
-    }
+    hints = coverage.block_hints(evidence_files, request_text, evidence_files)
     if worst_case:
-        bounds = coverage.retry_hint_bounds(
-            evidence_files, request_text, texts[coverage.UPSTREAM_DIFF], plan.get("evidence_whole_files", ())
-        )
+        bounds = coverage.retry_hint_bounds(evidence_files, request_text)
         return {path: "x" * max(bounds.get(path, 0), len(hints.get(path, "").encode("utf-8"))) for path in marked}
-    named = coverage.unseen_hints([item for item in unseen if item[0] in set(marked)], texts)
+    named = coverage.unseen_hints([item for item in unseen if item[0] in set(marked)], {STAGED_DIFF_NAME: request_text})
     opaque = binary_files(request_text)
     return {**{path: hint for path, hint in hints.items() if path not in opaque}, **named}
 
@@ -1793,22 +1704,12 @@ def compose_brief(
     attested = plan.get("derived") or {}
     is_validated = attested.get("kind") == derived.VALIDATED_KIND
     unread_data = set(attested.get("paths", ()))
-    hints = _retry_hints(plan, plan_dir, diff_file, evidence_files, marked, unseen, worst_case_retry) if marked else {}
+    hints = _retry_hints(diff_file, evidence_files, marked, unseen, worst_case_retry) if marked else {}
     files_block = (
         f"Changed files:\n{file_list_block(reviewed, evidence_files, marked, hints, binary, attested.get('paths', ()), is_validated)}"
         if file_list
         else f"Changed files:\n{file_listing([item for item in reviewed if item.path not in unread_data])}\n"
     )
-    if plan.get("promotion"):
-        files_block = (
-            "Theseus promotion review: materialized upstream source trees and unified diff are staged in the working"
-            f" directory under {promotion.STAGED_PROMOTION_DIR}/old/, {promotion.STAGED_PROMOTION_DIR}/new/, and"
-            f" {promotion.STAGED_PROMOTION_DIR}/{promotion.UPSTREAM_DIFF_NAME}. Only the files this promotion"
-            " executes are required reads: see every changed hunk of each required staged file in the upstream diff,"
-            " or, for lines a file only adds, in the staged file itself"
-            f" ({promotion.STAGED_PROMOTION_DIR}/new/ for added/modified files, {promotion.STAGED_PROMOTION_DIR}/old/"
-            f" for removed files, which are also seen by reading them whole).\n\n{files_block}"
-        )
     if attested:
         inline_data = [item for item in reviewed if item.path in unread_data] if not file_list else []
         files_block += (
@@ -1853,10 +1754,11 @@ def compose_brief(
         bool(keyed),
         unkeyed,
         plan["protocol"].get("claimed") or (),
+        plan.get("scope") != "changed",
     )
     if prior and plan["protocol"].get("step_back"):
         prior_rule += " " + STEP_BACK_RULE.format(rounds=int(plan["protocol"].get("finding_rounds") or 0))
-    if plan["protocol"].get("pre_existing") == "advisory" and not plan.get("promotion"):
+    if plan["protocol"].get("pre_existing") == "advisory":
         prior_rule += " " + ADVISORY_RULE
     if since_staged:
         prior_rule += " " + DELTA_RULE.format(name=SINCE_STAGED_NAME)
@@ -1901,8 +1803,6 @@ def _assemble_prompt(
         staged = runner.stage_pull_request_diff(source, workspace)
         if staged is None and source.is_file() and source.read_text(encoding="utf-8").strip():
             raise DiffNotStagedError(DIFF_NOT_STAGED_DETAIL)
-        if plan.get("promotion") and promotion.stage_promotion_workspace(plan_dir, workspace) is None:
-            raise DiffNotStagedError("the staged promotion tree could not be written into the workspace")
     since_staged = bool(
         plan.get("since_review")
         and runner.stage_pull_request_diff(plan_dir / SINCE_DIFF_FILE, workspace, SINCE_STAGED_NAME) is not None
@@ -2061,12 +1961,6 @@ def decided_attempts(
     classification_path: str | Path | None,
     workspace: str | Path | None,
 ) -> tuple[SelectionInput, attempt_files.LoadedAttempts, selection.Step, list[str]]:
-    if plan.get("promotion") and workspace is not None:
-        for sibling in ("plan", "review-plan"):
-            candidate = attempts_dir.parent / sibling
-            if (candidate / promotion.PROMOTION_PLAN_DIR).is_dir():
-                promotion.stage_promotion_workspace(candidate, Path(workspace))
-                break
     classification = _read_classification(Path(classification_path)) if classification_path else None
     selection_input = _selection(plan, classification)
     loaded = attempt_files.load(attempts_dir, plan, os.environ["GITHUB_RUN_ID"], workspace=workspace)
@@ -2131,8 +2025,6 @@ def command_finalize(args: argparse.Namespace) -> int:
     else:
         ws = Path(args.workspace) if getattr(args, "workspace", None) else None
         plan_parent = Path(args.plan).parent
-        if plan.get("promotion") and ws is not None:
-            promotion.stage_promotion_workspace(plan_parent, ws)
         selection_input, loaded, step, errors = decided_attempts(plan, Path(args.attempts_dir), args.classification, ws)
         diff_path = plan_parent / DIFF_FILE
         commentable = commentable_lines(diff_path.read_bytes().decode("utf-8")) if diff_path.is_file() else {}

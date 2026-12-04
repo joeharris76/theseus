@@ -234,25 +234,11 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
 
         promo_policy = (
             load_promotion_policy(token, repo, pull["base"].get("sha") or pull["base"]["ref"], config.policy_path)
-            if (
-                promotion.LOCK_PATH in files
-                or promotion.has_planted_promotion_path(files)
-                or len(items) < pull["changed_files"]
-            )
+            if (promotion.LOCK_PATH in files or len(items) < pull["changed_files"])
             else PromotionRules()
         )
-        is_promotion, promo = fetch_promotion_refusals(
-            token,
-            repo,
-            pull,
-            files,
-            len(items),
-            reviews,
-            base_date,
-            statuses=statuses,
-            review_login=config.binding.bot_login,
-            rules=promo_policy,
-            comments=comments,
+        lock_changed, promo = fetch_promotion_refusals(
+            token, repo, pull, files, len(items), rules=promo_policy, comments=comments
         )
         status, message = decide(
             head_sha,
@@ -265,7 +251,7 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             binding=config.binding,
             bump_refusals=bump,
             promotion_refusals=promo,
-            is_promotion=is_promotion,
+            lock_changed=lock_changed,
         )
     except Exception as exc:
         raise EvaluationFailed(head_sha, exc) from exc

@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import adjudication, legacy, promotion
+from . import adjudication, legacy
 from .coverage import Returned
 from .derived import DERIVED_NAME, DERIVED_PATHS_MAX, data_anchored, norm_path, required_paths
 from .edits import EditStateError, is_edited
@@ -332,6 +332,45 @@ def _valid_escalation(record: Mapping[str, Any]) -> bool:
     )
 
 
+LEGACY_PROMOTION_KEYS = frozenset(
+    {
+        "v",
+        "head_sha",
+        "old_source_sha256",
+        "new_source_sha256",
+        "old_artifact_sha256",
+        "new_artifact_sha256",
+        "delta_sha256",
+        "lock_sha256",
+        "bootstrap",
+    }
+)
+LEGACY_PROMOTION_DIGESTS = (
+    "old_source_sha256",
+    "new_source_sha256",
+    "old_artifact_sha256",
+    "new_artifact_sha256",
+    "delta_sha256",
+    "lock_sha256",
+)
+
+
+def _valid_promotion_record(value: Any) -> bool:
+    return (
+        isinstance(value, Mapping)
+        and set(value) == LEGACY_PROMOTION_KEYS
+        and value["v"] == 1
+        and type(value["v"]) is int
+        and isinstance(value["bootstrap"], bool)
+        and isinstance(value["head_sha"], str)
+        and re.fullmatch(r"[0-9a-f]{40}", value["head_sha"]) is not None
+        and all(
+            isinstance(value[key], str) and re.fullmatch(r"[0-9a-f]{64}", value[key]) is not None
+            for key in LEGACY_PROMOTION_DIGESTS
+        )
+    )
+
+
 def _valid_record(record: Any) -> bool:
     if not isinstance(record, dict) or not RECORD_KEYS <= set(record) <= RECORD_KEYS | OPTIONAL_RECORD_KEYS:
         return False
@@ -350,7 +389,7 @@ def _valid_record(record: Any) -> bool:
         and isinstance(record["open_defects"], list)
         and all(_valid_defect(item) for item in record["open_defects"])
         and (record.get("patch_map") is None or _valid_patches(record["patch_map"]))
-        and ("promotion" not in record or promotion.valid_promotion_record(record["promotion"]))
+        and ("promotion" not in record or _valid_promotion_record(record["promotion"]))
         and ("derived" not in record or _valid_derived(record["derived"]))
         and ("coverage" not in record or (type(record["coverage"]) is int and record["coverage"] >= 1))
         and ("step_back" not in record or (type(record["step_back"]) is int and record["step_back"] == 1))
@@ -534,9 +573,7 @@ def _forced_round(
     )
 
 
-def _decided_again(
-    latest: Mapping[str, Any], head_sha: str, manual: bool, *, allow_carry: bool = True, bound: str = "promotion"
-) -> Round:
+def _decided_again(latest: Mapping[str, Any], head_sha: str, manual: bool, *, allow_carry: bool = True) -> Round:
     label = LABELS[latest["decision"]]
     if not manual or latest["decision"] == REFUSED:
         return Round(SKIP, f"head {head_sha} already has a {label} decision")
@@ -551,7 +588,7 @@ def _decided_again(
     if not allow_carry:
         return Round(
             FIRST,
-            f"the {label} decision on head {head_sha} has no run binding; {bound} requires a fresh review",
+            f"the {label} decision on head {head_sha} has no run binding; derived data requires a fresh review",
             latest["cycle"] + 1,
             1,
             latest,
@@ -593,7 +630,6 @@ def plan_round(
     base_changed_at: datetime | None = None,
     base_change_unreadable: bool = False,
     manual: bool = False,
-    is_promotion: bool = False,
     max_finding_rounds: int | None = None,
     derived_digest: str | None = None,
 ) -> Round:
@@ -632,19 +668,11 @@ def plan_round(
             base_change_unreadable
             or (base_changed_at is not None and (decided_at is None or decided_at <= base_changed_at))
         )
-        promotion_bound = is_promotion or latest.get("promotion") is not None
         if not stale:
-            return _decided_again(
-                latest,
-                head_sha,
-                manual,
-                allow_carry=not (promotion_bound or derived_bound),
-                bound="promotion" if promotion_bound else "derived data",
-            )
+            return _decided_again(latest, head_sha, manual, allow_carry=not derived_bound)
         if (
             latest["patch_digest"] == digest
             and not digest.startswith(UNREAD_DIGEST)
-            and not promotion_bound
             and not derived_bound
             and not _legacy_clearance(latest)
         ):
@@ -653,14 +681,6 @@ def plan_round(
                 f"the base changed after the {LABELS[latest['decision']]} decision on head {head_sha}",
                 latest["cycle"],
                 latest["round"],
-                latest,
-            )
-        if promotion_bound:
-            return Round(
-                FIRST,
-                f"the base changed after the {LABELS[latest['decision']]} promotion review on head {head_sha}",
-                latest["cycle"] + 1,
-                1,
                 latest,
             )
         if derived_bound:
@@ -677,7 +697,6 @@ def plan_round(
         return Round(FIRST, f"the base changed from {latest['base_ref']} to {base_ref}", restart, 1, latest)
     if latest["decision"] == REFUSED:
         return Round(FIRST, "the strike limit no longer applies", restart, 1, latest)
-    promotion_bound = is_promotion or latest.get("promotion") is not None
     if derived_bound and latest["patch_digest"] == digest and not digest.startswith(UNREAD_DIGEST):
         unattested = (
             f"the {LABELS[latest['decision']]} decision on head {latest['head_sha']} relied on derived data that this"
@@ -698,36 +717,19 @@ def plan_round(
                     " but an author rebuttal disputes an open finding: forced re-review"
                 ),
             )
-        if not promotion_bound:
-            if _legacy_clearance(latest):
-                return Round(
-                    FIRST,
-                    f"the {LABELS[latest['decision']]} decision on head {latest['head_sha']} has no hunk coverage",
-                    restart,
-                    1,
-                    latest,
-                )
+        if _legacy_clearance(latest):
             return Round(
-                CARRY,
-                f"the patch is unchanged since head {latest['head_sha']}",
-                latest["cycle"],
-                latest["round"],
+                FIRST,
+                f"the {LABELS[latest['decision']]} decision on head {latest['head_sha']} has no hunk coverage",
+                restart,
+                1,
                 latest,
-            )
-        if latest["decision"] == SHIP_WITH_FIXES and latest.get("open_defects"):
-            return Round(
-                FOLLOW_UP,
-                f"promotion pull requests cannot carry across heads (since {latest['head_sha']})",
-                latest["cycle"],
-                latest["round"] + 1,
-                latest,
-                frozenset(paths),
             )
         return Round(
-            FIRST,
-            f"promotion pull requests cannot carry across heads (since {latest['head_sha']})",
-            restart,
-            1,
+            CARRY,
+            f"the patch is unchanged since head {latest['head_sha']}",
+            latest["cycle"],
+            latest["round"],
             latest,
         )
     if latest["decision"] == DO_NOT_SHIP:

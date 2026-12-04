@@ -4,16 +4,16 @@ import json
 import math
 import subprocess
 import tempfile
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from . import commands, credentials, promotion
+from . import commands, credentials
 from ._vendor import yaml
 from .diff import Hunk, hunk_index
 from .providers import candidates, configured_models, routed, strip_effort
 
-OVERHEAD_TOKENS = {"inline": 80_000, "file-list": 165_000, "promotion": 165_000}
+OVERHEAD_TOKENS = {"inline": 80_000, "file-list": 165_000}
 BYTES_PER_TOKEN = 2.27
 USAGE_LIMIT_FALLBACK = "usage-limit"
 CATALOG_TIMEOUT_SECONDS = 60
@@ -46,38 +46,9 @@ def _block_bytes(blocks: Iterable[Hunk]) -> int:
     return sum(block.size for block in blocks)
 
 
-def required_bytes(
-    evidence_files: Iterable[str],
-    diff_text: str | None,
-    plan_dir: Path | None = None,
-    whole: Collection[str] = (),
-) -> int:
+def required_bytes(evidence_files: Iterable[str], diff_text: str | None) -> int:
     index = hunk_index(diff_text or "")
-    staged = promotion.STAGED_PROMOTION_DIR
-    root = None if plan_dir is None else plan_dir / promotion.PROMOTION_PLAN_DIR
-    upstream: dict[str, list[Hunk]] = {}
-    if root is not None and (root / promotion.UPSTREAM_DIFF_NAME).is_file():
-        text = (root / promotion.UPSTREAM_DIFF_NAME).read_bytes().decode("utf-8", "replace")
-        upstream = hunk_index(text)
-    total = 0
-    for path in evidence_files:
-        if path.startswith(f"{staged}/old/"):
-            relative = path.removeprefix(f"{staged}/old/")
-            held = None if root is None else root / "old" / relative
-            if held is not None and held.is_file():
-                total += held.stat().st_size
-            else:
-                total += _block_bytes(upstream.get(relative, ()))
-        elif path.startswith(f"{staged}/new/"):
-            relative = path.removeprefix(f"{staged}/new/")
-            held = None if root is None or path not in whole else root / "new" / relative
-            if held is not None and held.is_file():
-                total += held.stat().st_size
-            else:
-                total += _block_bytes(upstream.get(relative, ()))
-        else:
-            total += _block_bytes(index.get(path, ()))
-    return total
+    return sum(_block_bytes(index.get(path, ())) for path in evidence_files)
 
 
 def _fallback_on(config: Mapping[str, Any]) -> object:

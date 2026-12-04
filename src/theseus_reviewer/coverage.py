@@ -7,15 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from .diff import STAGED_DIFF_NAME, Hunk, binary_files, hunk_index
-from .promotion import STAGED_PROMOTION_DIR, UPSTREAM_DIFF_NAME
 
 Ranges = tuple[tuple[int, int], ...]
 Returned = Mapping[str, Ranges]
 
 VERSION = 1
-UPSTREAM_DIFF = f"{STAGED_PROMOTION_DIR}/{UPSTREAM_DIFF_NAME}"
-_NEW_PREFIX = f"{STAGED_PROMOTION_DIR}/new/"
-_OLD_PREFIX = f"{STAGED_PROMOTION_DIR}/old/"
 _SHOWN_SPANS = 4
 _SHOWN_FILES = 4
 _REASON_LIMIT = 600
@@ -30,7 +26,6 @@ class Target:
     diff: str | None
     hunks: tuple[Hunk, ...]
     listed: bool
-    removed: bool = False
     opaque: bool = False
 
 
@@ -118,33 +113,13 @@ def _line_count(workspace: Path, path: str) -> int | None:
     return data.count(b"\n") + (0 if data.endswith(b"\n") or not data else 1)
 
 
-def build_targets(
-    evidence_files: Iterable[str],
-    request_text: str,
-    request_diff: str | None,
-    upstream_text: str,
-    whole: Collection[str] = (),
-) -> dict[str, Target]:
-    request_index = hunk_index(request_text)
-    request_opaque = binary_files(request_text)
-    upstream_index = hunk_index(upstream_text)
-    upstream_opaque = binary_files(upstream_text)
-    found: dict[str, Target] = {}
-    for path in evidence_files:
-        if path in whole and path.startswith((_NEW_PREFIX, _OLD_PREFIX)):
-            found[path] = Target(path, UPSTREAM_DIFF, (), True, path.startswith(_OLD_PREFIX), True)
-            continue
-        if path.startswith(_NEW_PREFIX):
-            key, index, source, removed = path[len(_NEW_PREFIX) :], upstream_index, UPSTREAM_DIFF, False
-            opaque = key in upstream_opaque
-        elif path.startswith(_OLD_PREFIX):
-            key, index, source, removed = path[len(_OLD_PREFIX) :], upstream_index, UPSTREAM_DIFF, True
-            opaque = False
-        else:
-            key, index, source, removed = path, request_index, request_diff, False
-            opaque = key in request_opaque
-        found[path] = Target(path, source, tuple(index.get(key, ())), key in index, removed, opaque)
-    return found
+def build_targets(evidence_files: Iterable[str], request_text: str, request_diff: str | None) -> dict[str, Target]:
+    index = hunk_index(request_text)
+    opaque = binary_files(request_text)
+    return {
+        path: Target(path, request_diff, tuple(index.get(path, ())), path in index, path in opaque)
+        for path in evidence_files
+    }
 
 
 def targets(plan: Mapping[str, Any], workspace: Path) -> dict[str, Target]:
@@ -153,13 +128,7 @@ def targets(plan: Mapping[str, Any], workspace: Path) -> dict[str, Target]:
         request_text, request_diff = inline, None
     else:
         request_text, request_diff = _text(workspace, STAGED_DIFF_NAME) or "", STAGED_DIFF_NAME
-    return build_targets(
-        plan.get("evidence_files", ()),
-        request_text,
-        request_diff,
-        _text(workspace, UPSTREAM_DIFF) or "",
-        plan.get("evidence_whole_files", ()),
-    )
+    return build_targets(plan.get("evidence_files", ()), request_text, request_diff)
 
 
 def cut_lines(text: str) -> tuple[int, ...]:
@@ -168,32 +137,16 @@ def cut_lines(text: str) -> tuple[int, ...]:
     )
 
 
-def _whole_hint(path: str, whole: Collection[str], staged: Path | None) -> str:
-    if staged is not None and path in whole and path.startswith((_NEW_PREFIX, _OLD_PREFIX)):
-        text = _text(staged, path[len(STAGED_PROMOTION_DIR) + 1 :])
-        if text is not None and cut_lines(text):
-            count = _line_count(staged, path[len(STAGED_PROMOTION_DIR) + 1 :]) or 1
-            return f"(read the whole file; lines past {_MAX_COLUMNS} columns are cut, so read with :raw as {path}:raw:1-{count})"
-    return "(read the whole file)"
-
-
-def block_hints(
-    evidence_files: Iterable[str],
-    request_text: str,
-    upstream_text: str,
-    paths: Iterable[str],
-    whole: Collection[str] = (),
-    staged: Path | None = None,
-) -> dict[str, str]:
-    found = build_targets(evidence_files, request_text, STAGED_DIFF_NAME, upstream_text, whole)
-    cut = {STAGED_DIFF_NAME: cut_lines(request_text), UPSTREAM_DIFF: cut_lines(upstream_text)}
+def block_hints(evidence_files: Iterable[str], request_text: str, paths: Iterable[str]) -> dict[str, str]:
+    found = build_targets(evidence_files, request_text, STAGED_DIFF_NAME)
+    cut = {STAGED_DIFF_NAME: cut_lines(request_text)}
     hints: dict[str, str] = {}
     for path in paths:
         target = found.get(path)
         if target is None or not target.listed:
             continue
         if target.opaque:
-            hints[path] = _whole_hint(path, whole, staged)
+            hints[path] = "(read the whole file)"
         elif target.hunks and target.diff is not None:
             marks = cut[target.diff]
             plain: list[str] = []
@@ -244,10 +197,8 @@ def unseen_hints(unseen: Iterable[Sequence[Any]], texts: Mapping[str, str]) -> d
     return hints
 
 
-def retry_hint_bounds(
-    evidence_files: Iterable[str], request_text: str, upstream_text: str, whole: Collection[str] = ()
-) -> dict[str, int]:
-    targets = build_targets(evidence_files, request_text, STAGED_DIFF_NAME, upstream_text, whole)
+def retry_hint_bounds(evidence_files: Iterable[str], request_text: str) -> dict[str, int]:
+    targets = build_targets(evidence_files, request_text, STAGED_DIFF_NAME)
     bounds = {}
     for path, target in targets.items():
         if not target.hunks or target.diff is None:
@@ -311,16 +262,11 @@ def evaluate(
             else:
                 uncovered.append(Uncovered(path, "the file itself", 1, count))
             continue
-        whole = False
-        if target.removed:
-            count = _line_count(workspace, path)
-            whole = bool(count) and contains(own, 1, count)
         source = seen.get(canonical(target.diff, workspace), ()) if target.diff else ()
         for hunk in target.hunks:
             total += 1
             if (
                 target.diff is None
-                or whole
                 or contains(source, hunk.block_start, hunk.block_end)
                 or (hunk.additive and contains(own, hunk.new_start, hunk.new_end))
             ):

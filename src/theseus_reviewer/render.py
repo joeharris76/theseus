@@ -182,6 +182,11 @@ FOLLOW_UP_SCOPE_RULE = (
     "List in defects only new defects, and only in the files changed since that review; defects in other files are"
     " not counted. At most {max_defects} defects may stay open in total, counting the not_fixed ones."
 )
+WHOLE_SCOPE_RULE = (
+    "This round reviews every file this pull request changes: list in defects every new defect in any of them,"
+    " including one an earlier review missed. At most {max_defects} defects may stay open in total, counting the"
+    " not_fixed ones."
+)
 DISPUTE_RULE = (
     'Thread replies under "Disputed findings" below dispute earlier defects.'
     " Each entry is keyed by its defect id: answer every keyed defect in prior_defects with that id."
@@ -272,9 +277,11 @@ def select_prior_rule(
     disputed: bool = False,
     unkeyed: bool = False,
     claimed: Sequence[str] = (),
+    whole: bool = False,
 ) -> str:
     if prior:
-        scope_rule = "" if claimed else FOLLOW_UP_SCOPE_RULE.format(max_defects=max_defects)
+        scope = WHOLE_SCOPE_RULE if whole else FOLLOW_UP_SCOPE_RULE
+        scope_rule = "" if claimed else scope.format(max_defects=max_defects)
         rule = FOLLOW_UP_PRIOR_RULE.format(scope_rule=scope_rule).replace("  ", " ").rstrip()
         if disputed:
             rule = f"{rule} {DISPUTE_RULE}"

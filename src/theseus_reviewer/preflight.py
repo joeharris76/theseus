@@ -12,14 +12,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import capacity, cli, local, omp_pin, promotion, selection
+from . import capacity, cli, local, omp_pin, selection
 from .policy import PolicyError, Reviewer
 
 SCHEMA = 1
 EXIT_REVIEWABLE = 0
 EXIT_NOT_REVIEWABLE = 3
 EXIT_UNDETERMINED = 2
-PROMOTION_REASON = "contains a Theseus promotion; land the lock change as its own pull request"
 UNBUILT_REASON = "the diff cannot be built"
 PLAN_UNBUILT_REASON = "the review plan cannot be built"
 CATALOG_REASON = "the model catalog cannot be read, so reviewer capacity cannot be determined"
@@ -120,10 +119,6 @@ def _evaluate_plan(run: local.Run, trusted: local.Trusted, reader: CatalogReader
     return _sized(plan, _catalog(trusted, reader, plan))
 
 
-def _promoted(paths: list[str]) -> bool:
-    return promotion.LOCK_PATH in paths or promotion.has_planted_promotion_path(paths)
-
-
 def evaluate(args: argparse.Namespace, reader: CatalogReader = capacity.read_catalog) -> Verdict:
     root = Path.cwd()
     try:
@@ -135,8 +130,6 @@ def evaluate(args: argparse.Namespace, reader: CatalogReader = capacity.read_cat
         raise Undetermined(f"{UNBUILT_REASON}: {exc}") from exc
     if not files:
         return reviewable(f"no committed changes against {args.base_ref}")
-    if _promoted([path for item in files for path in item.paths]):
-        return refused(PROMOTION_REASON)
     trusted = local.Trusted.read(root, args.trusted_ref or args.base_ref, args.policy)
     work = Path(tempfile.mkdtemp(prefix="review-preflight-"))
     try:
