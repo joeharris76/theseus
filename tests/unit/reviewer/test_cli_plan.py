@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from theseus_reviewer import cli, coverage, gitdiff, github, protocol, render, status_text, sweep
+from theseus_reviewer import adjudication, cli, coverage, gitdiff, github, protocol, render, status_text, sweep
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
 from theseus_reviewer.dedup import fingerprint
@@ -435,13 +435,121 @@ def test_a_head_repository_with_another_owner_or_name_is_a_fork(
     assert values["decision"] == "fork"
 
 
-def test_fork_pr_never_reaches_a_reviewer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_an_automatic_fork_pr_event_never_reaches_a_reviewer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     pull = _pull(head={"sha": HEAD, "repo": {"full_name": "someone/BenchBox"}})
     _, values, plan = _plan(monkeypatch, tmp_path, FakeGitHub(pull, SOUNDNESS))
     assert values["decision"] == "fork" and values["post"] == "true"
     assert plan["decision_reason"] == "fork: owner review"
     assert plan["chain"] == [] and plan["scope_paths"] == [CHECKER]
     assert not (tmp_path / "plan" / "diff.patch").exists()
+
+
+FORK_PULL = {"sha": HEAD, "repo": {"full_name": "someone/BenchBox"}}
+
+
+@pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
+def test_a_maintainer_review_command_naming_the_head_reviews_a_fork_pr(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str
+) -> None:
+    event = {**COMMENT_EVENT, "comment": {"body": f"/review {HEAD.upper()}", "author_association": association}}
+    _, values, plan = _plan(
+        monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
+    )
+    assert values["decision"] == "review"
+    assert plan["scope_paths"] == [CHECKER]
+
+
+@pytest.mark.parametrize(
+    "body", ["/review", "/review please", f"/review {'c' * 40}", f"/review {HEAD}0", f"/review {HEAD[:12]}"]
+)
+def test_a_maintainer_review_command_not_naming_the_current_head_leaves_a_fork_pr_unreviewed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: str
+) -> None:
+    event = {**COMMENT_EVENT, "comment": {"body": body, "author_association": "OWNER"}}
+    _, values, plan = _plan(
+        monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
+    )
+    assert values["decision"] == "fork"
+    assert plan["chain"] == []
+
+
+@pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", None])
+def test_a_review_command_from_anyone_else_leaves_a_fork_pr_unreviewed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str | None
+) -> None:
+    event = {**COMMENT_EVENT, "comment": {"body": f"/review {HEAD}", "author_association": association}}
+    _, values, plan = _plan(
+        monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
+    )
+    assert values["decision"] == "fork"
+    assert plan["chain"] == []
+
+
+@pytest.mark.parametrize(
+    ("inputs", "decision"),
+    [
+        ({"pr": "7", "head": HEAD}, "review"),
+        ({"pr": "7", "head": HEAD, "reason": sweep.STATELESS_RETRY_REASON}, "fork"),
+        ({"pr": "7"}, "fork"),
+    ],
+    ids=["maintainer", "sweep-stateless-retry", "no-head"],
+)
+def test_only_a_head_bound_non_retry_dispatch_reviews_a_fork_pr(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, inputs: dict[str, str], decision: str
+) -> None:
+    _, values, _ = _plan(
+        monkeypatch,
+        tmp_path,
+        FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS),
+        event_name="workflow_dispatch",
+        event={"inputs": inputs},
+    )
+    assert values["decision"] == decision
+
+
+@pytest.mark.parametrize("association", ["OWNER", "CONTRIBUTOR"])
+def test_only_a_maintainer_adjudication_on_a_fork_pr_passes_the_fork_stop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str
+) -> None:
+    body = f"{adjudication.TRIGGERS[0]} finding 1 is a false positive"
+    event = {**COMMENT_EVENT, "comment": {"body": body, "author_association": association}}
+    _, values, plan = _plan(
+        monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
+    )
+    assert (values["decision"] == "fork") == (association == "CONTRIBUTOR")
+    assert (plan["decision_reason"] == "fork: owner review") == (association == "CONTRIBUTOR")
+
+
+@pytest.mark.parametrize("head_repo", ["someone/BenchBox", "BenchBox-dev/BenchBox"])
+def test_a_maintainer_comment_that_is_not_a_command_posts_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, head_repo: str
+) -> None:
+    event = {**COMMENT_EVENT, "comment": {"body": "/reviewed, looks good", "author_association": "OWNER"}}
+    pull = _pull(head={"sha": HEAD, "repo": {"full_name": head_repo}})
+    _, values, plan = _plan(monkeypatch, tmp_path, FakeGitHub(pull, SOUNDNESS), event_name="issue_comment", event=event)
+    assert values["post"] == "false"
+    assert plan["decision_reason"] == "the comment is not a review command"
+
+
+@pytest.mark.parametrize("action", ["reopened", "ready_for_review"])
+def test_a_same_head_fork_event_keeps_the_maintainer_requested_verdict(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str
+) -> None:
+    fake = FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS)
+    fake.state = State(7, HEAD, "success", datetime.now(UTC) - timedelta(hours=1))
+    _, values, _ = _plan(monkeypatch, tmp_path, fake, event={"action": action})
+    assert values["decision"] == "skip" and values["post"] == "false"
+
+
+@pytest.mark.parametrize(("action", "state_head"), [("synchronize", HEAD), ("reopened", "c" * 40), ("reopened", None)])
+def test_a_fork_event_without_a_review_of_this_head_posts_the_fork_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str, state_head: str | None
+) -> None:
+    fake = FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS)
+    if state_head is not None:
+        fake.state = State(7, state_head, "success", datetime.now(UTC) - timedelta(hours=1))
+    _, values, _ = _plan(monkeypatch, tmp_path, fake, event={"action": action})
+    assert values["decision"] == "fork" and values["post"] == "true"
 
 
 @pytest.mark.parametrize(
@@ -1278,20 +1386,43 @@ def test_sweep_dispatches_for_a_head_repository_that_differs_only_in_case(
 
 
 @pytest.mark.parametrize(
-    "pull",
-    [_pull(draft=True), _pull(head={"sha": HEAD, "repo": {"full_name": "someone/BenchBox"}})],
-    ids=["draft", "fork"],
+    ("pull", "state_head"),
+    [(_pull(draft=True), HEAD), (_pull(head=FORK_PULL), None), (_pull(head=FORK_PULL), "c" * 40)],
+    ids=["draft", "unreviewed-fork", "fork-reviewed-at-an-older-head"],
 )
-def test_sweep_skips_draft_and_fork_prs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pull: dict[str, Any]) -> None:
-    due = State(7, HEAD, "pending", datetime.now(UTC) - timedelta(hours=2), pending_cause="all-absent")
+def test_sweep_skips_drafts_and_forks_without_a_review_of_the_current_head(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pull: dict[str, Any], state_head: str | None
+) -> None:
+    due = None
+    if state_head is not None:
+        due = State(7, state_head, "pending", datetime.now(UTC) - timedelta(hours=2), pending_cause="all-absent")
     fake = FakeGitHub(pull, SOUNDNESS, due)
-    looked_up: list[int] = []
     fake.install(monkeypatch)
-    monkeypatch.setattr(github, "latest_state", lambda repo, pr: looked_up.append(pr) or due)
     _env(monkeypatch, tmp_path, "schedule", {}, "refs/heads/develop")
     assert cli.main(["sweep", "--policy", str(POLICY_PATH)]) == 0
     assert fake.dispatched == []
-    assert looked_up == []
+
+
+def test_sweep_retries_a_fork_whose_current_head_has_a_maintainer_requested_review(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS, _due_state())
+    fake.install(monkeypatch)
+    _env(monkeypatch, tmp_path, "schedule", {}, "refs/heads/develop")
+    assert cli.main(["sweep", "--policy", str(POLICY_PATH)]) == 0
+    assert fake.dispatched == [7]
+    assert fake.reasons == [None]
+
+
+def test_sweep_reports_a_fork_whose_review_state_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS, _due_state())
+    fake.state_error = OSError("artifact download failed")
+    fake.install(monkeypatch)
+    _env(monkeypatch, tmp_path, "schedule", {}, "refs/heads/develop")
+    assert cli.main(["sweep", "--policy", str(POLICY_PATH)]) == 1
+    assert fake.dispatched == []
 
 
 TWO_FILES = [

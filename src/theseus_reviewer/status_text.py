@@ -40,7 +40,7 @@ RETRIES_NOW = "/review retries now"
 PUSH_NEW_HEAD = "push a new head"
 
 OVERSIZE = SEP.join((NOT_REVIEWED, "too large to review", "split the PR or ask an owner for a stand-in"))
-FORK = SEP.join((NOT_REVIEWED, "fork PR", "needs an owner stand-in"))
+FORK = SEP.join((NOT_REVIEWED, "fork PR", "a maintainer comments /review <head sha>"))
 INTEGRITY = SEP.join((NOT_REVIEWED, "run artifacts failed validation", PUSH_NEW_HEAD))
 MARKER_LIMIT = SEP.join(
     (NOT_REVIEWED, "decision record too large for a review marker", f"{PUSH_NEW_HEAD} with fewer or shorter findings")

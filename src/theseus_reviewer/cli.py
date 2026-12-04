@@ -575,6 +575,7 @@ def adjudicate_round(
 
 RERUN_COMMAND = "/review"
 _RERUN_COMMAND = re.compile(rf"{re.escape(RERUN_COMMAND)}(?![\w-])", re.IGNORECASE)
+_RERUN_HEAD = re.compile(rf"{re.escape(RERUN_COMMAND)}\s+([0-9a-f]{{40}})(?![0-9a-z])", re.IGNORECASE)
 
 
 def _is_rerun_command(event: Mapping[str, Any]) -> bool:
@@ -582,11 +583,49 @@ def _is_rerun_command(event: Mapping[str, Any]) -> bool:
     return _RERUN_COMMAND.match(body.strip()) is not None
 
 
+def _maintainer_requested(event_name: str, event: Mapping[str, Any], head_sha: str) -> bool:
+    if event_name == "workflow_dispatch":
+        inputs = event.get("inputs") or {}
+        return (
+            isinstance(inputs, dict)
+            and inputs.get("reason") != sweep.STATELESS_RETRY_REASON
+            and inputs.get("head") == head_sha
+        )
+    if event_name == "issue_comment":
+        comment = event.get("comment") or {}
+        if comment.get("author_association") not in github.TRUSTED_ASSOCIATIONS:
+            return False
+        if _is_adjudication(event_name, event):
+            return True
+        bound = _RERUN_HEAD.match(str(comment.get("body") or "").strip())
+        return bound is not None and bound.group(1).lower() == head_sha
+    return False
+
+
 def _is_adjudication(event_name: str, event: Mapping[str, Any]) -> bool:
     body = (event.get("comment") or {}).get("body") or ""
     return event_name == "issue_comment" and body.lstrip().casefold().startswith(
         tuple(t.casefold() for t in adjudication.TRIGGERS)
     )
+
+
+SAME_HEAD_ACTIONS = ("reopened", "ready_for_review")
+
+
+def _fork_head_already_reviewed(
+    repo: str, pr: int, plan: Mapping[str, Any], event_name: str, event: Mapping[str, Any]
+) -> bool:
+    if event_name != "pull_request_target" or event.get("action") not in SAME_HEAD_ACTIONS:
+        return False
+    return _state_covers_head(repo, pr, plan["base_ref"], plan["head_sha"])
+
+
+def _state_covers_head(repo: str, pr: int, base_ref: str, head_sha: str) -> bool:
+    try:
+        previous = github.latest_state(repo, pr, base_ref)
+    except (github.GitHubError, KeyError, ValueError):
+        return False
+    return previous is not None and previous.head_sha == head_sha
 
 
 def _settled_round(
@@ -711,6 +750,7 @@ def _initial_scope_stop(
     policy: Policy,
     repo: str,
     matchers: Matchers,
+    maintainer_requested: bool,
 ) -> tuple[set[str] | None, bool]:
     scope = soundness_scope(files, policy.classifier, matchers)
     if len(files) < int(pull.get("changed_files") or 0):
@@ -726,7 +766,8 @@ def _initial_scope_stop(
         plan["decision"] = SUCCESS
         plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
         return None, True
-    if str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold():
+    is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
+    if is_fork and not maintainer_requested:
         plan["decision"] = FORK
         plan["decision_reason"] = "fork: owner review"
         return None, True
@@ -763,7 +804,14 @@ def command_plan(args: argparse.Namespace) -> int:
     if github.get_json(f"repos/{repo}/pulls/{pr}")["head"]["sha"] != plan["head_sha"]:
         plan["decision_reason"] = "the head moved while the plan read it; its own run reviews it"
         return _finish_plan(out_dir, plan)
-    in_scope_initial, stopped = _initial_scope_stop(plan, pull, files, policy, repo, matchers)
+    if event_name == "issue_comment" and not (_is_rerun_command(event) or _is_adjudication(event_name, event)):
+        plan["decision_reason"] = "the comment is not a review command"
+        return _finish_plan(out_dir, plan)
+    in_scope_initial, stopped = _initial_scope_stop(
+        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
+    )
+    if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
+        plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})
     if stopped or in_scope_initial is None:
         return _finish_plan(out_dir, plan)
     manual = event_name in ("issue_comment", "workflow_dispatch")
@@ -779,9 +827,6 @@ def command_plan(args: argparse.Namespace) -> int:
     )
     if _is_adjudication(event_name, event):
         return _plan_adjudication(out_dir, plan, policy, event)
-    if event_name == "issue_comment" and not _is_rerun_command(event):
-        plan["decision_reason"] = "the comment is not a review command"
-        return _finish_plan(out_dir, plan)
     try:
         previous = github.latest_state(repo, pr, plan["base_ref"])
     except (github.GitHubError, KeyError, ValueError) as exc:
@@ -2503,13 +2548,15 @@ def command_sweep(args: argparse.Namespace) -> int:
             continue
         if dispatched >= policy.retry.sweep_max_dispatches:
             break
-        if (
-            pull.get("draft")
-            or str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
-        ):
+        if pull.get("draft"):
             continue
+        is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
         number = pull["number"]
         try:
+            if is_fork:
+                state = github.latest_state(repo, number, pull["base"]["ref"])
+                if state is None or state.head_sha != pull["head"]["sha"]:
+                    continue
             reason = _retry_reason(
                 repo,
                 pull,

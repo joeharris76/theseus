@@ -648,7 +648,7 @@ All proposed strings are at most 140 characters and were checked against the par
 | Owner ruling | `owner adjudication: WITHDRAW D2; SHIP [run …]` | 55 | `SHIP · owner ruling: WITHDRAW D2 [run 42512404919]` | 50 |
 | Repost | `huge: SHIP (reposted) [run …]` | 39 | `SHIP · no open findings (reposted) [run 42512404919]` | 52 |
 | Exempt | `only exempt paths changed` | 25 | unchanged (exact match is parsed) | 25 |
-| Fork | `fork: owner review` | 18 | `Not reviewed · fork PR · needs an owner stand-in` | 48 |
+| Fork | `fork: owner review` | 18 | `Not reviewed · fork PR · a maintainer comments /review <head sha>` | 65 |
 | Edited review | `a review was edited` | 19 | `a review was edited · verdict withheld · push a new head` | 56 |
 | Withheld | `result withheld: artifacts failed validation` | 44 | `Not reviewed · run artifacts failed validation · /review to rerun` | 65 |
 | Sweep failure | `review-verdict failed twice without a result at: …` | 95 | unchanged (prefix is parsed) | 95 |
