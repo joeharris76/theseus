@@ -1402,6 +1402,17 @@ def test_sweep_retries_a_fork_whose_current_head_has_a_maintainer_requested_revi
     assert fake.reasons == [None]
 
 
+def test_sweep_reports_a_fork_whose_review_state_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS, _due_state())
+    fake.state_error = OSError("artifact download failed")
+    fake.install(monkeypatch)
+    _env(monkeypatch, tmp_path, "schedule", {}, "refs/heads/develop")
+    assert cli.main(["sweep", "--policy", str(POLICY_PATH)]) == 1
+    assert fake.dispatched == []
+
+
 TWO_FILES = [
     {"filename": CHECKER, "additions": 4, "deletions": 1, "sha": "1" * 40},
     {"filename": CAPTURE, "additions": 2, "deletions": 0, "sha": "2" * 40},

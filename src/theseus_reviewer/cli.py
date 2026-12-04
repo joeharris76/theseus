@@ -2542,10 +2542,12 @@ def command_sweep(args: argparse.Namespace) -> int:
         if pull.get("draft"):
             continue
         is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
-        if is_fork and not _state_covers_head(repo, pull["number"], pull["base"]["ref"], pull["head"]["sha"]):
-            continue
         number = pull["number"]
         try:
+            if is_fork:
+                state = github.latest_state(repo, number, pull["base"]["ref"])
+                if state is None or state.head_sha != pull["head"]["sha"]:
+                    continue
             reason = _retry_reason(
                 repo,
                 pull,
