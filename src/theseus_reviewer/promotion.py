@@ -796,7 +796,10 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
             heads = [
                 pull["head"]["sha"]
                 for pull in pulls
-                if isinstance(pull, Mapping) and pull.get("merged_at") and pull.get("merge_commit_sha") == commit
+                if isinstance(pull, Mapping)
+                and pull.get("merged_at")
+                and pull.get("merge_commit_sha") == commit
+                and pull["base"]["ref"] == pull["base"]["repo"]["default_branch"]
             ]
             for head in heads:
                 statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page=100")

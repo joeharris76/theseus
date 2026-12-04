@@ -865,7 +865,12 @@ def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monke
     fake = _FakeGitHub(
         {
             f"/repos/{repo}/commits/{squash}/pulls?per_page=100": [
-                {"merged_at": "2026-12-03T10:00:00Z", "merge_commit_sha": squash, "head": {"sha": head}}
+                {
+                    "merged_at": "2026-12-03T10:00:00Z",
+                    "merge_commit_sha": squash,
+                    "head": {"sha": head},
+                    "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                }
             ],
             f"/repos/{repo}/commits/{head}/statuses?per_page=100": [status],
         }

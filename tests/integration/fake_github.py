@@ -487,7 +487,12 @@ class FakeGitHub:
             if merged:
                 head = hashlib.sha1(f"pr-head-{commit_sha}".encode()).hexdigest()
                 history["pulls"][commit_sha] = [
-                    {"merged_at": "2026-12-03T10:00:00Z", "merge_commit_sha": commit_sha, "head": {"sha": head}}
+                    {
+                        "merged_at": "2026-12-03T10:00:00Z",
+                        "merge_commit_sha": commit_sha,
+                        "head": {"sha": head},
+                        "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                    }
                 ]
                 if gated:
                     history["statuses"][head] = [

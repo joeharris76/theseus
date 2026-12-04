@@ -1128,7 +1128,13 @@ def _app_status(state: str = "success", login: str = APP, user_type: str = "Bot"
 
 
 def _merged_pull(**over: Any) -> dict[str, Any]:
-    return {"merged_at": MERGED_AT, "merge_commit_sha": SQUASH, "head": {"sha": PR_HEAD}, **over}
+    return {
+        "merged_at": MERGED_AT,
+        "merge_commit_sha": SQUASH,
+        "head": {"sha": PR_HEAD},
+        "base": {"ref": "main", "repo": {"default_branch": "main"}},
+        **over,
+    }
 
 
 def _reads(pulls: Any, statuses: dict[str, Any]) -> Any:
@@ -1160,6 +1166,7 @@ def test_a_squash_merge_is_proven_by_the_gate_success_of_the_pull_request_head()
         ([], {}),
         ([_merged_pull(merged_at=None)], {PR_HEAD: [_app_status()]}),
         ([_merged_pull(merge_commit_sha="7" * 40)], {PR_HEAD: [_app_status()]}),
+        ([_merged_pull(base={"ref": "side", "repo": {"default_branch": "main"}})], {PR_HEAD: [_app_status()]}),
         ([_merged_pull()], {}),
         ([_merged_pull()], {"8" * 40: [_app_status()]}),
         ([_merged_pull()], {PR_HEAD: [_app_status(login="someone-else")]}),
@@ -1176,6 +1183,7 @@ def test_a_squash_merge_is_proven_by_the_gate_success_of_the_pull_request_head()
         "direct-push",
         "unmerged-pull",
         "merge-commit-of-another-pull",
+        "merged-into-another-base",
         "no-status",
         "status-on-another-sha",
         "status-by-another-actor",
