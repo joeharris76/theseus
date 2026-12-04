@@ -508,6 +508,17 @@ def test_only_a_maintainer_adjudication_on_a_fork_pr_passes_the_fork_stop(
     assert (plan["decision_reason"] == "fork: owner review") == (association == "CONTRIBUTOR")
 
 
+@pytest.mark.parametrize("head_repo", ["someone/BenchBox", "BenchBox-dev/BenchBox"])
+def test_a_maintainer_comment_that_is_not_a_command_posts_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, head_repo: str
+) -> None:
+    event = {**COMMENT_EVENT, "comment": {"body": "/reviewed, looks good", "author_association": "OWNER"}}
+    pull = _pull(head={"sha": HEAD, "repo": {"full_name": head_repo}})
+    _, values, plan = _plan(monkeypatch, tmp_path, FakeGitHub(pull, SOUNDNESS), event_name="issue_comment", event=event)
+    assert values["post"] == "false"
+    assert plan["decision_reason"] == "the comment is not a review command"
+
+
 @pytest.mark.parametrize("action", ["reopened", "ready_for_review"])
 def test_a_same_head_fork_event_keeps_the_maintainer_requested_verdict(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, action: str

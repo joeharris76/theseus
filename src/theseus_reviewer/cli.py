@@ -582,9 +582,6 @@ def _is_rerun_command(event: Mapping[str, Any]) -> bool:
     return _RERUN_COMMAND.match(body.strip()) is not None
 
 
-MAINTAINER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-
-
 def _maintainer_requested(event_name: str, event: Mapping[str, Any]) -> bool:
     if event_name == "workflow_dispatch":
         inputs = event.get("inputs") or {}
@@ -592,7 +589,7 @@ def _maintainer_requested(event_name: str, event: Mapping[str, Any]) -> bool:
     if event_name == "issue_comment":
         comment = event.get("comment") or {}
         requested = _is_rerun_command(event) or _is_adjudication(event_name, event)
-        return requested and comment.get("author_association") in MAINTAINER_ASSOCIATIONS
+        return requested and comment.get("author_association") in github.TRUSTED_ASSOCIATIONS
     return False
 
 
@@ -794,6 +791,9 @@ def command_plan(args: argparse.Namespace) -> int:
     if github.get_json(f"repos/{repo}/pulls/{pr}")["head"]["sha"] != plan["head_sha"]:
         plan["decision_reason"] = "the head moved while the plan read it; its own run reviews it"
         return _finish_plan(out_dir, plan)
+    if event_name == "issue_comment" and not (_is_rerun_command(event) or _is_adjudication(event_name, event)):
+        plan["decision_reason"] = "the comment is not a review command"
+        return _finish_plan(out_dir, plan)
     in_scope_initial, stopped = _initial_scope_stop(
         plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event)
     )
@@ -814,9 +814,6 @@ def command_plan(args: argparse.Namespace) -> int:
     )
     if _is_adjudication(event_name, event):
         return _plan_adjudication(out_dir, plan, policy, event)
-    if event_name == "issue_comment" and not _is_rerun_command(event):
-        plan["decision_reason"] = "the comment is not a review command"
-        return _finish_plan(out_dir, plan)
     try:
         previous = github.latest_state(repo, pr, plan["base_ref"])
     except (github.GitHubError, KeyError, ValueError) as exc:
