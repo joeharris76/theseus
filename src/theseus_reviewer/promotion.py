@@ -919,8 +919,8 @@ def provenance_refusals(
             )
         if not gate_proof(repo, commit, gate_login):
             reasons.append(
-                f"theseus source_commit {commit[:12]} has no merged pull request with a {SOURCE_GATE_CONTEXT}"
-                f" success from {gate_login}"
+                f"theseus source_commit {commit[:12]} has no merged pull request with the same tree whose head has a"
+                f" {SOURCE_GATE_CONTEXT} success from {gate_login}"
             )
     except ProvenanceUnavailable as exc:
         return [f"theseus source provenance could not be verified: {exc}"]

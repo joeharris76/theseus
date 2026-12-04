@@ -1246,7 +1246,7 @@ def test_an_unreadable_or_failing_gate_lookup_is_unavailable_never_a_pass(pulls:
 
 def test_a_lock_change_is_refused_without_gate_evidence_or_a_named_gate_app() -> None:
     inputs = _preparation_inputs()
-    with pytest.raises(promotion.PromotionError, match="has no merged pull request with a review-gate success"):
+    with pytest.raises(promotion.PromotionError, match="no merged pull request with the same tree whose head"):
         promotion.verify_lock_change(**{**inputs, "gate_proof": lambda _repo, _commit, _login: False})
     with pytest.raises(promotion.PromotionError, match="provenance cannot be verified"):
         promotion.verify_lock_change(**{**inputs, "gate_proof": None})

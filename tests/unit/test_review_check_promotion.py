@@ -842,7 +842,7 @@ def test_the_gate_refuses_a_lock_whose_source_commit_has_no_gate_evidence_from_t
     review = _review(promo=_promo_dict())
     assert _evaluate_gate(monkeypatch, reviews=[review], gate=True)[0] == review_check.PASS
     status, message = _evaluate_gate(monkeypatch, reviews=[review], gate=False, comments=[_standin()])
-    assert status == review_check.WAITING and "has no merged pull request with a review-gate success" in message
+    assert status == review_check.WAITING and "no merged pull request with the same tree whose head has a" in message
 
     def broken(*_args: str) -> bool:
         raise promotion.ProvenanceUnavailable("the API is unreachable")
