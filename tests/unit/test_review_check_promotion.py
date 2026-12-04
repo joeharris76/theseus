@@ -214,6 +214,7 @@ def _evaluate_gate(
     files: list[str] | None = None,
     head_repo: str = "BenchBox-dev/BenchBox",
     ancestor: Any = True,
+    gate: Any = True,
     matcher_bytes: bytes | None = None,
     bootstrap_baseline_commit: str | None = None,
     bootstrap_path_map: dict[str, str] | None = None,
@@ -237,6 +238,7 @@ def _evaluate_gate(
 
     monkeypatch.setattr(review_check, "fetch_optional_bytes", fake_optional_bytes)
     monkeypatch.setattr(review_check, "_token_ancestor_check", lambda _tok: _ancestry(ancestor))
+    monkeypatch.setattr(review_check, "_token_gate_proof", lambda _tok: _ancestry(gate))
     pull = _pull(head_repo=head_repo, changed=len(chosen_files))
     used_reviews = [] if reviews is None else reviews
     used_statuses = [_status()] if statuses is None else statuses
@@ -254,6 +256,7 @@ def _evaluate_gate(
             bootstrap_baseline_commit=bootstrap_baseline_commit,
             bootstrap_path_map=bootstrap_path_map or {},
             bootstrap_reviewers=bootstrap_reviewers,
+            gate_login="theseus-review",
             dependencies={"pyyaml==6.0.3": "f" * 64} if dependencies is None else dependencies,
         ),
         comments=[] if comments is None else comments,
@@ -831,3 +834,47 @@ def test_the_gate_compare_does_not_trust_an_unexpected_answer(monkeypatch: pytes
     monkeypatch.setattr(review_check.transient_reads, "open_read", _FakeGitHub({COMPARE: [1]}))
     check = review_check._token_ancestor_check("tok")
     assert check("joeharris76/theseus", OLD_SRC_COMMIT, NEW_SRC_COMMIT) is False
+
+
+def test_the_gate_refuses_a_lock_whose_source_commit_has_no_gate_evidence_from_the_review_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    review = _review(promo=_promo_dict())
+    assert _evaluate_gate(monkeypatch, reviews=[review], gate=True)[0] == review_check.PASS
+    status, message = _evaluate_gate(monkeypatch, reviews=[review], gate=False, comments=[_standin()])
+    assert status == review_check.WAITING and "has no merged pull request with a review-gate success" in message
+
+    def broken(*_args: str) -> bool:
+        raise promotion.ProvenanceUnavailable("the API is unreachable")
+
+    status, message = _evaluate_gate(monkeypatch, reviews=[review], gate=broken, comments=[_standin()])
+    assert status == review_check.WAITING and "provenance could not be verified" in message
+
+
+def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = "joeharris76/theseus"
+    squash, head = "5" * 40, "6" * 40
+    app = {"login": "theseus-review[bot]", "type": "Bot"}
+    status = {
+        "id": 1,
+        "context": "review-gate",
+        "state": "success",
+        "creator": app,
+        "created_at": "2026-12-03T09:00:00Z",
+    }
+    fake = _FakeGitHub(
+        {
+            f"/repos/{repo}/commits/{squash}/pulls?per_page=100": [
+                {"merged_at": "2026-12-03T10:00:00Z", "merge_commit_sha": squash, "head": {"sha": head}}
+            ],
+            f"/repos/{repo}/commits/{head}/statuses?per_page=100": [status],
+        }
+    )
+    monkeypatch.setattr(review_check.transient_reads, "open_read", fake)
+    proof = review_check._token_gate_proof("tok")
+    assert proof(repo, squash, "theseus-review") is True
+    assert proof(repo, squash, "another-app") is False
+    broken = _FakeGitHub({f"/repos/{repo}/commits/{squash}/pulls?per_page=100": review_check.CheckError("HTTP 500")})
+    monkeypatch.setattr(review_check.transient_reads, "open_read", broken)
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        proof(repo, squash, "theseus-review")

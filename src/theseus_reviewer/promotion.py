@@ -75,6 +75,8 @@ BOOTSTRAP_KEYS = frozenset(
 SourceLoader = Callable[[str, str, tuple[str, ...] | None], dict[str, bytes]]
 ArtifactLoader = Callable[[str], bytes]
 AncestorCheck = Callable[[str, str, str], bool]
+GateProof = Callable[[str, str, str], bool]
+SOURCE_GATE_CONTEXT = "review-gate"
 DEFAULT_BRANCH = "@default"
 WorkflowLoader = Callable[[str], Mapping[str, str]]
 
@@ -785,6 +787,42 @@ def ci_ancestor_check() -> AncestorCheck:
     return _compare_ancestor
 
 
+def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
+    def proven(repo: str, commit: str, login: str) -> bool:
+        try:
+            pulls = read(f"repos/{repo}/commits/{commit}/pulls?per_page=100")
+            if not isinstance(pulls, list):
+                raise TypeError("the pull request list is not a list")
+            heads = [
+                pull["head"]["sha"]
+                for pull in pulls
+                if isinstance(pull, Mapping) and pull.get("merged_at") and pull.get("merge_commit_sha") == commit
+            ]
+            for head in heads:
+                statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page=100")
+                if not isinstance(statuses, list):
+                    raise TypeError("the status list is not a list")
+                own = [
+                    item
+                    for item in statuses
+                    if isinstance(item, Mapping)
+                    and item.get("context") == SOURCE_GATE_CONTEXT
+                    and github.is_app_status(item, login)
+                ]
+                latest = max(own, key=lambda item: (item.get("created_at") or "", item.get("id") or 0), default=None)
+                if latest is not None and latest.get("state") == "success":
+                    return True
+        except (github.GitHubError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ProvenanceUnavailable(f"{repo} {commit[:12]}: {exc}") from exc
+        return False
+
+    return proven
+
+
+def ci_gate_proof() -> GateProof:
+    return gate_proof_from(github.get_json)
+
+
 def local_workflow_loader(git_root: Path) -> WorkflowLoader:
     def load(ref: str) -> dict[str, str]:
         listed = subprocess.run(
@@ -846,10 +884,16 @@ def local_ancestor_check(git_root: Path, local_repo: str) -> AncestorCheck:
 
 
 def provenance_refusals(
-    head_lock: TheseusLock, base_lock: TheseusLock | None, is_ancestor: AncestorCheck | None
+    head_lock: TheseusLock,
+    base_lock: TheseusLock | None,
+    is_ancestor: AncestorCheck | None,
+    gate_proof: GateProof | None = None,
+    gate_login: str = "",
 ) -> list[str]:
-    if is_ancestor is None:
+    if is_ancestor is None or gate_proof is None:
         return ["theseus source provenance cannot be verified"]
+    if not gate_login:
+        return ["theseus source provenance cannot be verified: the policy's promotion section names no gate_login"]
     repo, commit, tag = head_lock.repository, head_lock.source_commit, f"v{head_lock.version}"
     reasons: list[str] = []
     try:
@@ -860,6 +904,11 @@ def provenance_refusals(
         if base_lock is not None and not is_ancestor(repo, base_lock.source_commit, commit):
             reasons.append(
                 f"theseus source_commit {commit[:12]} is not a descendant of the locked {base_lock.source_commit[:12]}"
+            )
+        if not gate_proof(repo, commit, gate_login):
+            reasons.append(
+                f"theseus source_commit {commit[:12]} has no merged pull request with a {SOURCE_GATE_CONTEXT}"
+                f" success from {gate_login}"
             )
     except ProvenanceUnavailable as exc:
         return [f"theseus source provenance could not be verified: {exc}"]
@@ -1222,6 +1271,7 @@ def refusals(
     rules: PromotionRules,
     comments: Sequence[Mapping[str, Any]] = (),
     is_ancestor: AncestorCheck | None = None,
+    gate_proof: GateProof | None = None,
     base_sha: str | None = None,
     matcher_sha256_at_head: str | None = None,
     expected_run_uuid: str | None = None,
@@ -1254,7 +1304,7 @@ def refusals(
         base_sha=base_sha,
     )
     reasons.extend(baseline_reasons)
-    reasons.extend(provenance_refusals(head_lock, base_lock, is_ancestor))
+    reasons.extend(provenance_refusals(head_lock, base_lock, is_ancestor, gate_proof, rules.gate_login))
     if expected is None:
         return True, reasons
     if head_lock.matcher is not None and matcher_sha256_at_head != head_lock.matcher.sha256:
@@ -1290,6 +1340,7 @@ def verify_lock_change(
     head_lock_text: str | None,
     source_loader: SourceLoader,
     is_ancestor: AncestorCheck,
+    gate_proof: GateProof | None = None,
     artifact_loader: ArtifactLoader | None = None,
     pr_paths: Iterable[str] = (),
     rules: PromotionRules,
@@ -1322,7 +1373,7 @@ def verify_lock_change(
         )
         if lock_digest(base_lock) == lock_digest(head_lock):
             return None
-        provenance = provenance_refusals(head_lock, base_lock, is_ancestor)
+        provenance = provenance_refusals(head_lock, base_lock, is_ancestor, gate_proof, rules.gate_login)
         _require(not provenance, "; ".join(provenance))
         old_tree = source_loader(base_lock.repository, base_lock.source_commit, None)
         _require(
@@ -1343,7 +1394,7 @@ def verify_lock_change(
             approval_comments=approval_comments,
         )
         _require(not bootstrap_errors, "; ".join(bootstrap_errors))
-        provenance = provenance_refusals(head_lock, None, is_ancestor)
+        provenance = provenance_refusals(head_lock, None, is_ancestor, gate_proof, rules.gate_login)
         _require(not provenance, "; ".join(provenance))
         bootstrap = head_lock.bootstrap
         assert bootstrap is not None

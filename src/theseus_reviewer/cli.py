@@ -693,6 +693,7 @@ def _ci_lock_verification(
             head_lock_text=head_lock_text,
             source_loader=promotion.default_source_loader(),
             is_ancestor=promotion.ci_ancestor_check(),
+            gate_proof=promotion.ci_gate_proof(),
             workflow_loader=promotion.ci_workflow_loader(repo),
             pr_paths=pr_paths,
             rules=policy.promotion,
@@ -967,6 +968,7 @@ def _local_lock_verification(
             head_lock_text=_git_lock_text(local_root, plan["head_sha"]),
             source_loader=promotion.default_source_loader(local_git_root=local_root, local_consumer_repo=plan["repo"]),
             is_ancestor=promotion.local_ancestor_check(local_root, plan["repo"]),
+            gate_proof=promotion.ci_gate_proof(),
             workflow_loader=promotion.local_workflow_loader(local_root),
             pr_paths=pr_paths,
             rules=policy.promotion,
@@ -1039,7 +1041,8 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
                     f"open finding(s) {', '.join(retired)} are on Theseus source, which this reviewer can no longer"
                     " review, so no round can clear or drop them. An owner adjudication"
                     f" ({adjudication.GRAMMAR}) clears a finding only if it is escalated or a claimed prior and open"
-                    " on the latest review record, whose decision is SHIP WITH FIXES, on that record's head (this"
+                    f" on the latest review record, whose decision is {status_text.OPEN_FINDINGS_LABEL}, on that"
+                    " record's head (this"
                     " hold posts no record); otherwise, or after a new push, restore that head or close this pull"
                     " request and open a new one"
                 ),

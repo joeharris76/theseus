@@ -609,6 +609,18 @@ def _token_ancestor_check(token: str) -> Callable[[str, str, str], bool]:
     return check
 
 
+def _token_gate_proof(token: str) -> Callable[[str, str, str], bool]:
+    from . import github, promotion
+
+    def read(path: str) -> Any:
+        try:
+            return _request(token, f"{API_ROOT}/{path}")
+        except CheckError as exc:
+            raise github.GitHubError(str(exc)) from exc
+
+    return promotion.gate_proof_from(read)
+
+
 def fetch_promotion_refusals(
     token: str,
     repo: str,
@@ -664,6 +676,7 @@ def fetch_promotion_refusals(
         rules=rules,
         comments=comments,
         is_ancestor=_token_ancestor_check(token),
+        gate_proof=_token_gate_proof(token),
         base_sha=pull["base"].get("sha"),
         matcher_sha256_at_head=matcher_sha256,
         expected_run_uuid=expected_uuid,

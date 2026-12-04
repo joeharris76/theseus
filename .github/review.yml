@@ -131,6 +131,7 @@ classifier:
 promotion:
   package: theseus-reviewer
   repository: joeharris76/theseus
+  gate_login: theseus-review
   dependencies: {}
 infra:
   store: {backend: keychain}

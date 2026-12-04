@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import itertools
 import json
@@ -401,6 +402,8 @@ class FakeGitHub:
             ("GET", "/user", lambda request, match: (200, {**ACCOUNTS[request.token], "id": 1}, {})),
             ("GET", r"/repos/([^/]+/[^/]+)/tarball/([0-9a-f]{40})", self._external_tarball),
             ("GET", r"/repos/([^/]+/[^/]+)", self._external_repo),
+            ("GET", r"/repos/([^/]+/[^/]+)/commits/([0-9a-f]{40})/pulls", self._external_pulls),
+            ("GET", r"/repos/([^/]+/[^/]+)/commits/([0-9a-f]{40})/statuses", self._external_statuses),
             ("GET", r"/repos/([^/]+/[^/]+)/compare/(.+?)\.\.\.(.+)", self._external_compare),
             ("GET", r"/_assets(/.+)", self._mirrored_asset),
         ]
@@ -474,12 +477,43 @@ class FakeGitHub:
             return 404, {"message": "Not Found"}, {}
         return 200, data, {"Content-Type": "text/plain; charset=utf-8"}
 
-    def add_release(self, repo_slug: str, tag: str, commit_sha: str, *, merged: bool = True) -> None:
+    def add_release(
+        self, repo_slug: str, tag: str, commit_sha: str, *, merged: bool = True, gated: bool = True
+    ) -> None:
         with self.lock:
-            history = self.external_history.setdefault(repo_slug.lower(), {"lineage": [], "tags": {}})
+            history = self.external_history.setdefault(
+                repo_slug.lower(), {"lineage": [], "tags": {}, "pulls": {}, "statuses": {}}
+            )
+            if merged:
+                head = hashlib.sha1(f"pr-head-{commit_sha}".encode()).hexdigest()
+                history["pulls"][commit_sha] = [
+                    {"merged_at": "2026-12-03T10:00:00Z", "merge_commit_sha": commit_sha, "head": {"sha": head}}
+                ]
+                if gated:
+                    history["statuses"][head] = [
+                        {
+                            "id": 1,
+                            "context": "review-gate",
+                            "state": "success",
+                            "creator": {"login": "theseus-review[bot]", "type": "Bot"},
+                            "created_at": "2026-12-03T09:00:00Z",
+                        }
+                    ]
             if merged:
                 history["lineage"].append(commit_sha)
             history["tags"][tag] = commit_sha
+
+    def _external_pulls(self, _request: Request, match: re.Match[str]) -> Response:
+        history = self.external_history.get(match[1].lower())
+        if history is None:
+            return 404, {"message": "Not Found"}, {}
+        return 200, history["pulls"].get(match[2], []), {}
+
+    def _external_statuses(self, _request: Request, match: re.Match[str]) -> Response:
+        history = self.external_history.get(match[1].lower())
+        if history is None:
+            return 404, {"message": "Not Found"}, {}
+        return 200, history["statuses"].get(match[2], []), {}
 
     def _external_repo(self, _request: Request, match: re.Match[str]) -> Response:
         if match[1].lower() not in self.external_history:

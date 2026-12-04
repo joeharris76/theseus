@@ -309,10 +309,12 @@ def _preparation_inputs(
         "head_lock_text": json.dumps(head),
         "source_loader": lambda _repo, commit, _prefixes: new_tree if commit == SHA_B else old_tree,
         "is_ancestor": lambda _repo, _ancestor, _descendant: True,
+        "gate_proof": lambda _repo, _commit, _login: True,
         "artifact_loader": lambda url: dependency if "pyyaml" in url else wheel,
         "rules": PromotionRules(
             repository="joeharris76/theseus",
             bootstrap_reviewers=("joeharris76",),
+            gate_login="theseus-review",
             dependencies={"pyyaml==6.0.3": dependency_sha},
             bootstrap_baseline_commit=SHA_C,
             bootstrap_path_map=path_map,
@@ -463,6 +465,7 @@ def test_ci_bootstrap_reads_authenticated_comments_and_holds_on_fetch_failure(
     monkeypatch.setattr(promotion, "default_source_loader", lambda: inputs["source_loader"])
     monkeypatch.setattr(promotion, "default_artifact_loader", lambda: inputs["artifact_loader"])
     monkeypatch.setattr(promotion, "ci_ancestor_check", lambda: inputs["is_ancestor"])
+    monkeypatch.setattr(promotion, "ci_gate_proof", lambda: inputs["gate_proof"])
     record, reason = cli._ci_lock_verification(
         inputs["repo"],
         {"pr": 7, "base_sha": SHA_C, "head_sha": SHA_A},
@@ -623,6 +626,7 @@ def test_local_lock_renames_resolve_only_canonical_base_and_head(
     monkeypatch.setattr(promotion, "default_source_loader", lambda **_kwargs: inputs["source_loader"])
     monkeypatch.setattr(promotion, "default_artifact_loader", lambda: inputs["artifact_loader"])
     monkeypatch.setattr(promotion, "local_ancestor_check", lambda _root, _repo: inputs["is_ancestor"])
+    monkeypatch.setattr(promotion, "ci_gate_proof", lambda: inputs["gate_proof"])
     files = [ChangedFile.from_api({"filename": new_path, "previous_filename": old_path, "status": "renamed"})]
     round_inputs = cli.RoundInputs(
         files=files,
@@ -1104,3 +1108,136 @@ def test_a_bootstrap_with_two_spellings_of_one_path_map_source_is_rejected() -> 
     )
     with pytest.raises(promotion.PromotionError, match="duplicate bootstrap path_map"):
         promotion.parse_lock(json.dumps(colliding))
+
+
+MERGED_AT = "2026-12-03T10:00:00Z"
+APP = "theseus-review"
+SQUASH = "5" * 40
+PR_HEAD = "6" * 40
+
+
+def _app_status(state: str = "success", login: str = APP, user_type: str = "Bot", **over: Any) -> dict[str, Any]:
+    return {
+        "id": 1,
+        "context": promotion.SOURCE_GATE_CONTEXT,
+        "state": state,
+        "creator": {"login": f"{login}[bot]" if user_type == "Bot" else login, "type": user_type},
+        "created_at": "2026-12-03T09:00:00Z",
+        **over,
+    }
+
+
+def _merged_pull(**over: Any) -> dict[str, Any]:
+    return {"merged_at": MERGED_AT, "merge_commit_sha": SQUASH, "head": {"sha": PR_HEAD}, **over}
+
+
+def _reads(pulls: Any, statuses: dict[str, Any]) -> Any:
+    def read(path: str) -> Any:
+        if "/pulls" in path:
+            if isinstance(pulls, Exception):
+                raise pulls
+            return pulls
+        sha = path.split("/commits/")[1].split("/")[0]
+        outcome = statuses.get(sha, [])
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    return read
+
+
+REPO = "joeharris76/theseus"
+
+
+def test_a_squash_merge_is_proven_by_the_gate_success_of_the_pull_request_head() -> None:
+    proven = promotion.gate_proof_from(_reads([_merged_pull()], {PR_HEAD: [_app_status()]}))
+    assert proven(REPO, SQUASH, APP) is True
+
+
+@pytest.mark.parametrize(
+    ("pulls", "statuses"),
+    [
+        ([], {}),
+        ([_merged_pull(merged_at=None)], {PR_HEAD: [_app_status()]}),
+        ([_merged_pull(merge_commit_sha="7" * 40)], {PR_HEAD: [_app_status()]}),
+        ([_merged_pull()], {}),
+        ([_merged_pull()], {"8" * 40: [_app_status()]}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(login="someone-else")]}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(login=APP, user_type="User")]}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(context="review-verdict")]}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(state="failure")]}),
+        (
+            [_merged_pull()],
+            {PR_HEAD: [_app_status(), _app_status(state="failure", id=2, created_at="2026-12-03T09:30:00Z")]},
+        ),
+        ([_merged_pull()], {PR_HEAD: [_app_status(state="pending")]}),
+    ],
+    ids=[
+        "direct-push",
+        "unmerged-pull",
+        "merge-commit-of-another-pull",
+        "no-status",
+        "status-on-another-sha",
+        "status-by-another-actor",
+        "status-by-a-user-of-the-same-name",
+        "another-context",
+        "failed-gate",
+        "later-failure-supersedes-success",
+        "pending-gate",
+    ],
+)
+def test_a_commit_without_gate_evidence_from_the_review_app_is_not_proven(
+    pulls: list[dict[str, Any]], statuses: dict[str, Any]
+) -> None:
+    assert promotion.gate_proof_from(_reads(pulls, statuses))(REPO, SQUASH, APP) is False
+
+
+@pytest.mark.parametrize(
+    ("pulls", "statuses"),
+    [
+        (promotion.github.GitHubError("gh: Forbidden (HTTP 403)"), {}),
+        ([_merged_pull()], {PR_HEAD: promotion.github.GitHubError("gh: server error (HTTP 500)")}),
+        ([{"merged_at": MERGED_AT, "merge_commit_sha": SQUASH}], {}),
+        ({"message": "not a list"}, {}),
+    ],
+    ids=["pulls-api-failure", "status-api-failure", "unreadable-pull", "unreadable-answer"],
+)
+def test_an_unreadable_or_failing_gate_lookup_is_unavailable_never_a_pass(pulls: Any, statuses: dict[str, Any]) -> None:
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        promotion.gate_proof_from(_reads(pulls, statuses))(REPO, SQUASH, APP)
+
+
+def test_a_lock_change_is_refused_without_gate_evidence_or_a_named_gate_app() -> None:
+    inputs = _preparation_inputs()
+    with pytest.raises(promotion.PromotionError, match="has no merged pull request with a review-gate success"):
+        promotion.verify_lock_change(**{**inputs, "gate_proof": lambda _repo, _commit, _login: False})
+    with pytest.raises(promotion.PromotionError, match="provenance cannot be verified"):
+        promotion.verify_lock_change(**{**inputs, "gate_proof": None})
+    with pytest.raises(promotion.PromotionError, match="names no gate_login"):
+        promotion.verify_lock_change(**{**inputs, "rules": replace(inputs["rules"], gate_login="")})
+    seen: list[tuple[str, str, str]] = []
+    promotion.verify_lock_change(**{**inputs, "gate_proof": lambda *args: seen.append(args) or True})
+    assert seen == [("joeharris76/theseus", SHA_B, "theseus-review")]
+
+
+def test_a_failing_gate_lookup_refuses_the_lock_change_as_unverifiable() -> None:
+    def broken(*_args: str) -> bool:
+        raise promotion.ProvenanceUnavailable("the API is unreachable")
+
+    with pytest.raises(promotion.PromotionError, match="provenance could not be verified"):
+        promotion.verify_lock_change(**{**_preparation_inputs(), "gate_proof": broken})
+
+
+def test_the_policy_names_the_review_app_whose_gate_success_counts() -> None:
+    from conftest import ALPHA_POLICY
+    from theseus_reviewer._vendor import yaml
+    from theseus_reviewer.policy import PolicyError, parse_policy
+
+    raw = yaml.safe_load(ALPHA_POLICY.read_text(encoding="utf-8"))
+    raw["promotion"] = {"repository": REPO, "gate_login": "theseus-review[bot]"}
+    assert parse_policy(raw).promotion.gate_login == "theseus-review"
+    raw["promotion"] = {"repository": REPO}
+    assert parse_policy(raw).promotion.gate_login == ""
+    raw["promotion"] = {"repository": REPO, "gate_login": 7}
+    with pytest.raises(PolicyError, match="gate_login"):
+        parse_policy(raw)

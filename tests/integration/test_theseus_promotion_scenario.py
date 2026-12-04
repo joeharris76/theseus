@@ -50,10 +50,10 @@ def _build_wheel(package: str, version: str, source_tree: dict[str, bytes]) -> t
 
 
 def _register_release(
-    harness: Harness, version: str, commit: str, files: dict[str, bytes]
+    harness: Harness, version: str, commit: str, files: dict[str, bytes], *, gated: bool = True
 ) -> tuple[str, str, list[str], str, list[dict[str, Any]]]:
     harness.github.add_tarball("joeharris76/theseus", commit, files)
-    harness.github.add_release("joeharris76/theseus", f"v{version}", commit)
+    harness.github.add_release("joeharris76/theseus", f"v{version}", commit, gated=gated)
     wheel_bytes, wheel_sha = _build_wheel("theseus-reviewer", version, files)
     urls = [
         f"https://github.com/joeharris76/theseus/releases/download/v{version}/theseus_reviewer-{version}-py3-none-any.whl",
@@ -106,14 +106,15 @@ def _lock_json(
 REVIEW_CLASSIFICATION = ("trivial", "standard")
 
 
-def _seed(harness: Harness) -> dict[str, Any]:
+def _seed(harness: Harness, *, new_gated: bool = True) -> dict[str, Any]:
     old_files = {"src/theseus_reviewer/engine.py": b"VALUE = 1\n"}
     new_files = {"src/theseus_reviewer/engine.py": b"VALUE = 2\n"}
     old_hash, old_art, old_urls, _, deps = _register_release(harness, "0.1.0", OLD_COMMIT, old_files)
-    new_hash, new_art, new_urls, _, _ = _register_release(harness, "0.2.0", NEW_COMMIT, new_files)
+    new_hash, new_art, new_urls, _, _ = _register_release(harness, "0.2.0", NEW_COMMIT, new_files, gated=new_gated)
     policy_data = yaml.safe_load(harness.policy_file.read_text(encoding="utf-8"))
     policy_data["promotion"] = {
         "repository": "joeharris76/theseus",
+        "gate_login": "theseus-review",
         "bootstrap_reviewers": ["joeharris76"],
         "dependencies": {"pyyaml==6.0.3": deps[0]["sha256"]},
     }
@@ -256,6 +257,7 @@ def test_the_first_lock_enforces_the_policy_pinned_bootstrap_baseline_and_is_the
     policy_data["promotion"] = {
         "package": "theseus-reviewer",
         "repository": "joeharris76/theseus",
+        "gate_login": "theseus-review",
         "bootstrap_baseline_commit": baseline_sha,
         "bootstrap_path_map": path_map,
         "bootstrap_reviewers": ["joeharris76"],
@@ -330,3 +332,22 @@ def test_the_first_lock_enforces_the_policy_pinned_bootstrap_baseline_and_is_the
     assert first_run.plan["promotion"]["bootstrap"] is True
     assert first_run.steps["finalize"].outputs["state"] == "success"
     assert harness.gate(3, head).code == 0
+
+
+def test_a_lock_change_to_a_commit_that_never_passed_the_theseus_gate_holds(harness: Harness) -> None:
+    seed = _seed(harness, new_gated=False)
+    lock = _lock_json(
+        version="0.2.0",
+        source_commit=NEW_COMMIT,
+        source_sha256=seed["new_hash"],
+        artifact_sha256=seed["new_art"],
+        artifact_urls=seed["new_urls"],
+        dependencies=seed["deps"],
+        delta_sha256=seed["delta"],
+    )
+    head = harness.branch("feat/ungated-theseus", {promotion.LOCK_PATH: lock}, "pin an ungated commit")
+    harness.github.open_pull(20, "feat/ungated-theseus")
+    run = harness.review(20)
+    assert run.plan["decision"] == "hold"
+    assert "has no merged pull request with a review-gate success" in run.plan["decision_reason"]
+    assert harness.gate(20, head).code == 3
