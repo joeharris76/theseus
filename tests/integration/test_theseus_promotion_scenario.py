@@ -349,5 +349,5 @@ def test_a_lock_change_to_a_commit_that_never_passed_the_theseus_gate_holds(harn
     harness.github.open_pull(20, "feat/ungated-theseus")
     run = harness.review(20)
     assert run.plan["decision"] == "hold"
-    assert "has no merged pull request with a review-gate success" in run.plan["decision_reason"]
+    assert "has no merged pull request with the same tree whose head had a review-gate" in run.plan["decision_reason"]
     assert harness.gate(20, head).code == 3

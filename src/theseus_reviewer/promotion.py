@@ -77,6 +77,8 @@ ArtifactLoader = Callable[[str], bytes]
 AncestorCheck = Callable[[str, str, str], bool]
 GateProof = Callable[[str, str, str], bool]
 SOURCE_GATE_CONTEXT = "review-gate"
+STATUS_PAGE_SIZE = 100
+MAX_STATUS_PAGES = 10
 DEFAULT_BRANCH = "@default"
 WorkflowLoader = Callable[[str], Mapping[str, str]]
 
@@ -787,6 +789,45 @@ def ci_ancestor_check() -> AncestorCheck:
     return _compare_ancestor
 
 
+def _tree_sha(read: Callable[[str], Any], repo: str, commit: str) -> str:
+    tree = read(f"repos/{repo}/git/commits/{commit}")["tree"]["sha"]
+    if not isinstance(tree, str) or not tree:
+        raise TypeError("the commit has no tree sha")
+    return tree
+
+
+def _status_time(value: Any) -> datetime:
+    moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if moment.tzinfo is None:
+        raise ValueError(f"timestamp {value!r} has no time zone")
+    return moment
+
+
+def _gate_status_at_merge(
+    read: Callable[[str], Any], repo: str, head: str, login: str, merged_at: datetime
+) -> Mapping[str, Any] | None:
+    best: tuple[datetime, int] | None = None
+    found: Mapping[str, Any] | None = None
+    for page in range(1, MAX_STATUS_PAGES + 1):
+        statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page={STATUS_PAGE_SIZE}&page={page}")
+        if not isinstance(statuses, list):
+            raise TypeError("the status list is not a list")
+        for item in statuses:
+            if not (
+                isinstance(item, Mapping)
+                and item.get("context") == SOURCE_GATE_CONTEXT
+                and github.is_app_status(item, login)
+            ):
+                continue
+            moment = _status_time(item["created_at"])
+            key = (moment, item.get("id") or 0)
+            if moment <= merged_at and (best is None or key > best):
+                best, found = key, item
+        if found is not None or len(statuses) < STATUS_PAGE_SIZE:
+            return found
+    raise ProvenanceUnavailable(f"{repo} {head[:12]}: more than {MAX_STATUS_PAGES} pages of statuses to search")
+
+
 def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
     def proven(repo: str, commit: str, login: str) -> bool:
         try:
@@ -794,25 +835,17 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
             if not isinstance(pulls, list):
                 raise TypeError("the pull request list is not a list")
             heads = [
-                pull["head"]["sha"]
+                (pull["head"]["sha"], _status_time(pull["merged_at"]))
                 for pull in pulls
                 if isinstance(pull, Mapping)
                 and pull.get("merged_at")
                 and pull.get("merge_commit_sha") == commit
                 and pull["base"]["ref"] == pull["base"]["repo"]["default_branch"]
             ]
-            for head in heads:
-                statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page=100")
-                if not isinstance(statuses, list):
-                    raise TypeError("the status list is not a list")
-                own = [
-                    item
-                    for item in statuses
-                    if isinstance(item, Mapping)
-                    and item.get("context") == SOURCE_GATE_CONTEXT
-                    and github.is_app_status(item, login)
-                ]
-                latest = max(own, key=lambda item: (item.get("created_at") or "", item.get("id") or 0), default=None)
+            for head, merged_at in heads:
+                if _tree_sha(read, repo, head) != _tree_sha(read, repo, commit):
+                    continue
+                latest = _gate_status_at_merge(read, repo, head, login, merged_at)
                 if latest is not None and latest.get("state") == "success":
                     return True
         except (github.GitHubError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -910,8 +943,8 @@ def provenance_refusals(
             )
         if not gate_proof(repo, commit, gate_login):
             reasons.append(
-                f"theseus source_commit {commit[:12]} has no merged pull request with a {SOURCE_GATE_CONTEXT}"
-                f" success from {gate_login}"
+                f"theseus source_commit {commit[:12]} has no merged pull request with the same tree whose head had a"
+                f" {SOURCE_GATE_CONTEXT} success from {gate_login} when it merged"
             )
     except ProvenanceUnavailable as exc:
         return [f"theseus source provenance could not be verified: {exc}"]

@@ -842,7 +842,7 @@ def test_the_gate_refuses_a_lock_whose_source_commit_has_no_gate_evidence_from_t
     review = _review(promo=_promo_dict())
     assert _evaluate_gate(monkeypatch, reviews=[review], gate=True)[0] == review_check.PASS
     status, message = _evaluate_gate(monkeypatch, reviews=[review], gate=False, comments=[_standin()])
-    assert status == review_check.WAITING and "has no merged pull request with a review-gate success" in message
+    assert status == review_check.WAITING and "no merged pull request with the same tree whose head had a" in message
 
     def broken(*_args: str) -> bool:
         raise promotion.ProvenanceUnavailable("the API is unreachable")
@@ -872,14 +872,62 @@ def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monke
                     "base": {"ref": "main", "repo": {"default_branch": "main"}},
                 }
             ],
-            f"/repos/{repo}/commits/{head}/statuses?per_page=100": [status],
+            f"/repos/{repo}/commits/{head}/statuses?per_page=100&page=1": [status],
+            f"/repos/{repo}/git/commits/{squash}": {"tree": {"sha": "a" * 40}},
+            f"/repos/{repo}/git/commits/{head}": {"tree": {"sha": "a" * 40}},
         }
     )
     monkeypatch.setattr(review_check.transient_reads, "open_read", fake)
     proof = review_check._token_gate_proof("tok")
     assert proof(repo, squash, "theseus-review") is True
     assert proof(repo, squash, "another-app") is False
+    status_route = f"/repos/{repo}/commits/{head}/statuses?per_page=100&page=1"
+    fake.routes[status_route] = [{**status, "created_at": "2026-12-03T10:00:01Z"}]
+    assert proof(repo, squash, "theseus-review") is False
+    fake.routes[status_route] = [status, {**status, "id": 2, "state": "failure", "created_at": "2026-12-03T11:00:00Z"}]
+    assert proof(repo, squash, "theseus-review") is True
+    fake.routes[status_route] = [{**status, "created_at": "garbage"}]
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        proof(repo, squash, "theseus-review")
+    fake.routes[status_route] = [status]
+    fake.routes[f"/repos/{repo}/git/commits/{head}"] = {"tree": {"sha": "b" * 40}}
+    assert proof(repo, squash, "theseus-review") is False
+    fake.routes[f"/repos/{repo}/git/commits/{head}"] = review_check.CheckError("HTTP 500")
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        proof(repo, squash, "theseus-review")
+    fake.routes[f"/repos/{repo}/git/commits/{head}"] = {"tree": {"sha": "a" * 40}}
     broken = _FakeGitHub({f"/repos/{repo}/commits/{squash}/pulls?per_page=100": review_check.CheckError("HTTP 500")})
     monkeypatch.setattr(review_check.transient_reads, "open_read", broken)
     with pytest.raises(promotion.ProvenanceUnavailable):
         proof(repo, squash, "theseus-review")
+
+
+def test_the_gate_pages_through_the_statuses_to_the_pre_merge_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = "joeharris76/theseus"
+    squash, head = "5" * 40, "6" * 40
+    app = {"login": "theseus-review[bot]", "type": "Bot"}
+    success = {"id": 1, "context": "review-gate", "state": "success", "creator": app}
+    later = [
+        {**success, "id": 1000 - number, "state": "failure", "created_at": "2026-12-03T11:00:00Z"}
+        for number in range(100)
+    ]
+    base = f"/repos/{repo}"
+    fake = _FakeGitHub(
+        {
+            f"{base}/commits/{squash}/pulls?per_page=100": [
+                {
+                    "merged_at": "2026-12-03T10:00:00Z",
+                    "merge_commit_sha": squash,
+                    "head": {"sha": head},
+                    "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                }
+            ],
+            f"{base}/git/commits/{squash}": {"tree": {"sha": "a" * 40}},
+            f"{base}/git/commits/{head}": {"tree": {"sha": "a" * 40}},
+            f"{base}/commits/{head}/statuses?per_page=100&page=1": later,
+            f"{base}/commits/{head}/statuses?per_page=100&page=2": [{**success, "created_at": "2026-12-03T09:00:00Z"}],
+        }
+    )
+    monkeypatch.setattr(review_check.transient_reads, "open_read", fake)
+    assert review_check._token_gate_proof("tok")(repo, squash, "theseus-review") is True
+    assert fake.urls[-1].endswith("page=2")
