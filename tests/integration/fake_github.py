@@ -404,6 +404,7 @@ class FakeGitHub:
             ("GET", r"/repos/([^/]+/[^/]+)", self._external_repo),
             ("GET", r"/repos/([^/]+/[^/]+)/commits/([0-9a-f]{40})/pulls", self._external_pulls),
             ("GET", r"/repos/([^/]+/[^/]+)/commits/([0-9a-f]{40})/statuses", self._external_statuses),
+            ("GET", r"/repos/([^/]+/[^/]+)/git/commits/([0-9a-f]{40})", self._external_git_commit),
             ("GET", r"/repos/([^/]+/[^/]+)/compare/(.+?)\.\.\.(.+)", self._external_compare),
             ("GET", r"/_assets(/.+)", self._mirrored_asset),
         ]
@@ -482,10 +483,13 @@ class FakeGitHub:
     ) -> None:
         with self.lock:
             history = self.external_history.setdefault(
-                repo_slug.lower(), {"lineage": [], "tags": {}, "pulls": {}, "statuses": {}}
+                repo_slug.lower(), {"lineage": [], "tags": {}, "pulls": {}, "statuses": {}, "trees": {}}
             )
             if merged:
                 head = hashlib.sha1(f"pr-head-{commit_sha}".encode()).hexdigest()
+                history["trees"][commit_sha] = history["trees"][head] = hashlib.sha1(
+                    f"tree-{commit_sha}".encode()
+                ).hexdigest()
                 history["pulls"][commit_sha] = [
                     {
                         "merged_at": "2026-12-03T10:00:00Z",
@@ -513,6 +517,12 @@ class FakeGitHub:
         if history is None:
             return 404, {"message": "Not Found"}, {}
         return 200, history["pulls"].get(match[2], []), {}
+
+    def _external_git_commit(self, _request: Request, match: re.Match[str]) -> Response:
+        history = self.external_history.get(match[1].lower())
+        if history is None:
+            return 404, {"message": "Not Found"}, {}
+        return 200, {"tree": {"sha": history["trees"].get(match[2], "0" * 40)}}, {}
 
     def _external_statuses(self, _request: Request, match: re.Match[str]) -> Response:
         history = self.external_history.get(match[1].lower())

@@ -1137,8 +1137,13 @@ def _merged_pull(**over: Any) -> dict[str, Any]:
     }
 
 
-def _reads(pulls: Any, statuses: dict[str, Any]) -> Any:
+def _reads(pulls: Any, statuses: dict[str, Any], trees: dict[str, Any] | None = None) -> Any:
     def read(path: str) -> Any:
+        if "/git/commits/" in path:
+            outcome = (trees or {}).get(path.rsplit("/", 1)[1], "a" * 40)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome if isinstance(outcome, dict) else {"tree": {"sha": outcome}}
         if "/pulls" in path:
             if isinstance(pulls, Exception):
                 raise pulls
@@ -1158,6 +1163,30 @@ REPO = "joeharris76/theseus"
 def test_a_squash_merge_is_proven_by_the_gate_success_of_the_pull_request_head() -> None:
     proven = promotion.gate_proof_from(_reads([_merged_pull()], {PR_HEAD: [_app_status()]}))
     assert proven(REPO, SQUASH, APP) is True
+
+
+def test_a_squash_whose_tree_differs_from_the_gated_head_is_not_proven() -> None:
+    reads = _reads([_merged_pull()], {PR_HEAD: [_app_status()]}, {SQUASH: "b" * 40, PR_HEAD: "a" * 40})
+    assert promotion.gate_proof_from(reads)(REPO, SQUASH, APP) is False
+    reads = _reads([_merged_pull()], {PR_HEAD: [_app_status()]}, {SQUASH: "b" * 40, PR_HEAD: "b" * 40})
+    assert promotion.gate_proof_from(reads)(REPO, SQUASH, APP) is True
+
+
+@pytest.mark.parametrize(
+    "trees",
+    [
+        {SQUASH: promotion.github.GitHubError("gh: server error (HTTP 500)")},
+        {PR_HEAD: promotion.github.GitHubError("gh: Not Found (HTTP 404)")},
+        {SQUASH: {"sha": "a" * 40}},
+        {PR_HEAD: {"tree": {}}},
+        {SQUASH: ""},
+    ],
+    ids=["locked-tree-failure", "head-tree-failure", "no-tree-field", "no-tree-sha", "empty-tree-sha"],
+)
+def test_an_unreadable_tree_is_unavailable_never_a_pass(trees: dict[str, Any]) -> None:
+    reads = _reads([_merged_pull()], {PR_HEAD: [_app_status()]}, trees)
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        promotion.gate_proof_from(reads)(REPO, SQUASH, APP)
 
 
 @pytest.mark.parametrize(

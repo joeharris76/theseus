@@ -787,6 +787,13 @@ def ci_ancestor_check() -> AncestorCheck:
     return _compare_ancestor
 
 
+def _tree_sha(read: Callable[[str], Any], repo: str, commit: str) -> str:
+    tree = read(f"repos/{repo}/git/commits/{commit}")["tree"]["sha"]
+    if not isinstance(tree, str) or not tree:
+        raise TypeError("the commit has no tree sha")
+    return tree
+
+
 def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
     def proven(repo: str, commit: str, login: str) -> bool:
         try:
@@ -802,6 +809,8 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
                 and pull["base"]["ref"] == pull["base"]["repo"]["default_branch"]
             ]
             for head in heads:
+                if _tree_sha(read, repo, head) != _tree_sha(read, repo, commit):
+                    continue
                 statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page=100")
                 if not isinstance(statuses, list):
                     raise TypeError("the status list is not a list")

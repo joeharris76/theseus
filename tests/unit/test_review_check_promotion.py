@@ -873,12 +873,20 @@ def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monke
                 }
             ],
             f"/repos/{repo}/commits/{head}/statuses?per_page=100": [status],
+            f"/repos/{repo}/git/commits/{squash}": {"tree": {"sha": "a" * 40}},
+            f"/repos/{repo}/git/commits/{head}": {"tree": {"sha": "a" * 40}},
         }
     )
     monkeypatch.setattr(review_check.transient_reads, "open_read", fake)
     proof = review_check._token_gate_proof("tok")
     assert proof(repo, squash, "theseus-review") is True
     assert proof(repo, squash, "another-app") is False
+    fake.routes[f"/repos/{repo}/git/commits/{head}"] = {"tree": {"sha": "b" * 40}}
+    assert proof(repo, squash, "theseus-review") is False
+    fake.routes[f"/repos/{repo}/git/commits/{head}"] = review_check.CheckError("HTTP 500")
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        proof(repo, squash, "theseus-review")
+    fake.routes[f"/repos/{repo}/git/commits/{head}"] = {"tree": {"sha": "a" * 40}}
     broken = _FakeGitHub({f"/repos/{repo}/commits/{squash}/pulls?per_page=100": review_check.CheckError("HTTP 500")})
     monkeypatch.setattr(review_check.transient_reads, "open_read", broken)
     with pytest.raises(promotion.ProvenanceUnavailable):
