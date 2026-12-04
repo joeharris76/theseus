@@ -794,6 +794,13 @@ def _tree_sha(read: Callable[[str], Any], repo: str, commit: str) -> str:
     return tree
 
 
+def _status_time(value: Any) -> datetime:
+    moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if moment.tzinfo is None:
+        raise ValueError(f"timestamp {value!r} has no time zone")
+    return moment
+
+
 def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
     def proven(repo: str, commit: str, login: str) -> bool:
         try:
@@ -801,14 +808,14 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
             if not isinstance(pulls, list):
                 raise TypeError("the pull request list is not a list")
             heads = [
-                pull["head"]["sha"]
+                (pull["head"]["sha"], _status_time(pull["merged_at"]))
                 for pull in pulls
                 if isinstance(pull, Mapping)
                 and pull.get("merged_at")
                 and pull.get("merge_commit_sha") == commit
                 and pull["base"]["ref"] == pull["base"]["repo"]["default_branch"]
             ]
-            for head in heads:
+            for head, merged_at in heads:
                 if _tree_sha(read, repo, head) != _tree_sha(read, repo, commit):
                     continue
                 statuses = read(f"repos/{repo}/commits/{head}/statuses?per_page=100")
@@ -821,8 +828,13 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
                     and item.get("context") == SOURCE_GATE_CONTEXT
                     and github.is_app_status(item, login)
                 ]
-                latest = max(own, key=lambda item: (item.get("created_at") or "", item.get("id") or 0), default=None)
-                if latest is not None and latest.get("state") == "success":
+                before = [(_status_time(item["created_at"]), item.get("id") or 0, item) for item in own]
+                latest = max(
+                    ((moment, number, item) for moment, number, item in before if moment <= merged_at),
+                    key=lambda entry: entry[:2],
+                    default=None,
+                )
+                if latest is not None and latest[2].get("state") == "success":
                     return True
         except (github.GitHubError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ProvenanceUnavailable(f"{repo} {commit[:12]}: {exc}") from exc
@@ -919,8 +931,8 @@ def provenance_refusals(
             )
         if not gate_proof(repo, commit, gate_login):
             reasons.append(
-                f"theseus source_commit {commit[:12]} has no merged pull request with the same tree whose head has a"
-                f" {SOURCE_GATE_CONTEXT} success from {gate_login}"
+                f"theseus source_commit {commit[:12]} has no merged pull request with the same tree whose head had a"
+                f" {SOURCE_GATE_CONTEXT} success from {gate_login} when it merged"
             )
     except ProvenanceUnavailable as exc:
         return [f"theseus source provenance could not be verified: {exc}"]

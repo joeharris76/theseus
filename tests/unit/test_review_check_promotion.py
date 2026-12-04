@@ -842,7 +842,7 @@ def test_the_gate_refuses_a_lock_whose_source_commit_has_no_gate_evidence_from_t
     review = _review(promo=_promo_dict())
     assert _evaluate_gate(monkeypatch, reviews=[review], gate=True)[0] == review_check.PASS
     status, message = _evaluate_gate(monkeypatch, reviews=[review], gate=False, comments=[_standin()])
-    assert status == review_check.WAITING and "no merged pull request with the same tree whose head has a" in message
+    assert status == review_check.WAITING and "no merged pull request with the same tree whose head had a" in message
 
     def broken(*_args: str) -> bool:
         raise promotion.ProvenanceUnavailable("the API is unreachable")
@@ -881,6 +881,15 @@ def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monke
     proof = review_check._token_gate_proof("tok")
     assert proof(repo, squash, "theseus-review") is True
     assert proof(repo, squash, "another-app") is False
+    status_route = f"/repos/{repo}/commits/{head}/statuses?per_page=100"
+    fake.routes[status_route] = [{**status, "created_at": "2026-12-03T10:00:01Z"}]
+    assert proof(repo, squash, "theseus-review") is False
+    fake.routes[status_route] = [status, {**status, "id": 2, "state": "failure", "created_at": "2026-12-03T11:00:00Z"}]
+    assert proof(repo, squash, "theseus-review") is True
+    fake.routes[status_route] = [{**status, "created_at": "garbage"}]
+    with pytest.raises(promotion.ProvenanceUnavailable):
+        proof(repo, squash, "theseus-review")
+    fake.routes[status_route] = [status]
     fake.routes[f"/repos/{repo}/git/commits/{head}"] = {"tree": {"sha": "b" * 40}}
     assert proof(repo, squash, "theseus-review") is False
     fake.routes[f"/repos/{repo}/git/commits/{head}"] = review_check.CheckError("HTTP 500")

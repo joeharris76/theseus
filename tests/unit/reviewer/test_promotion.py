@@ -1165,6 +1165,22 @@ def test_a_squash_merge_is_proven_by_the_gate_success_of_the_pull_request_head()
     assert proven(REPO, SQUASH, APP) is True
 
 
+@pytest.mark.parametrize(
+    "statuses",
+    [
+        [_app_status(created_at=MERGED_AT)],
+        [_app_status(created_at="2026-12-03T05:00:00+05:00")],
+        [_app_status(state="failure", id=1), _app_status(id=2, created_at="2026-12-03T09:30:00Z")],
+        [_app_status(), _app_status(state="failure", id=2, created_at="2026-12-03T10:30:00Z")],
+        [_app_status(), _app_status(id=2, created_at="2026-12-03T10:30:00Z", login="someone-else", state="failure")],
+    ],
+    ids=["at-the-merge", "offset-spelling", "later-success-supersedes", "post-merge-failure-ignored", "other-actor"],
+)
+def test_only_the_gate_statuses_posted_by_the_merge_count(statuses: list[dict[str, Any]]) -> None:
+    proven = promotion.gate_proof_from(_reads([_merged_pull()], {PR_HEAD: statuses}))
+    assert proven(REPO, SQUASH, APP) is True
+
+
 def test_a_squash_whose_tree_differs_from_the_gated_head_is_not_proven() -> None:
     reads = _reads([_merged_pull()], {PR_HEAD: [_app_status()]}, {SQUASH: "b" * 40, PR_HEAD: "a" * 40})
     assert promotion.gate_proof_from(reads)(REPO, SQUASH, APP) is False
@@ -1207,6 +1223,8 @@ def test_an_unreadable_tree_is_unavailable_never_a_pass(trees: dict[str, Any]) -
             {PR_HEAD: [_app_status(), _app_status(state="failure", id=2, created_at="2026-12-03T09:30:00Z")]},
         ),
         ([_merged_pull()], {PR_HEAD: [_app_status(state="pending")]}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(created_at="2026-12-03T10:00:01Z")]}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(created_at="2026-12-03T10:00:01+00:00")]}),
     ],
     ids=[
         "direct-push",
@@ -1221,6 +1239,8 @@ def test_an_unreadable_tree_is_unavailable_never_a_pass(trees: dict[str, Any]) -
         "failed-gate",
         "later-failure-supersedes-success",
         "pending-gate",
+        "success-posted-after-the-merge",
+        "success-posted-after-the-merge-offset-spelling",
     ],
 )
 def test_a_commit_without_gate_evidence_from_the_review_app_is_not_proven(
@@ -1235,9 +1255,22 @@ def test_a_commit_without_gate_evidence_from_the_review_app_is_not_proven(
         (promotion.github.GitHubError("gh: Forbidden (HTTP 403)"), {}),
         ([_merged_pull()], {PR_HEAD: promotion.github.GitHubError("gh: server error (HTTP 500)")}),
         ([{"merged_at": MERGED_AT, "merge_commit_sha": SQUASH}], {}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(created_at="yesterday")]}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(created_at=None)]}),
+        ([_merged_pull()], {PR_HEAD: [_app_status(created_at="2026-12-03T09:00:00")]}),
+        ([_merged_pull(merged_at="soon")], {PR_HEAD: [_app_status()]}),
         ({"message": "not a list"}, {}),
     ],
-    ids=["pulls-api-failure", "status-api-failure", "unreadable-pull", "unreadable-answer"],
+    ids=[
+        "pulls-api-failure",
+        "status-api-failure",
+        "unreadable-pull",
+        "bad-status-time",
+        "missing-status-time",
+        "status-time-without-zone",
+        "bad-merge-time",
+        "unreadable-answer",
+    ],
 )
 def test_an_unreadable_or_failing_gate_lookup_is_unavailable_never_a_pass(pulls: Any, statuses: dict[str, Any]) -> None:
     with pytest.raises(promotion.ProvenanceUnavailable):
