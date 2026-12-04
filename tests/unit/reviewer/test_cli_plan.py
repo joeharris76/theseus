@@ -435,13 +435,64 @@ def test_a_head_repository_with_another_owner_or_name_is_a_fork(
     assert values["decision"] == "fork"
 
 
-def test_fork_pr_never_reaches_a_reviewer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_an_automatic_fork_pr_event_never_reaches_a_reviewer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     pull = _pull(head={"sha": HEAD, "repo": {"full_name": "someone/BenchBox"}})
     _, values, plan = _plan(monkeypatch, tmp_path, FakeGitHub(pull, SOUNDNESS))
     assert values["decision"] == "fork" and values["post"] == "true"
     assert plan["decision_reason"] == "fork: owner review"
     assert plan["chain"] == [] and plan["scope_paths"] == [CHECKER]
     assert not (tmp_path / "plan" / "diff.patch").exists()
+
+
+FORK_PULL = {"sha": HEAD, "repo": {"full_name": "someone/BenchBox"}}
+
+
+@pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
+def test_a_maintainer_review_command_reviews_a_fork_pr(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str
+) -> None:
+    event = {**COMMENT_EVENT, "comment": {"body": "/review", "author_association": association}}
+    _, values, plan = _plan(
+        monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
+    )
+    assert values["decision"] == "review"
+    assert plan["scope_paths"] == [CHECKER]
+
+
+@pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", None])
+def test_a_review_command_from_anyone_else_leaves_a_fork_pr_unreviewed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, association: str | None
+) -> None:
+    event = {**COMMENT_EVENT, "comment": {"body": "/review", "author_association": association}}
+    _, values, plan = _plan(
+        monkeypatch, tmp_path, FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS), event_name="issue_comment", event=event
+    )
+    assert values["decision"] == "fork"
+    assert plan["chain"] == []
+
+
+def test_a_maintainer_dispatch_reviews_a_fork_pr_but_a_sweep_retry_does_not(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    dispatch = {"inputs": {"pr": "7", "head": HEAD}}
+    _, values, _ = _plan(
+        monkeypatch,
+        tmp_path,
+        FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS),
+        event_name="workflow_dispatch",
+        event=dispatch,
+    )
+    assert values["decision"] == "review"
+    retry_event = {"inputs": {"pr": "7", "head": HEAD, "reason": sweep.STATELESS_RETRY_REASON}}
+    (tmp_path / "retry").mkdir()
+    _, values, _ = _plan(
+        monkeypatch,
+        tmp_path / "retry",
+        FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS),
+        event_name="workflow_dispatch",
+        event=retry_event,
+    )
+    assert values["decision"] == "fork"
 
 
 @pytest.mark.parametrize(

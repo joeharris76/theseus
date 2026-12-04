@@ -329,7 +329,7 @@ CLASSIFICATION_PAIRS = [
     ("only exempt paths changed", "only exempt paths changed", "success"),
     ("only exempt paths changed [run 42512404919]", "only exempt paths changed [run 42512404919]", "success"),
     ("a review was edited", "a review was edited · verdict withheld · push a new head", "pending"),
-    ("fork: owner review", "Not reviewed · fork PR · needs an owner stand-in", "pending"),
+    ("fork: owner review", "Not reviewed · fork PR · a maintainer comments /review", "pending"),
     (
         "result withheld: artifacts failed validation",
         "Not reviewed · run artifacts failed validation · push a new head",

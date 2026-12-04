@@ -582,6 +582,19 @@ def _is_rerun_command(event: Mapping[str, Any]) -> bool:
     return _RERUN_COMMAND.match(body.strip()) is not None
 
 
+MAINTAINER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+
+
+def _maintainer_requested(event_name: str, event: Mapping[str, Any]) -> bool:
+    if event_name == "workflow_dispatch":
+        inputs = event.get("inputs") or {}
+        return not (isinstance(inputs, dict) and inputs.get("reason") == sweep.STATELESS_RETRY_REASON)
+    if event_name == "issue_comment":
+        comment = event.get("comment") or {}
+        return _is_rerun_command(event) and comment.get("author_association") in MAINTAINER_ASSOCIATIONS
+    return False
+
+
 def _is_adjudication(event_name: str, event: Mapping[str, Any]) -> bool:
     body = (event.get("comment") or {}).get("body") or ""
     return event_name == "issue_comment" and body.lstrip().casefold().startswith(
@@ -711,6 +724,7 @@ def _initial_scope_stop(
     policy: Policy,
     repo: str,
     matchers: Matchers,
+    maintainer_requested: bool,
 ) -> tuple[set[str] | None, bool]:
     scope = soundness_scope(files, policy.classifier, matchers)
     if len(files) < int(pull.get("changed_files") or 0):
@@ -726,7 +740,8 @@ def _initial_scope_stop(
         plan["decision"] = SUCCESS
         plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
         return None, True
-    if str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold():
+    is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
+    if is_fork and not maintainer_requested:
         plan["decision"] = FORK
         plan["decision_reason"] = "fork: owner review"
         return None, True
@@ -763,7 +778,9 @@ def command_plan(args: argparse.Namespace) -> int:
     if github.get_json(f"repos/{repo}/pulls/{pr}")["head"]["sha"] != plan["head_sha"]:
         plan["decision_reason"] = "the head moved while the plan read it; its own run reviews it"
         return _finish_plan(out_dir, plan)
-    in_scope_initial, stopped = _initial_scope_stop(plan, pull, files, policy, repo, matchers)
+    in_scope_initial, stopped = _initial_scope_stop(
+        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event)
+    )
     if stopped or in_scope_initial is None:
         return _finish_plan(out_dir, plan)
     manual = event_name in ("issue_comment", "workflow_dispatch")
