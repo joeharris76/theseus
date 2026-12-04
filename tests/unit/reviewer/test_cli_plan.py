@@ -1374,20 +1374,32 @@ def test_sweep_dispatches_for_a_head_repository_that_differs_only_in_case(
 
 
 @pytest.mark.parametrize(
-    "pull",
-    [_pull(draft=True), _pull(head={"sha": HEAD, "repo": {"full_name": "someone/BenchBox"}})],
-    ids=["draft", "fork"],
+    ("pull", "state_head"),
+    [(_pull(draft=True), HEAD), (_pull(head=FORK_PULL), None), (_pull(head=FORK_PULL), "c" * 40)],
+    ids=["draft", "unreviewed-fork", "fork-reviewed-at-an-older-head"],
 )
-def test_sweep_skips_draft_and_fork_prs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pull: dict[str, Any]) -> None:
-    due = State(7, HEAD, "pending", datetime.now(UTC) - timedelta(hours=2), pending_cause="all-absent")
+def test_sweep_skips_drafts_and_forks_without_a_review_of_the_current_head(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pull: dict[str, Any], state_head: str | None
+) -> None:
+    due = None
+    if state_head is not None:
+        due = State(7, state_head, "pending", datetime.now(UTC) - timedelta(hours=2), pending_cause="all-absent")
     fake = FakeGitHub(pull, SOUNDNESS, due)
-    looked_up: list[int] = []
     fake.install(monkeypatch)
-    monkeypatch.setattr(github, "latest_state", lambda repo, pr: looked_up.append(pr) or due)
     _env(monkeypatch, tmp_path, "schedule", {}, "refs/heads/develop")
     assert cli.main(["sweep", "--policy", str(POLICY_PATH)]) == 0
     assert fake.dispatched == []
-    assert looked_up == []
+
+
+def test_sweep_retries_a_fork_whose_current_head_has_a_maintainer_requested_review(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeGitHub(_pull(head=FORK_PULL), SOUNDNESS, _due_state())
+    fake.install(monkeypatch)
+    _env(monkeypatch, tmp_path, "schedule", {}, "refs/heads/develop")
+    assert cli.main(["sweep", "--policy", str(POLICY_PATH)]) == 0
+    assert fake.dispatched == [7]
+    assert fake.reasons == [None]
 
 
 TWO_FILES = [

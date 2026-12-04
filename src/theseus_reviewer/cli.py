@@ -608,11 +608,15 @@ def _fork_head_already_reviewed(
 ) -> bool:
     if event_name != "pull_request_target" or event.get("action") not in SAME_HEAD_ACTIONS:
         return False
+    return _state_covers_head(repo, pr, plan["base_ref"], plan["head_sha"])
+
+
+def _state_covers_head(repo: str, pr: int, base_ref: str, head_sha: str) -> bool:
     try:
-        previous = github.latest_state(repo, pr, plan["base_ref"])
+        previous = github.latest_state(repo, pr, base_ref)
     except (github.GitHubError, KeyError, ValueError):
         return False
-    return previous is not None and previous.head_sha == plan["head_sha"]
+    return previous is not None and previous.head_sha == head_sha
 
 
 def _settled_round(
@@ -2535,10 +2539,10 @@ def command_sweep(args: argparse.Namespace) -> int:
             continue
         if dispatched >= policy.retry.sweep_max_dispatches:
             break
-        if (
-            pull.get("draft")
-            or str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
-        ):
+        if pull.get("draft"):
+            continue
+        is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
+        if is_fork and not _state_covers_head(repo, pull["number"], pull["base"]["ref"], pull["head"]["sha"]):
             continue
         number = pull["number"]
         try:
