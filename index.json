@@ -40,6 +40,16 @@
       "status": "open",
       "title": "Remove the Google Antigravity models from Theseus's own reviewer fallback chains"
     },
+    "own-omp-pin-19-20261205": {
+      "claim": null,
+      "needs": [
+        "own-reviewer-lock-0-3-0-20261205",
+        "omp-pin-bump-workflow-20261205"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Move Theseus's own omp pin to the omp 19 build BenchBox lands"
+    },
     "own-reviewer-lock-0-3-0-20261205": {
       "claim": null,
       "needs": [
