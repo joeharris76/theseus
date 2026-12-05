@@ -1,6 +1,6 @@
 {
   "acceptance": [
-    "Decision gate: before any design, the owner decides whether to build this, based on a recorded 14-day measurement of how often default-classified local reviews choose a different bucket from CI's (a quarter of PRs or more favours building) or on an explicit owner ruling that runner key exposure matters; the measurement or ruling is recorded first.",
+    "Decision gate: before any design, the owner decides whether to build this, based on a recorded 14-day measurement, taken on joeharris76/theseus pull requests only, of how often default-classified local reviews choose a different bucket from CI's (a quarter of PRs or more favours building); if the owner wants consumer data, a BenchBox measurement item is created on the owner's say-so and its result is copied here or on an explicit owner ruling that runner key exposure matters; the measurement or ruling is recorded first.",
     "Decision gate: the owner approves any new host service or endpoint before it is built; the 2026-10-26 ruling to keep the TypeSafe key in the Mac keychain and the Claude cloud environment stands until the owner changes it.",
     "Verify: if built, CI and local classification both come from the host, review-verdict.yml and review.yml no longer pass TYPESAFE_API_KEY to runner jobs, and a local review without a key gets the same bucket as CI for the same patch (hermetic integration test using fake services, then one observed run).",
     "Negative check: with the host unreachable, classification behaves exactly as today (key path, then classifier fallback, then unavailable bucket) and no review is skipped or downgraded silently; a test fails if the fallback is removed.",
@@ -23,6 +23,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "46e902fcac174c6080042d22658188e2",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:03Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "d80c6c8ca51b41fab9e039ba0b9eef0a",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
