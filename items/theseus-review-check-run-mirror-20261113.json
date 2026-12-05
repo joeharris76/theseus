@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: the owner decides whether to grant checks: write to the Theseus review App (an owner-only GitHub App setting); until the grant is recorded here no agent enables or exercises the mirror beyond the current flag.",
+    "Verify: after the grant, one Theseus pull request that has a finding outside the diff shows an annotation on a non-required check run with the correct path, line and severity level; the PR number, check run id and annotation text are recorded here. The annotation text says replies and disputes stay in the review body and threads.",
+    "Verify: engine behaviour stays covered by tests/unit/reviewer/test_check_run_mirror.py (threadless findings become annotations; a permission error leaves verdict, statuses and gate unchanged).",
+    "Negative check: the mirror check run does not appear among required checks and does not change review-verdict or review-gate on that PR; a refused token request leaves one warning and no failure.",
+    "Guardrail: no agent grants the permission or edits App settings; markers, fingerprints and the review-protocol record are unchanged; any code change merges under the CONTRIBUTING.md merge rule and ships through a release."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-review-check-run-mirror-20261113) on 2026-12-05. Owner decision 2026-11-13: build the check-run mirror (proposal section 8.8 of docs/review-comment-format-proposal.md), behind a consumer policy flag, default false, with the owner approving checks: write for each App before enablement. Released in Theseus v0.2.12 (#79, c383dc8c); enabled for Theseus (#84) and BenchBox (#4215). 2026-11-13: the owner had not yet granted checks: write (asked in the choice dialog); until then each review logs one warning. 2026-12-05: still no review-App check run found on recent BenchBox PR heads; the grant status for either App has not been recorded since. Theseus #85 had no findings, so it exercised nothing.",
+  "description": "Threadless findings (lines outside the diff) can be mirrored as annotations on a non-required check run, behind the consumer policy flag check_run_mirror (default false; docs/consumer-policy.md:320-331). Theseus #79 (c383dc8c, v0.2.12, independent SHIP e84b7778) implements it: a separate installation token minted with only permission-checks: write, fail-open on any failure, never required and never affecting the verdict, statuses or gate; tests in tests/unit/reviewer/test_check_run_mirror.py. Theseus's own .github/review.yml enables it (check_run_mirror: true, bot_login theseus-review). The Theseus review App has not been granted the checks: write permission, so each review logs one warning and posts nothing. Remaining on the Theseus side: the owner grants checks: write to the Theseus review App, then one Theseus pull request with a threadless finding shows the annotations with the right path, line and level.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/79",
+    "https://github.com/joeharris76/theseus/blob/main/docs/consumer-policy.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:28Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "3394b9ed604b4936864f7a4c0aaa400b",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

@@ -384,6 +384,13 @@
       "status": "open",
       "title": "Guard against the retry/selection circular import with a fresh-interpreter import test"
     },
+    "theseus-review-check-run-mirror-20261113": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Check-run mirror: owner grants checks: write to Theseus's own review App and one Theseus PR shows threadless-finding annotations"
+    },
     "theseus-trusted-candidate-evaluator-20261109": {
       "claim": null,
       "needs": [],
