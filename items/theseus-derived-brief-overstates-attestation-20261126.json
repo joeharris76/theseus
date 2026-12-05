@@ -2,12 +2,12 @@
   "acceptance": [
     "Decision gate: the owner decides whether this ships in the next Theseus release or as a release of its own; the owner is shown any change to what the reviewer is told to block on before it is committed.",
     "Verify: the rendered brief contains no claim about what the attesting check covers, and a unit test pins the replacement text.",
-    "Verify: the Derived paths section of docs/consumer-policy.md states the same limit, or this item records that its current wording (about lines 174 and 192; re-locate) already does.",
+    "Verify: the Derived paths section of docs/consumer-policy.md (lines 181-215, especially :195 and :213 at 9588ca8) states the same limit, or this item records that its current wording already does.",
     "Negative check: no wording asserts properties of the consumer's check; the not-read instruction and eligibility rules are unchanged (existing tests pass unchanged).",
     "Guardrail: name no consumer in the text; follow the release procedure; consumers adopt by lock promotion.",
-    "Verify: after a consumer promotes the release, a recorded run id shows the new text in the brief from a summary-only verdict run's log or artifact."
+    "Verify: a rendered summary-only brief from the released wheel (smoke or golden test) shows the new text."
   ],
-  "context": "Moved from BenchBox tracker (theseus-derived-brief-overstates-attestation-20261126) on 2026-12-05. Filed 2026-11-26 after hosted review D8 on BenchBox #4541 called the claim false. Checked 2026-12-05: text unchanged at origin/main 9588ca8. BenchBox's role is to promote the released lock and record a run whose brief shows the new text.",
+  "context": "Moved from BenchBox tracker (theseus-derived-brief-overstates-attestation-20261126) on 2026-12-05. Filed 2026-11-26 after hosted review D8 on BenchBox #4541 called the claim false. Checked 2026-12-05: text unchanged at origin/main 9588ca8. BenchBox's role is to promote the released lock and record a run whose brief shows the new text, tracked on the BenchBox item derived-brief-attestation-run-verification-20261205 (outside this item's closure).",
   "description": "`derived_block` in src/theseus_reviewer/render.py (line 433 at origin/main 9588ca8, v0.2.28) tells the reviewer that the derivation 'is attested by the project check `<name>`, which Theseus does not run or verify; nothing in this pull request can change what that check attests'.\n- Theseus cannot know that. On BenchBox the pull request's own manifest.json chooses which source the check rebuilds from.\n- The hosted reviewer called it false: in D8 on BenchBox #4541 (finding 4711372814 at 50404b86d3) it said 'Here that claim is false, because the manifest is pull request content.'\n- It conflicts with ADR 0001: a statement about what a consumer's check verifies breaks the separation of concerns; Theseus states only what it can see.\n\nChange: reword derived_block so it says only that (1) the check is named by the consumer's policy, read from the trusted base; (2) Theseus does not run or verify it and does not know what it accepts; (3) the summary is untrusted pull request data. Keep the instruction not to read the data files. Update the brief tests.",
   "links": [
     "https://github.com/BenchBox-dev/benchbox/pull/4541",
@@ -21,6 +21,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "9cb22bf5043a42959fbd3545abc5946a",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:51Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "cac328070a6941ebaadbebb86cc42d13",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
