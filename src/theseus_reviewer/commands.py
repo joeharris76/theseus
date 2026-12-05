@@ -170,7 +170,7 @@ def build_omp(
     return Invocation(argv, review_cwd, None, omp_env(), write_prompt(scratch, prompt))
 
 
-def build(reviewer: Reviewer, workspace: Path, prompt: str, scratch: Path) -> Invocation:
+def build(reviewer: Reviewer, workspace: Path, prompt: str, scratch: Path, omp_version: str) -> Invocation:
     if reviewer.harness == "omp":
         return build_omp(
             selector=reviewer.model,
@@ -178,5 +178,6 @@ def build(reviewer: Reviewer, workspace: Path, prompt: str, scratch: Path) -> In
             workspace=workspace,
             scratch=scratch,
             prompt=prompt,
+            omp_version=omp_version,
         )
     raise ValueError(f"unknown harness {reviewer.harness!r}")

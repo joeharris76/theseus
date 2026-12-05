@@ -73,7 +73,7 @@ def forbidden_review(marker: str) -> None:
 
 
 def script_reviewer(script: str, cwd: str) -> None:
-    def build(reviewer: Reviewer, workspace: Path, prompt: str, scratch: Path) -> Invocation:
+    def build(reviewer: Reviewer, workspace: Path, prompt: str, scratch: Path, omp_version: str) -> Invocation:
         return Invocation((sys.executable, "-c", script), Path(cwd), None, dict(os.environ))
 
     runner.build = build
@@ -82,7 +82,7 @@ def script_reviewer(script: str, cwd: str) -> None:
 def home_recording_build(journal: str) -> None:
     log = Journal(Path(journal))
 
-    def build(reviewer: Reviewer, workspace: Path, prompt: str, scratch: Path) -> Invocation:
+    def build(reviewer: Reviewer, workspace: Path, prompt: str, scratch: Path, omp_version: str) -> Invocation:
         log.append(os.environ["HOME"])
         return Invocation((sys.executable, "-c", "print('not a verdict')"), scratch, None, dict(os.environ))
 

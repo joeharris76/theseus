@@ -250,6 +250,7 @@ def _base_plan(policy: Policy, repo: str, pr: int | None, run_id: str) -> dict[s
         "pool_blocked_until": {},
         "manual": False,
         "omp_sha256": policy.omp_sha256.get(omp_pin.current_platform(), ""),
+        "omp_version": policy.omp_version,
         "created_at": _now().isoformat(),
     }
 

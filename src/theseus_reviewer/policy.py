@@ -216,6 +216,7 @@ class Policy:
     classifier: ClassifierRules
     consumer: Consumer
     omp_sha256: Mapping[str, str] = field(default_factory=dict)
+    omp_version: str = ""
     evidence: EvidenceRules = EvidenceRules()
     promotion: PromotionRules = PromotionRules()
     brief: BriefRules = BriefRules()
@@ -410,11 +411,14 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
     retry = data.get("retry") or {}
     protocol = data.get("protocol") or {}
     omp_sha256: dict[str, str] = {}
+    omp_version = ""
     if "omp" in data:
         try:
-            omp_sha256 = {name: build.sha256 for name, build in omp_pin.parse_pin(data).builds.items()}
+            pin = omp_pin.parse_pin(data)
         except omp_pin.PinError as exc:
             raise PolicyError(str(exc)) from exc
+        omp_sha256 = {name: build.sha256 for name, build in pin.builds.items()}
+        omp_version = pin.version
     evidence = data.get("evidence") or {}
     _require(isinstance(evidence, Mapping), "evidence must be a mapping")
     unknown_evidence = sorted(str(key) for key in set(evidence) - EVIDENCE_KEYS)
@@ -521,6 +525,7 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
         consumer=consumer,
         classifier=classifier,
         omp_sha256=omp_sha256,
+        omp_version=omp_version,
         evidence=EvidenceRules(
             exempt_paths=_str_tuple(evidence.get("exempt_paths") or [], "evidence exempt_paths"),
             derived_paths=derived_paths,
