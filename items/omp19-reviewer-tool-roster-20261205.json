@@ -1,9 +1,11 @@
 {
   "acceptance": [
     "Unit tests cover both sides of the version gate: 18.20.0 argv has no --no-tools; 19.2.0 and 19.4.4 argv have it.",
+    "Every path that launches a reviewer omp (hosted review, local review, candidate chain) builds argv through the same version gate; a test asserts it for each path.",
     "theseus omp-candidate-check on 19.4.4 (darwin-arm64, BenchBox's config without google-antigravity) passes live-tool-roster: every request offers exactly glob, grep, read.",
     "The same check on 18.20.0 still passes live-tool-roster.",
-    "uv run ruff check, ruff format --check and pytest pass; the PR merges with a bot SHIP."
+    "uv run ruff check, ruff format --check and pytest pass; the PR merges with a bot SHIP.",
+    "The PR body records the owner's waiver of whole-diff review (choice dialog, 2026-12-05) and, where CONTRIBUTING.md requires it, the independent agent review's reviewer, head and verdict."
   ],
   "context": "Owner decisions 2026-12-05 (choice dialog): remove every google-antigravity model from the review chains, no replacement; stop Antigravity traffic now via the host deny-list and log out of the broker's google-antigravity account; remove it from the shared agent-execution skill tables too, leave antigravity-cli alone; omp 19 tool roster: pass --no-tools only when the pinned omp is 19.2.0 or later; read-range phantom line: fix in Theseus and file an upstream omp issue; release Theseus as 0.3.0 (owner chose the version), agent authorized to cut, publish and promote it; GPT-6.2 like for like (gpt-6.1-sol->gpt-6.2-sol, gpt-6-astra->gpt-6.2-astra, same efforts, keep gpt-6-luna), Terra stays out of the review chains until a review-eval baseline exists (OpenAI positions it away from complex coding; same Codex allowance so no fallback value; higher restriction-circumvention rate in its system card); a red bump run opens or updates one tracking issue and the catalog check names a removed provider; Theseus gets its own daily omp-pin-bump workflow; owner whole-diff review waived for these Theseus PRs: #140, the omp-19 fixes, the 0.3.0 release, the GPT-6.2 config, the tracker config, the catalog message, the bump workflow and the own pin bump. Bot SHIP, green required checks and (for workflow/policy/lock changes) an independent fresh-context agent review still apply.",
   "description": "omp 19.4.4 offers reviewers goal and report_issue on top of --tools read,grep,glob; report_issue sends Auto-QA reports out of the sandbox. The candidate check live-tool-roster fails on 19.4.4. In 19.2.0 --no-tools changed to mean 'only the built-in tools named in --tools' (no MCP, LSP, extensions, memory, goal or plan modes); in 18.x the same flag disables every built-in tool, and consumers still pin 18.x.\nApproach (owner decision): add --no-tools to the reviewer argv only when the pinned omp version is 19.2.0 or later. If the candidate check still shows extra tools, disable them through version-gated overlay settings instead, and record why.\nGuardrails: never bypass a check, gate, hold or ruleset; never push to a default or protected branch; never git add -A; commit as the human identity (Joe Harris); durable artifacts carry no session or work-item labels. Do not weaken live-tool-roster or the ROSTER constant; do not change 18.x argv.",
@@ -14,6 +16,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "b4dfd67163f44405a1145c8d188417b7",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-05T16:00:16Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "bd3be11678014a85856a9673e7fb8988",
       "session_id": "2632956b675f453b98a6e5cdf3680f6e"
     }
   ]
