@@ -15,6 +15,13 @@
       "status": "open",
       "title": "Make the model-catalog check say when a whole provider is gone from the omp build"
     },
+    "ci-oracle-reviewer-availability-and-head-race": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Reviewer absence/error rate, invalid-escape JSON output and dispatch head races in the hosted review"
+    },
     "omp-pin-bump-workflow-20261205": {
       "claim": null,
       "needs": [
