@@ -1,0 +1,26 @@
+{
+  "acceptance": [
+    "Decision gate: before filing anything, an agent reproduces the behaviour on the omp build the Theseus candidate check currently targets (stub provider only) and records the omp version, config and observed chain walk in this item's context; if it no longer reproduces, the item is closed with that evidence instead of filing.",
+    "Verify: if it still reproduces, an upstream omp issue exists with a minimal stub-provider reproduction (role-keyed chain ignored, model-keyed chain honoured), or the omp docs are confirmed to describe the model-keyed behaviour as intended; the issue or docs link is recorded here.",
+    "Decision gate: the repository owner decides whether to rekey their personal omp config by primary model id or to accept default-chain fallback; this is recorded here and is not decided by the agent.",
+    "Negative check: the reproduction run shows a model-id-keyed chain still walks in order, so the report cannot blame a broken stub.",
+    "Guardrail: no real model-provider call, no live quota spend and no change to the owner's omp config files; the report contains no credentials, hostnames or tokens."
+  ],
+  "context": "Moved from BenchBox tracker (omp-role-keyed-fallback-chains-ignored-20261022) on 2026-12-05. Found 2026-10-22 on omp 18.12.1 against a stub provider. BenchBox committed reviewer chains keyed by model id in PR #3296 and a BenchBox test rejects role-name keys; origin/develop .github/review-omp-config.yml still keys chains by model id. Earlier note: this may be related to a red OMP candidate canary (live quota-fallback walk expected the Sonnet quota walk to reach openai-codex/gpt-6.1-sol but streams only reached google-antigravity/claude-sonnet-5-5), tracked on the BenchBox tracker as omp-candidate-quota-fallback-walk-red-20261109; the cause was never established because the stream was not captured, and google-antigravity is now being removed from the chains. The sibling omp upstream reports in this tracker (omp19-read-range-phantom-line-20261205) are the model for filing.",
+  "description": "omp documents retry.fallbackChains keyed by role name. On omp 18.12.1 (linux-x64) a stub-provider run on 2026-10-22 showed that `--model @review`, `@plan` and `@slow` walked the `default` chain after a usage-limit 429 instead of their own chains, while chains keyed by the primary model id were honoured. No real provider calls were made. Theseus resolves a role to its model and looks the chain up by that model id (src/theseus_reviewer/providers.py candidates(), documented in docs/consumer-policy.md under Provider loss), and its candidate check drives a stubbed quota walk (src/theseus_reviewer/candidate_chain.py, scenarios including 'rewritten-role'). The omp build that Theseus and its consumers pin has since moved on (18.20.0 and later, with 19.x in progress), so the report must be re-verified before it is filed: the behaviour may already be fixed or documented upstream. The consumer config in BenchBox already keys chains by model id and a test rejects role-name keys, so the remaining impact is the owner's personal omp config and any consumer that keys by role.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/providers.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/candidate_chain.py",
+    "https://github.com/joeharris76/theseus/blob/main/docs/consumer-policy.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:11Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "e947aae639d040dc85746b8ba3feff15",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

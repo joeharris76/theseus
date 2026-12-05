@@ -54,6 +54,13 @@
       "status": "open",
       "title": "Add a daily omp pin bump workflow to Theseus that opens an issue when a candidate goes red"
     },
+    "omp-role-keyed-fallback-chains-ignored-20261022": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Re-test and report upstream: omp ignores role-keyed retry.fallbackChains for a --model @role selector"
+    },
     "omp19-read-range-phantom-line-20261205": {
       "claim": null,
       "needs": [],
