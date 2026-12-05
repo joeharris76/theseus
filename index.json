@@ -22,6 +22,13 @@
       "status": "open",
       "title": "Reviewer absence/error rate, invalid-escape JSON output and dispatch head races in the hosted review"
     },
+    "consider-ci-gate-verdict-event-filtering-20261119": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Consider: fold the gate guard job into the gate job so ignored events start fewer runner jobs"
+    },
     "omp-pin-bump-workflow-20261205": {
       "claim": null,
       "needs": [
