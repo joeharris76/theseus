@@ -1088,6 +1088,20 @@ def test_a_model_the_catalog_no_longer_lists_is_red(tmp_path: Path) -> None:
     )
 
 
+def test_a_provider_the_catalog_no_longer_lists_at_all_is_named_once_with_the_remedy(tmp_path: Path) -> None:
+    def drop(data: dict[str, Any]) -> None:
+        data["models"] = [name for name in data["models"] if not name.startswith("google-antigravity/")]
+        data["models"].remove("anthropic/claude-opus-5-5")
+
+    check = _static(tmp_path, drop)["model-catalog"]
+
+    assert check.failures == (
+        "the model catalog does not list anthropic/claude-opus-5-5",
+        "the omp build has no google-antigravity models; remove google-antigravity from the review config's"
+        " roles and fallback chains",
+    )
+
+
 def test_a_catalog_listing_that_fails_is_red(tmp_path: Path) -> None:
     binary, _ = _fake(tmp_path)
     broken = binary.with_name("broken-omp")
