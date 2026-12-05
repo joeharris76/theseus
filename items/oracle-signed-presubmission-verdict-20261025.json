@@ -1,7 +1,7 @@
 {
   "acceptance": [
     "Decision gate: the owner decides, before any build, whether the measurement below justifies pursuing a signed pre-submission verdict, and approves a written decision record (under docs/decisions/) that states what the gate would newly trust and who holds the signing key.",
-    "Decision gate: the 30-day window starts when `theseus local-review` is in regular use by the consumer; the maintainer records the start date in context before measuring.",
+    "Decision gate: the owner confirms the 30-day window start date on the BenchBox item of the same id, and that date is copied here before the measurement is used.",
     "Verify: the consumer's measurement (recorded by the BenchBox remainder of this item) shows whether NO-SHIP or SHIP WITH FIXES round trips on opened pull requests are still the main cause of merge latency 30 days after the window starts; the numbers are copied into this item's context.",
     "Verify: if built, a verdict binds to the exact patch digest and file list; a unit and an integration scenario against the fake omp, fake GitHub and fake gateway show that a verdict for a different patch or file list is not accepted.",
     "Negative check: an asleep or unreachable signing host leaves the gate pending, never success; an unsigned, wrongly signed or edited verdict is ignored; a local result without a signature still never counts.",
@@ -10,7 +10,7 @@
     "Guardrail: if the measurement does not support the change, drop the item with the measurement as the reason rather than building it; no always-on service is started or provisioned as part of this item without owner approval."
   ],
   "context": "Moved from BenchBox tracker (oracle-signed-presubmission-verdict-20261025) on 2026-12-05. Deferred from the 2026-10-25 review-system proposal (second advisor review, option b1). Owner ruling 2026-10-26 (Q4): local findings, rebuttals and dispositions carry into CI as claims only; a local result never counts towards the gate. This item's question remains open. The BenchBox item depended on the pre-PR local review item (oracle-local-prepr-review-20261025); that capability now ships as `theseus local-review` (docs/local-review.md, v0.2.28). The consumer-side measurement of round trips stays in BenchBox as the remainder of this item. Last BenchBox tracker activity 2026-10-28.",
-  "description": "Question deferred from the original review-system proposal (2025-10-25): a trusted service on a gateway host could review an exact patch before a pull request exists and sign a verdict bound to the patch digest and file list, and review-gate would accept it the way it accepts a stand-in attestation for an exact head. That changes what the required gate trusts and adds an always-on, authenticated service on a home machine. Current state at origin/main (v0.2.28): `theseus local-review` (docs/local-review.md) reviews the local diff with the CI engine, policy and templates and posts nothing; the gate counts only the App's verdicts and unedited attester comments from `consumer.attesters` (docs/consumer-policy.md:88). No signed-verdict path exists. Owner ruling 2026-10-26: local findings, rebuttals and dispositions carry into CI as claims only and a local result never counts towards the gate; this item's question (a signed pre-submission verdict that does count) remains open and unchanged.",
+  "description": "Question deferred from the original review-system proposal (2026-10-25): a trusted service on a gateway host could review an exact patch before a pull request exists and sign a verdict bound to the patch digest and file list, and review-gate would accept it the way it accepts a stand-in attestation for an exact head. That changes what the required gate trusts and adds an always-on, authenticated service on a home machine. Current state at origin/main (v0.2.28): `theseus local-review` (docs/local-review.md) reviews the local diff with the CI engine, policy and templates and posts nothing; the gate counts only the App's verdicts and unedited attester comments from `consumer.attesters` (docs/consumer-policy.md:88). No signed-verdict path exists. Owner ruling 2026-10-26: local findings, rebuttals and dispositions carry into CI as claims only and a local result never counts towards the gate; this item's question (a signed pre-submission verdict that does count) remains open and unchanged.",
   "links": [
     "https://github.com/joeharris76/theseus/blob/main/docs/local-review.md",
     "https://github.com/joeharris76/theseus/blob/main/docs/decisions/0001-separation-of-concerns.md",
@@ -23,6 +23,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "e04550ee1fb44e3aae2a72a320156768",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:29Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "0f2020ef01ca43c1ab87c66ea173e47c",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
