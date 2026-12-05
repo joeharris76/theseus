@@ -8,7 +8,7 @@
     "Verify: lint, format and the focused infra pytest suites pass; the change ships in a Theseus release."
   ],
   "context": "Moved from BenchBox tracker (theseus-infra-tailscale-error-message-20261119) on 2026-12-05. Found 2026-11-19 during the first live `theseus infra setup --apply`, which needed a hand-patched run to see Tailscale's reason. Re-checked on origin/main 9588ca8 on 2026-12-05: the error text still drops the body, and docs/infra.md still lacks the tag requirement. Theseus-only work; no BenchBox change is needed. The old 'Merged under G7' wording was a process label and was dropped.",
-  "description": "`create_oauth_client` in src/theseus_reviewer/infra/tailscale.py (line 124 on origin/main 9588ca8) raises \"cannot create the OAuth client (HTTP 400)\" and drops the response body. During the first live `theseus infra setup --apply` (2026-11-19) the body was {\"message\":\"requested tags [tag:theseus-ci] are invalid or not permitted\"}, which is the actionable cause: the root OAuth client's oauth_keys scope must carry the CI tags, or tags that own them. Finding it needed a hand-patched run.\n\nThe policy-save path (lines 99-104) already surfaces Tailscale's `message`; the policy read (line 89 area), policy save fallback (line 111), key read (line 137) and key delete (line 144) errors, and the OAuth-client creation error, do not.\n\nChange: include Tailscale's `message` (passed through the existing redactor) in the TailscaleError for create_oauth_client, and likewise for the other failing calls above. docs/infra.md (root credential section near line 142) must also say that the root client's OAuth Keys and Auth Keys scopes must be tagged with every consumer's CI tag, or with a tag that owns them.",
+  "description": "`create_oauth_client` in src/theseus_reviewer/infra/tailscale.py (line 124 on origin/main 9588ca8) raises \"cannot create the OAuth client (HTTP 400)\" and drops the response body. During the first live `theseus infra setup --apply` (2026-11-19) the body was {\"message\":\"requested tags [tag:theseus-ci] are invalid or not permitted\"}, which is the actionable cause: the root OAuth client's oauth_keys scope must carry the CI tags, or tags that own them. Finding it needed a hand-patched run.\n\nThe policy validation path (validate_policy, lines 92-104) already surfaces Tailscale's `message`; the policy read (line 89 area), policy save fallback (line 111), key read (line 137) and key delete (line 144) errors, and the OAuth-client creation error, do not.\n\nChange: include Tailscale's `message` (passed through the existing redactor) in the TailscaleError for create_oauth_client, and likewise for the other failing calls above. docs/infra.md (root credential section near line 142) must also say that the root client's OAuth Keys and Auth Keys scopes must be tagged with every consumer's CI tag, or with a tag that owns them.",
   "links": [
     "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/infra/tailscale.py",
     "https://github.com/joeharris76/theseus/blob/main/docs/infra.md"
@@ -20,6 +20,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "9178cad12d404a8fac3e396baa291a7e",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:54Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "d0ce528bcf0b4027ad9ffb45d19e70c5",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
