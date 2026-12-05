@@ -8,7 +8,7 @@
     "Guardrail: the change merges under the CONTRIBUTING.md merge rule (hosted SHIP, green checks, independent review of the exact head), ships in a release, and is not adopted by BenchBox before the legacy query above is clean; no old-name compatibility shim is re-added."
   ],
   "context": "Moved from BenchBox tracker (theseus-remove-oracle-vocabulary-20261105) on 2026-12-05. Owner request 2026-11-05: completely remove 'oracle' from Theseus; vocabulary decision 2026-11-05: replace 'oracle' with 'review' and collapse doubled words (review-verdict, review-gate, REVIEW_* secrets, .github/review.yml, review-protocol markers, 'Stand-in review:', gateway clients review-<name>). Owner also retired the parity and provenance tooling (PROVENANCE.md keeps a short history). Delivered: v0.2.0 (5188161c, Theseus #26, 2026-11-06), BenchBox migration #3962 (re-locked to v0.2.1, merged b0cfe591) and #4062 (ruleset now requires review-gate), Theseus #47 (c840c99, 2026-11-09: deleted mirror status posting, legacy if/concurrency branches, old replay tools). Owner decision 2026-11-13: this item owns the check that git grep -i oracle on Theseus main returns only the docs migration section. At v0.2.10 the grep matched 10 files; the residue above is what remains at v0.2.28. BenchBox's own remaining identifiers are in the BenchBox remainder and in benchbox-residual-oracle-names-20261106.",
-  "description": "Theseus 0.2.0 renamed every oracle name to review; releases 0.2.0 to 0.2.6 were transitional and the dual-name write and status/command compatibility paths are gone (#47, c840c99). At origin/main (v0.2.28, 9588ca8) the word still appears in: src/theseus_reviewer/legacy.py (old-name reads of the oracle-protocol, oracle-defect, oracle-finding and oracle-local-record markers and 'Oracle backoff reset: ', still imported by dedup.py and findings.py and exercised by tests/unit/reviewer/test_review_vocabulary.py); tests that assert retired forms are ignored (test_review_vocabulary.py, test_review_command.py, test_review_body_layout.py, test_omp_watch.py, tests/unit/test_hosted_workflows.py); tools/classifier_agreement.py:49 (artifact name oracle-verdict-capture); eval fixtures under evals/cases/pr3962-test-weakenings that quote BenchBox code (ORACLE_* secrets, oracle-named workflow text); docs/review-comment-format-proposal.md (historical audit); and the docs/hosted-workflows.md migration table (~:211-241), which is allowed to stay. Goal: git grep -i oracle on Theseus main returns only that migration section plus whatever the owner explicitly keeps.",
+  "description": "Theseus 0.2.0 renamed every oracle name to review; releases 0.2.0 to 0.2.6 were transitional and the dual-name write and status/command compatibility paths are gone (#47, c840c99, which deleted legacy.py; #63, e852a23, later restored its old-name record reads). At origin/main (v0.2.28, 9588ca8) the word still appears in: src/theseus_reviewer/legacy.py (old-name reads of the oracle-protocol, oracle-defect, oracle-finding and oracle-local-record markers and 'Oracle backoff reset: ', still imported by dedup.py and findings.py and exercised by tests/unit/reviewer/test_review_vocabulary.py); tests that assert retired forms are ignored (test_review_vocabulary.py, test_review_command.py, test_review_body_layout.py, test_omp_watch.py, tests/unit/test_hosted_workflows.py); tools/classifier_agreement.py:49 (artifact name oracle-verdict-capture); eval fixtures under evals/cases/pr3962-test-weakenings that quote BenchBox code (ORACLE_* secrets, oracle-named workflow text); docs/review-comment-format-proposal.md (historical audit); and the docs/hosted-workflows.md migration table (~:211-241), which is allowed to stay. Goal: git grep -i oracle on Theseus main returns only that migration section plus whatever the owner explicitly keeps.",
   "links": [
     "https://github.com/joeharris76/theseus/blob/main/docs/hosted-workflows.md",
     "https://github.com/joeharris76/theseus/pull/47",
@@ -21,6 +21,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "0ad0d44b80854095abf25cf29027f331",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:48:32Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8d7c6b37bad3490fa93e34322d9f5083",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
