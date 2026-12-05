@@ -131,6 +131,13 @@
       "status": "open",
       "title": "Decide whether reviewers should be able to read the base version of changed files"
     },
+    "oracle-runner-integrity-lows-20261008": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Decide shared-credential concurrency and whether a later pending review voids a stand-in; document both"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],

@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "Decision gate: the owner decides, before documentation is written, whether shared use of the gateway client token across concurrent reviews is accepted or needs a concurrency group, and whether the current stand-in window rule (pending verdicts do not void a stand-in; decisive verdicts and base changes do) is the intended one.",
+    "Decision gate: if the owner chooses to restore concurrency groups, the change to a consumer's caller workflow is a separate BenchBox item the owner creates; Theseus only documents the guidance.",
+    "Verify: the chosen behavior for both decisions is written in Theseus docs (docs/hosted-workflows.md for concurrency, docs/consumer-policy.md or hosted-workflows.md for the stand-in window) and matches the code and tests.",
+    "Verify: if the owner changes the stand-in rule, an integration scenario with fake GitHub and fake omp (no model call) covers a pending verdict after a stand-in and fails with the defect reintroduced; if unchanged, the existing unit tests are cited in the documentation.",
+    "Negative check: a stand-in from a non-attester, an edited stand-in, or one for another head still does not pass the gate; a later decisive verdict still voids an earlier stand-in.",
+    "Guardrail: no weakening of the gate or stand-in checks, and no shared-credential serialisation added without the owner's decision."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-runner-integrity-lows-20261008) on 2026-12-05. Deferred as two Low findings on BenchBox #2769 (credential concurrency; stand-in window on later pending or integrity-withheld reviews). A third part, hiding the staged diff from the integrity check, was done in BenchBox #2798 (merged 2026-10-09, 7b639aba1): the runner hashes the staged diff before and after and marks the reviewer invalid if it changed. On 2026-10-09 the tracker review removed the finished part and renumbered the two open ones. Priority low, unchanged. Since then the engine became Theseus and its gate implements the pending-verdict rule shown above without recording it as a decision.",
+  "description": "Two low-severity decisions were deferred on BenchBox #2769. (1) Per-credential concurrency groups were removed, so reviews of different pull requests can use one reviewer credential at once; decide whether to accept that or restore the groups. In Theseus v0.2.28 the reviewer holds only a scoped gateway client token, the reusable workflows declare no concurrency and leave it to the caller (docs/hosted-workflows.md:17 and :128), so the question is now whether the shared gateway token needs any serialisation and where such a group would live. (2) The stand-in window ignores later pending or withheld reviews. Theseus v0.2.28 already decides this in code: only a decisive verdict (or a base change) voids an earlier stand-in, and a later pending verdict does not (src/theseus_reviewer/review_check.py:110; tests/unit/test_review_check.py:567, :576, :593). That rule is not documented and the owner has not recorded it as the decision. The staged-diff integrity part was done in BenchBox #2798 (7b639aba1).",
+  "links": [
+    "https://github.com/BenchBox-dev/BenchBox/pull/2769",
+    "src/theseus_reviewer/review_check.py (joeharris76/theseus)",
+    "docs/hosted-workflows.md (joeharris76/theseus)"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:29Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "aed423449a5948faa03bc15d14fa03b7",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
