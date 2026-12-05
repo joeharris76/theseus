@@ -36,6 +36,13 @@
       "status": "open",
       "title": "Move Theseus's create-github-app-token steps from the deprecated app-id input to client-id and deliver the App client ID"
     },
+    "local-review-rebuttal-needs-same-head-and-preflight-kill-20261111": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Let a local-review rebuttal carry to a new head when the disputed finding's file and lines are unchanged"
+    },
     "omp-pin-bump-workflow-20261205": {
       "claim": null,
       "needs": [

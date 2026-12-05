@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "Decision gate: the owner decides whether a rebuttal may carry to a new head automatically (cited hunk unchanged) or only be reported as 'needs a new rebuttal', before any behaviour is implemented; a reused rebuttal changes a review outcome, so this is a policy choice.",
+    "Verify: with a recorded local review of head A and a finding F, a later head B that changes other files but leaves F's cited file and lines byte-identical accepts F's rebuttal and re-judges it (or lists F as carried), covered by a unit test using a real two-head fixture.",
+    "Verify: when no record exists for the new patch, the error names the finding ids and the earlier head the rebuttals referred to, not only 'no local review of this patch exists'.",
+    "Negative check: a finding whose cited lines changed in head B, or that is no longer open, still requires a new rebuttal; a rebuttal never closes a finding by itself; the dispute marker rule (protocol.DISPUTE_MARKER) and the 'already judged' check still apply.",
+    "Negative check: hunk identity is judged on content, not line numbers alone, so a moved or edited hunk is not treated as unchanged.",
+    "Guardrail: never weaken dispute handling for CI reviews ('dispute a finding on its review thread' stays), and never alter the review record schema without bumping it and covering migration.",
+    "Guardrail: no explanatory source comments; the change ships in a normal release and BenchBox picks it up by lock promotion."
+  ],
+  "context": "Moved from BenchBox tracker (local-review-rebuttal-needs-same-head-and-preflight-kill-20261111) on 2026-12-05. Original report (2026-11-11): after a fix commit changed the head, 'make pr-open REBUTTALS_FILE=...' refused with 'no local review of this patch exists to dispute', repeating a preflight plus review round for a Medium finding. The second half of the original report (make pr-preflight killed by the heavy-work watchdog or SIGTERM under swap above 90%, 6 to 25 minutes lost each time, again on 2026-11-17 for the release/0.5.x rc2 PR) is BenchBox host tooling and stays in BenchBox. BenchBox locks Theseus 0.2.28 (since #4674). No owner ruling on automatic carry yet.",
+  "description": "A local review keys its record to the patch (src/theseus_reviewer/local.py, _patch_digest and _checked_inputs). After a fix commit changes the head, 'theseus local-review --rebuttals FILE' finds no record for the new patch and fails with 'no local review of this patch exists to dispute' (local.py:406 and :1223), so a rebuttal written for the earlier head is wasted and a full review round is repeated even for a Medium finding whose cited code did not change. findings.rebuttal_disputes (findings.py:264) only matches findings of the latest cycle of one record. Desired: a rebuttal for a finding id whose cited file and lines are unchanged in the new head is reused, or the command names the finding ids that need a new rebuttal instead of failing with the generic message. The BenchBox 'make pr-open REBUTTALS_FILE=...' path forwards --rebuttals to this command (scripts/local_review.py).",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/local.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/findings.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:09Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "08e80fdc527e4075b3ae8025844631c4",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
