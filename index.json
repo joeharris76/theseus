@@ -215,6 +215,7 @@
       "claim": null,
       "needs": [
         "own-reviewer-lock-0-3-0-20261205",
+        "own-reviewer-lock-0-3-1-20261205",
         "omp-pin-bump-workflow-20261205"
       ],
       "priority": "high",
