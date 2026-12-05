@@ -84,7 +84,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Log proven pre-existing review findings as known defects instead of blocking, except Critical (parked; store location to be re-decided)"
     },
     "tracker-config-20261205": {
