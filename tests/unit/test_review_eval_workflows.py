@@ -76,7 +76,8 @@ def test_the_ci_job_validates_the_corpus_and_runs_the_score_rule_from_the_base_c
     commands = {step["name"]: step for step in job["steps"] if "run" in step}
     assert commands["Validate the eval corpus"]["run"] == "python3 tools/review_eval.py validate"
     rule = commands["Refuse a template, policy or guidance change that lowers the eval score"]
-    assert rule["if"] == "github.event_name == 'pull_request'"
+    assert rule["if"] == "github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'"
+    assert 'base="$(git merge-base origin/main HEAD)"' in rule["run"]
     assert 'git show "$base:$tool"' in rule["run"] and "check-change" in rule["run"]
     assert not any("secrets." in str(step) for step in job["steps"])
 
