@@ -103,6 +103,13 @@
       "status": "open",
       "title": "Verify the documented rule for a branch that edits its own exempt paths against the Theseus engine"
     },
+    "oracle-flags-code-outside-the-diff-and-dispute-does-not-rerun-20261101": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Reviewer failed a PR on code it did not change, and a 'Dispute:' comment did not start a re-judgement"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],
