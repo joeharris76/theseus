@@ -1,5 +1,13 @@
 {
   "batches": {},
-  "items": {},
+  "items": {
+    "tracker-config-20261205": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Commit the tracker config so agents find Theseus's todo-state store"
+    }
+  },
   "schema_version": 3
 }
