@@ -22,6 +22,15 @@
       "op": "update",
       "op_id": "f72f6f674907416490b58e4e27339af0",
       "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    },
+    {
+      "actor": "takeover-migration-verify",
+      "at": "2026-12-05T17:03:47Z",
+      "client": "omp-coding-agent",
+      "generation": "eb265920d5ef4f7c8d7c2e51e4be40fe",
+      "op": "take",
+      "op_id": "6fe44f935c2a46f78018fffb242d2f5e",
+      "session_id": "a1c69fde6d9c4424981b806aa5a369c4"
     }
   ]
 }
