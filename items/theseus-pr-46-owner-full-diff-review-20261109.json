@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: before any review work starts, the owner decides whether a retroactive full-diff review of #46 is still required under the current CONTRIBUTING.md merge policy, and records the decision on this item. If the owner says it is not required, the item is closed with that decision as the reason.",
+    "Verify: if required, the owner reviews the full diff of #46 (5282a510, including omp_pin.download, omp_bump.get_json and candidate_chain.py as they exist at origin/main) and records approval or requested changes on this item.",
+    "Verify: if changes are requested, each lands through a Theseus pull request that has hosted SHIP and an independent review of the exact final head, and is linked here.",
+    "Negative check: no agent or tool records an approval, stand-in or adjudication on the owner's behalf; an agent-written note does not satisfy the review criterion.",
+    "Guardrail: do not rewrite history, revert v0.2.5 or v0.2.6, or cut a release solely to close this item."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-pr-46-owner-full-diff-review-20261109) on 2026-12-05. Filed 2026-11-09 as owner action only: an agent must not self-approve. #46 content shipped in v0.2.6 (locked in BenchBox at the time) and the promotion got a hosted SHIP review. No owner ruling on this item has been recorded. Since then CONTRIBUTING.md changed (#54, #58, #83) and the owner whole-diff clause for release tooling, lock and installer logic is no longer in it.",
+  "description": "Theseus PR #46 (merge 5282a510aca654ecd521db5f6b153a07576a9744, released as v0.2.5) changed the OMP download and bump code (omp_pin.download, omp_bump.get_json retries) and candidate_chain.py. It was merged by an agent through the API; the pull request has no review or comment. At the time CONTRIBUTING.md required the owner to review the whole diff of any change to release tooling, lock or installer logic before merge, so that review did not happen. Its content shipped in v0.2.6 and was independently reviewed (hosted SHIP review of the promotion). On origin/main (v0.2.28, 9588ca8) CONTRIBUTING.md no longer states the owner whole-diff rule for such changes: its merge policy (lines 5-9) requires a current-head review-verdict SHIP from theseus-review[bot], green required checks, and for gate, receipt, dedup, posting, workflow, policy or lock changes an independent fresh-context review with reviewer, head and verdict recorded. The owner has to decide whether the retroactive review is still wanted.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/46",
+    "https://github.com/joeharris76/theseus/blob/main/CONTRIBUTING.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:18Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "eda769be10b54b14b124acd1c2c7f2a3",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

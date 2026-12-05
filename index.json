@@ -349,6 +349,13 @@
       "status": "open",
       "title": "Theseus: let the owner adjudicate an open finding on the latest head without first escalating it"
     },
+    "theseus-pr-46-owner-full-diff-review-20261109": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Owner full-diff review of Theseus PR #46 (OMP download and bump retries), which merged without one"
+    },
     "theseus-trusted-candidate-evaluator-20261109": {
       "claim": null,
       "needs": [],
