@@ -318,6 +318,16 @@
       "status": "open",
       "title": "Theseus infra: include Tailscale's error message when creating an OAuth client (or reading/saving policy, deleting a key) fails"
     },
+    "theseus-known-defect-base-reproduction-proof-20261109": {
+      "claim": null,
+      "needs": [
+        "theseus-known-defects-pre-existing-20261109",
+        "theseus-trusted-candidate-evaluator-20261109"
+      ],
+      "priority": "low",
+      "status": "open",
+      "title": "Prove a known defect exists at the base by reproducing it in a trusted isolated runner"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],

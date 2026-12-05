@@ -1,0 +1,26 @@
+{
+  "acceptance": [
+    "Decision gate: the owner reopens this design only after the parent known-defects item reaches its reopen trigger and the owner decides to proceed; no design or code starts before that. Activation of any resulting behavior is a reviewed owner decision.",
+    "Decision gate: before implementation the owner decides who pays for and may run the second review (cost bound) and where the isolated runner lives (it is the evaluator item's decision).",
+    "Verify: a known-defect candidate can be reproduced against the base commit in an isolated runner with no secrets; the record shows the base commit and the reproduction result.",
+    "Negative check: a disguised new defect whose trigger is outside the cited lines (new caller, changed input, removed guard elsewhere, doc change) is detected as not reproducible at the base and blocks; a Critical finding always blocks.",
+    "Guardrail: no secrets, network credentials or write tokens in the runner; no execution of candidate code in a privileged workflow; fail closed on any runner error; do not enable pre_existing known/advisory in any consumer policy as part of this item."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-known-defect-base-reproduction-proof-20261109) on 2026-12-05. Parked 2026-11-12 by owner decision: no base-branch reproduction design for now, because findings are model judgements and reproducing one on the base means a second paid review compared against the first, and the need is unmeasured. Acceptance is suspended until theseus-known-defects-pre-existing-20261109 reaches its reopen trigger (three owner adjudications of findings that were only pre-existing) and the owner reopens the design. Re-checked on Theseus origin/main 9588ca8 on 2026-12-05: no known-defects code; pre_existing stays block.",
+  "description": "The owner's earlier chosen proof that a finding is pre-existing is reviewer judgement plus mechanical checks (see theseus-known-defects-pre-existing-20261109). That accepts that uncited triggers (a new caller, an input or config change, a guard removed elsewhere, a doc change) can pass as known. A stronger proof is to reproduce the defect against the base commit, which needs the same trusted, isolated, secret-free runner as theseus-trusted-candidate-evaluator-20261109.\n\nCurrent state on Theseus origin/main (9588ca8): no known-defects mechanism exists. `protocol.pre_existing` accepts only block (default) and advisory, and advisory behaves like block (src/theseus_reviewer/policy.py:133,570; docs/consumer-policy.md:367-369). Findings are model judgements, so reproducing one on the base means a second paid review compared against the first, and the need is unmeasured.\n\nBlocked: Parked by owner decision 2026-11-12: no base-branch reproduction design for now. Also needs theseus-trusted-candidate-evaluator-20261109 and the reopening of theseus-known-defects-pre-existing-20261109 (three owner adjudications of findings that were only pre-existing).",
+  "links": [
+    "theseus-known-defects-pre-existing-20261109",
+    "theseus-trusted-candidate-evaluator-20261109",
+    "https://github.com/joeharris76/theseus/pull/74"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:10Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "8f8f699b40d0468fbe77c5f9369c1342",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
