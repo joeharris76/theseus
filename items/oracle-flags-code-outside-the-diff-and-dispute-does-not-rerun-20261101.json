@@ -5,7 +5,8 @@
     "Verify: a hermetic scenario posts a valid 'Dispute: D<n> - <reason>' comment on a head with an open finding and shows whether the review job starts, is skipped, or is picked up by the sweep, and how long the gate stays failure; the reason the comment run was skipped is stated.",
     "Verify: the chosen outcome (fix or documented behaviour) is covered by a test that fails with the old behaviour.",
     "Negative check: a comment that does not match the exact dispute grammar, is edited, or comes from a login outside consumer.attesters never starts a re-judgement and never clears a finding.",
-    "Guardrail: do not downgrade a defect to advisory by label alone, do not weaken the 5-reply-per-finding limit, and do not let the author's comment lift the gate without the reviewer's re-judgement; no live model call."
+    "Guardrail: do not downgrade a defect to advisory by label alone, do not weaken the 5-reply-per-finding limit, and do not let the author's comment lift the gate without the reviewer's re-judgement; no live model call.",
+    "Guardrail: if (b) is adopted, the example callers and docs/hosted-workflows.md are updated in Theseus; each consumer's caller filter and concurrency group (BenchBox .github/workflows/review-verdict.yml) change only in a separate consumer item through its own lock-update PR."
   ],
   "context": "Moved from BenchBox tracker (oracle-flags-code-outside-the-diff-and-dispute-does-not-rerun-20261101) on 2026-12-05. Observed on BenchBox #3883 as described above, under the old oracle names (oracle-verdict, oracle-gate, '/oracle-review'); the engine is now Theseus with workflows review-verdict and review-gate and the command '/review'. Since then Theseus added comment disputes (the 'Dispute: D<n> - <reason>' grammar) and a pre-existing origin on findings, but the pre-existing setting currently behaves like block, so an out-of-diff finding still fails the gate. BenchBox locks Theseus 0.2.28 (#4674). The live observation of a dispute re-judgement on a real BenchBox PR stays on the BenchBox tracker as oracle-dispute-and-rerun-live-observation-20261030 and should not be provoked; the findings here are reproduced hermetically. Owner rulings recorded for this item: none.",
   "description": "On BenchBox #3883 (SingleStore write_primitives merge ops, head 39a11334ed) the review produced a failure whose one Medium finding concerned ddl_alter_table_rename_column, which that PR did not modify (it landed in #3851). The author replied with a comment starting 'Dispute:'; the issue_comment-triggered review-verdict and review-gate runs completed as skipped, and the gate stayed failure until a '/review' comment was posted. The PR was closed before the outcome was observed. Current Theseus (origin/main, v0.2.28, 9588ca8) has two relevant behaviours. (1) Findings about code outside the diff: the findings schema carries an origin (introduced or pre-existing), but the origin is only a reviewer claim and all findings stay blocking, including under protocol.pre_existing: advisory (docs/consumer-policy.md:367-369); templates/deep.md:65-67 tell the reviewer to mark pre-existing only when the defect existed at the base. (2) Disputes: a thread reply starting 'Dispute:' or a PR comment 'Dispute: D<n> - <reason>' from a login in consumer.attesters is collected as a dispute (protocol.py:929-940, comment_disputes.py), but the review job's trigger condition accepts only '/review' and 'Review adjudication:' comments (.github/workflows/review.yml:321; cli.py:807), so the dispute is rejudged only by the next same-head '/review', a new push or the sweep. Reproduce both with fake services, then fix or document.",
@@ -22,6 +23,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "6b9631a7a9ba4904aec25e6cde9496f9",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:21Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "6097aaf9633a48b880fcb99edf915ce4",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
