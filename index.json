@@ -29,6 +29,13 @@
       "status": "open",
       "title": "Consider: fold the gate guard job into the gate job so ignored events start fewer runner jobs"
     },
+    "github-app-token-client-id-migration-20261120": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Move Theseus's create-github-app-token steps from the deprecated app-id input to client-id and deliver the App client ID"
+    },
     "omp-pin-bump-workflow-20261205": {
       "claim": null,
       "needs": [

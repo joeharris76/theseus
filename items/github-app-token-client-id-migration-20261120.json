@@ -1,0 +1,30 @@
+{
+  "acceptance": [
+    "Decision gate: before editing workflows, the owner decides where each consumer stores the App client ID (secret or variable) and whether the callee takes it as a new secret, a variable, or derives it; the choice is recorded in this item.",
+    "Decision gate: if storing the client ID needs an owner console action (reading it from the App settings page), ask the owner before any workflow change.",
+    "Verify: no create-github-app-token step in gate.yml or review.yml uses app-id (grep -n 'app-id' returns nothing for those inputs), and a gate run and a review run from the released version succeed with no app-id deprecation warning in their logs.",
+    "Verify: 'theseus infra setup' with the new client-ID secret configured delivers it, and a second run plans no change; docs/infra.md and docs/hosted-workflows.md list the new secret and the consumer callers' secrets block.",
+    "Verify: the reusable workflows still accept a caller that passes only the previous secrets during an announced transition, or the release notes state the break and the minimum consumer change.",
+    "Negative check: a caller that omits the client-ID secret fails the token-mint step closed with a clear message; the gate never posts success without a minted token.",
+    "Guardrail: never print or log a client ID together with a private key; client IDs go through the same redacted paths as REVIEW_APP_ID.",
+    "Guardrail: ship through a normal release and consumer lock promotion; do not retag an existing release, and do not hand-edit pinned reusable workflows in a consumer."
+  ],
+  "context": "Moved from BenchBox tracker (github-app-token-client-id-migration-20261120) on 2026-12-05. Opened 2026-11-20 after the action's app-id deprecation. On 2026-12-03 a third consumer appeared: BenchBox-dev/benchbox-sqlglot pins Theseus 0.2.24 for its review callers and delivers REVIEW_APP_ID through 'theseus infra setup' from its own .github/review.yml; its follow-up (fork-theseus-pin-client-id-migration-20261203) waits on this Theseus change. BenchBox uses app-id in site-inputs.yml (SITE_BRIDGE_APP_ID) and sqlglot-delivery.yml (SQLGLOT_DELIVERY_APP_ID); those stay in BenchBox as the rewritten remainder. BenchBox locks Theseus 0.2.28 (since #4674); its review callers change only through lock promotion. No owner ruling yet on where the client ID is stored.",
+  "description": "actions/create-github-app-token deprecates its app-id input in favour of client-id. At origin/main (v0.2.28, 9588ca8) the reusable workflows still pass app-id: ${{ secrets.REVIEW_APP_ID }} in .github/workflows/gate.yml (lines 259 and 420) and .github/workflows/review.yml (lines 239, 546, 558, 568; line numbers drift, find them with grep -n 'app-id' .github/workflows/gate.yml .github/workflows/review.yml). 'theseus infra setup' delivers REVIEW_APP_ID (a numeric literal checked against GET /app, src/theseus_reviewer/infra/config.py DEFAULT_APP_ID_SECRET; docs/infra.md) but nothing delivers the App's client ID. Because the reusable workflows declare the secrets they accept, switching changes the callee's secret contract, so consumers (BenchBox and the BenchBox-dev/benchbox-sqlglot fork, which pins an earlier Theseus) must pass the new value and add it to their infra section. Changes to the review workflows follow the review-gate rules for workflow paths and ship through a release.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/.github/workflows/gate.yml",
+    "https://github.com/joeharris76/theseus/blob/main/.github/workflows/review.yml",
+    "https://github.com/joeharris76/theseus/blob/main/docs/infra.md",
+    "https://github.com/actions/create-github-app-token"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:07Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "db6f30179cb54835a05ec0fb5a9dc5bd",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
