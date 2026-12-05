@@ -1,6 +1,13 @@
 {
   "batches": {},
   "items": {
+    "omp19-reviewer-tool-roster-20261205": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Keep the reviewer tool roster to read, grep and glob on omp 19"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],
