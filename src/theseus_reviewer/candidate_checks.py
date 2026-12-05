@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import absence, capacity, commands, coverage, evidence, omp_pin
+from . import absence, capacity, commands, coverage, evidence, omp_pin, providers
 from ._vendor import yaml
 from .candidate_canaries import CANARIES, GROUPS, PROVIDERS, WHERES, Canary, control_name, group_canaries, overlay_name
 from .candidate_chain import (
@@ -243,7 +243,22 @@ def check_model_catalog(binary: Path, config_text: str) -> Check:
     except (yaml.YAMLError, capacity.CatalogError) as exc:
         return _check("model-catalog", (13,), [str(exc)])
     missing = capacity.unlisted_models(config if isinstance(config, Mapping) else {}, catalog)
-    return _check("model-catalog", (13,), [f"the model catalog does not list {name}" for name in missing])
+    return _check("model-catalog", (13,), _catalog_failures(missing, catalog))
+
+
+def _catalog_failures(missing: Iterable[str], catalog: Mapping[str, int]) -> list[str]:
+    listed = {providers.provider_of(name) for name in catalog}
+    failures: dict[str, None] = {}
+    for name in missing:
+        provider = providers.provider_of(name)
+        line = (
+            f"the omp build has no {provider} models;"
+            f" remove {provider} from the review config's roles and fallback chains"
+            if provider not in listed
+            else f"the model catalog does not list {name}"
+        )
+        failures.setdefault(line)
+    return list(failures)
 
 
 def static_checks(binary: Path, home: Path, version: str, config_text: str) -> list[Check]:
