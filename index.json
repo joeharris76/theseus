@@ -304,6 +304,13 @@
       "status": "open",
       "title": "Close the residual P3 findings from the maintainer-requested fork review change (#137): fork stateless retry, double state read, OSError fallback"
     },
+    "theseus-infra-namespace-followups-20261118": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Theseus infra: show the full seed command in the root-name error and add a two-repository gateway rotation test"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],
