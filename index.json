@@ -29,6 +29,17 @@
       "status": "open",
       "title": "Remove the Google Antigravity models from Theseus's own reviewer fallback chains"
     },
+    "release-0-3-0-20261205": {
+      "claim": null,
+      "needs": [
+        "omp19-reviewer-tool-roster-20261205",
+        "omp19-read-range-phantom-line-20261205",
+        "catalog-check-names-removed-provider-20261205"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Release Theseus 0.3.0 with omp 19 reviewer support"
+    },
     "tracker-config-20261205": {
       "claim": null,
       "needs": [],
