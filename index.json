@@ -290,6 +290,13 @@
       "status": "open",
       "title": "Theseus: a claimed prior finding stays open after the reviewer withdraws it"
     },
+    "theseus-derived-brief-overstates-attestation-20261126": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Theseus: the summary-only brief claims nothing in the pull request can change what the attesting check verifies"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],
