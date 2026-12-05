@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "A recorded list maps each retired canary (label as reported) to the omp version that removed its discovery and the changelog reason.",
+    "A canary on the list that the control run cannot observe on a candidate at or above that version is reported as retired and does not block releasable; below that version, or a canary not on the list, still blocks.",
+    "Unit tests cover: retired canary on 19.3.0+ does not block; same canary on 18.x still blocks; an unlisted blind canary still blocks.",
+    "theseus omp-candidate-check on omp 19.4.5 (darwin-arm64) ends releasable with every retired canary named in the report; on 18.20.0 the result is unchanged.",
+    "PR merges with a bot SHIP and green required checks."
+  ],
+  "context": "Owner decision 2026-12-05 (choice dialog): canaries whose discovery omp removed are kept in a recorded list in Theseus, each with the omp version that removed it (19.3.0) and the changelog reason; such a canary that the empty-overlay control run cannot observe is reported as retired, not blind, and does not block; any other blind canary still blocks; release as 0.3.1. BenchBox promotes 0.3.1 directly (0.3.0 promotion held).",
+  "description": "omp 19.3.0 removed Gemini CLI, Copilot, Cursor, Windsurf, VS Code and Cline configuration discovery and limited project discovery to MCP servers, skills, commands and .claude/CLAUDE.md. The empty-overlay control run on omp 19.4.5 therefore cannot observe 14 canaries, and Report.releasable refuses every candidate at or above 19.3.0 even though all checks pass. Owner decision 2026-12-05 (choice dialog): canaries whose discovery omp removed are kept in a recorded list in Theseus, each with the omp version that removed it (19.3.0) and the changelog reason; such a canary that the empty-overlay control run cannot observe is reported as retired, not blind, and does not block; any other blind canary still blocks; release as 0.3.1. BenchBox promotes 0.3.1 directly (0.3.0 promotion held).\nGuardrails: never bypass a check, gate, hold or ruleset; never git add -A; commit as Joe Harris; no session labels in durable artifacts. Owner whole-diff review waived for this PR (owner decision 2026-12-05); bot SHIP and required checks still apply. Do not weaken the blocking for any canary not on the recorded list.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-05T23:45:12Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "8382269106a54099a049e1a10d8116cc",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    }
+  ]
+}

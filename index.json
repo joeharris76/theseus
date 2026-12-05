@@ -255,6 +255,13 @@
       "status": "done",
       "title": "Release Theseus 0.3.0 with omp 19 reviewer support"
     },
+    "retire-canaries-for-removed-discovery-20261205": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Report canaries for discovery omp removed as retired instead of blind"
+    },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
       "claim": null,
       "needs": [],
