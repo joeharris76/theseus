@@ -1,6 +1,13 @@
 {
   "batches": {},
   "items": {
+    "own-chains-drop-google-20261205": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Remove the Google Antigravity models from Theseus's own reviewer fallback chains"
+    },
     "tracker-config-20261205": {
       "claim": null,
       "needs": [],
