@@ -370,6 +370,13 @@
       "status": "open",
       "title": "Releases: name where the independent review is recorded and list each merge since the last tag with its review record"
     },
+    "theseus-remove-oracle-vocabulary-20261105": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Remove the remaining 'oracle' names from Theseus: legacy marker reads, tests, eval fixtures, tools and docs"
+    },
     "theseus-trusted-candidate-evaluator-20261109": {
       "claim": null,
       "needs": [],
