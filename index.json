@@ -356,6 +356,13 @@
       "status": "open",
       "title": "Owner full-diff review of Theseus PR #46 (OMP download and bump retries), which merged without one"
     },
+    "theseus-read-classifier-fail-closed-gaps-20261117": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Close the fail-open gaps in the read/write classifiers used for transient retries"
+    },
     "theseus-trusted-candidate-evaluator-20261109": {
       "claim": null,
       "needs": [],

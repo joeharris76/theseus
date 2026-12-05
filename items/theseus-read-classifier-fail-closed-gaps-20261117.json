@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "Decision gate: before changing code, reproduce each of the three shapes against origin/main with a failing test, and record which of them (especially part 3) still fail; drop only a part whose test already passes on main.",
+    "Verify: each listed shape (REST POST body, comment-prefixed mutation, -iXPOST, multi-operation document naming a mutation, fragment-first document, leading comma) is classified as a write, with a test each.",
+    "Verify: review_check's read_only requires a 'query' key and shares transient_reads.MUTATION as its mutation rule.",
+    "Verify: a long /compare/<sha>...<sha> request-failure status still contains 'failed' within 140 characters (test).",
+    "Negative check: a plain single-query GraphQL read and a plain gh api GET are still classified as reads and still retried on a transient failure.",
+    "Guardrail: fail closed (unknown means write, never retried); change no caller behaviour for currently-classified reads; this is a gate-code change, so it needs hosted SHIP and an independent review of the exact final head, then release and lock like any Theseus change."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-read-classifier-fail-closed-gaps-20261117) on 2026-12-05. Filed 2026-11-17 from the independent review of Theseus #91. No owner ruling or prior attempt is recorded. Re-checked 2026-12-05 at Theseus origin/main 9588ca8: review_check.py:372 and the gh_call_is_read checks are unchanged. Merge rule: hosted SHIP, green checks and an independent review of the exact final head (CONTRIBUTING.md).",
+  "description": "The independent review of Theseus #91 (transient-read retries) found three P3 gaps. None is reachable by a current caller, but they fail open and a future caller could reach them. 1. src/theseus_reviewer/review_check.py:372 makes read_only true for any body whose 'query' does not start with 'mutation', so a REST POST body, or a document like '# comment\\nmutation', would be retried; require a 'query' key and reuse transient_reads.MUTATION. 2. src/theseus_reviewer/transient_reads.py (gh_call_is_read, MUTATION) classifies some hostile shapes as reads: combined short flags (-iXPOST), a multi-operation document whose operationName names a mutation, a document starting with a fragment, and a leading comma. Anything not provably a single read operation must be treated as a write. 3. A long /compare/<sha>...<sha> path can fill the 140-character status description (status_text.py DESCRIPTION_LIMIT) before the word 'failed'; status_text.py:405 already shortens a request URL to its path, so first test whether a long compare path still loses the outcome word, then shorten the path so it never does. Checked at origin/main (9588ca8, v0.2.28): lines 1 and 2 are unchanged.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/91",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/transient_reads.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/review_check.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:20Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "c4f7397bcdf9406e9e686e6c2eedd04b",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
