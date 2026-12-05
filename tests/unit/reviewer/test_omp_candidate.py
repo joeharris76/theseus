@@ -963,8 +963,9 @@ def _retouch_read(name: str, change: Callable[[dict[str, Any]], None]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def test_the_captured_read_lines_stream_passes_every_read_line_expectation() -> None:
-    assert candidate_checks.read_line_failures(_read("read_lines.jsonl")) == []
+@pytest.mark.parametrize("fixture", ["read_lines.jsonl", "read_lines_omp19.jsonl"])
+def test_the_captured_read_lines_stream_passes_every_read_line_expectation(fixture: str) -> None:
+    assert candidate_checks.read_line_failures(_read(fixture)) == []
 
 
 def test_a_bare_read_over_the_default_window_that_credits_more_than_300_lines_is_red() -> None:
