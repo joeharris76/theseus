@@ -1,0 +1,29 @@
+{
+  "acceptance": [
+    "Decision gate: owner approves the moved template text (the earlier convergence decision already says to move consumer-specific prose out of the templates) before the template change is released; the template change is not released before 2026-12-10 unless the overlap is recorded on the BenchBox item theseus-v025-review-convergence-20261107.",
+    "Decision gate: owner approves the new schema name and the two-step order, or records a reason to keep the old name, before Theseus writes any new name.",
+    "Verify: the three templates contain no consumer domain text and each template version is bumped; every removed rule is mapped in this item's context to a line in the consumer's guidance file merged on that consumer's default branch.",
+    "Verify: one weekly live eval (review-eval.yml) before and after the template change is recorded with run ids and scores, or the owner accepts the mapping table instead.",
+    "Verify: Theseus reads records with either schema name (tests); it writes the new name only after the consumer's readers accept both; docs/local-review.md is updated in the same change.",
+    "Verify: docs/consumer-policy.md names a consumer only as a marked example and the ADR's known-exceptions list is empty or each remaining entry has an owner-recorded reason.",
+    "Negative check: a member record with the old schema name still passes the consumer's batch readers after the Theseus change; a moved rule missing from the consumer's guidance at lock-promotion time fails the item.",
+    "Guardrail: release by the normal release procedure; consumers adopt by lock promotion only; do not release template changes before the consumer's guidance is on its default branch; do not weaken ADR 0001's documentation rule."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-adr-0001-known-exceptions-20261126) on 2026-12-05. Origin: Theseus #117 (9046e07) wrote ADR 0001; its three listed exceptions are all still present at v0.2.28 (checked 2026-12-05). BenchBox owner decision D3 (2026-11-07, on theseus-v025-review-convergence-20261107) already says to move the consumer-specific prose out of the OSS templates; the owner still approves the moved text. BenchBox side: scripts/batch_integration.py:53 and scripts/pr_landing.py:86 (origin/develop) require MEMBER_REVIEW_SCHEMA 'benchbox_member_review_v1' exactly, and .github/review-guidance.md does not yet carry the allow_network / become_subreaper rules, so a BenchBox remainder item holds those changes and must merge first. Consumer lock promotion happens only after both BenchBox changes are on develop.",
+  "description": "docs/decisions/0001-separation-of-concerns.md (lines 48-50 at origin/main 9588ca8, v0.2.28) lists three known exceptions:\n1. The templates standard.md, deep.md and gate.md (src/theseus_reviewer/templates/) describe every project as 'a SQL benchmarking framework whose published results must be correct' and their rules name benchmark results, expected answers, allow_network, 'network guard' and become_subreaper. This domain text belongs in each consumer's consumer.review_guidance.\n2. local.MEMBER_SCHEMA = 'benchbox_member_review_v1' (src/theseus_reviewer/local.py:81; written at :1330; asserted in tests/unit/.../test_local_review.py and test_state_locations.py; documented in docs/local-review.md:35). A consumer's name is in a persisted record schema; the consumer's readers require an exact match.\n3. docs/consumer-policy.md names a consumer in general guidance (the capacity paragraph at line 164 and the check-run bullet at line 328).\n\nChange: (1) make the templates neutral and bump each template version; the removed rules move into the consumer's guidance file. (2) Rename the schema in two steps: the consumer's readers first accept both names; only then does Theseus write the new name and update docs/local-review.md. Theseus must keep reading old-name records. (3) Reword both paragraphs, keeping a consumer only as a marked example, and update the ADR's exceptions list.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/docs/decisions/0001-separation-of-concerns.md",
+    "https://github.com/joeharris76/theseus/blob/main/docs/consumer-policy.md",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/local.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:51Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "1a41615773d54d39a7d23dc2167e146d",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

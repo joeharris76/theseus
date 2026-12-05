@@ -255,6 +255,13 @@
       "status": "open",
       "title": "Fix pull_request_target state trust so a run's workflow is proven to come from the gated base (#77), and release it"
     },
+    "theseus-adr-0001-known-exceptions-20261126": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Theseus: resolve the three known exceptions to ADR 0001 (consumer domain text in templates, the member schema name, consumer names in general docs)"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],
