@@ -2,8 +2,9 @@
   "acceptance": [
     "Decision gate: the maintainer decides the isolation design before coding (for example a per-head group for pull_request_target so different heads never cancel each other, versus no cancellation with a stale-head early exit) and accepts its run-count cost; the choice and its cost are recorded in context.",
     "Verify: a deterministic scenario schedules live-head and delayed stale-head pull_request_target events in both orders, including equal timestamps; stale events cannot cancel the only live-head review and the live head obtains a verdict. The scenario fails under the current shared-group behaviour.",
+    "Verify: review-gate event freshness is assessed separately: either the equivalent stale-event cancellation race in the review-gate caller (examples/consumer/.github/workflows/review-gate.yml concurrency, cancel-in-progress for non-push events) is covered by the same fix and scenario, or the item records concrete evidence that its live-head reread and final status path make it safe; unrelated workflow cancellation behaviour is not changed silently.",
     "Verify: the scenario evaluates the actual caller concurrency expression from the example caller (not a copied scheduler rule) and uses the integration harness with the fake omp, fake gateway and fake GitHub drivers; it never calls a real model provider.",
-    "Negative check: same-head duplicate events remain safe (one verdict, no double post); a stale head cannot publish a clearing verdict for a new head; manual dispatch, comment commands and the sweep keep their trusted-head and backoff behaviour and their own groups (tests/unit/test_hosted_workflows.py concurrency-group tests still pass).",
+    "Negative check: same-head duplicate events remain safe (one verdict, no double post); a stale head cannot publish a clearing verdict for a new head; manual dispatch, comment commands and the sweep keep their trusted-head and backoff behaviour; the sweep group is unchanged; any change to which runs share the `pr-<N>` group with comment commands and workflow_dispatch is stated in the decision record, and a pull_request_target run for one head cannot cancel a comment- or dispatch-triggered run for a different live head (the scenario covers it); the existing concurrency-group tests in tests/unit/test_hosted_workflows.py still pass or are updated with the stated reason.",
     "Guardrail: no relaxation of the evidence policy or retry budgets, and no change to the trusted-base execution model of pull_request_target; the head must still be read for reading only.",
     "Guardrail: docs/hosted-workflows.md and the example caller are updated together so a consumer that copies the caller gets the fix; the consumer-facing change is released and consumers pick it up through their own lock-update pull request."
   ],
@@ -23,6 +24,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "a9c36154e02747779083bda238eb5d46",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:39Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "9a042f7b99f2462cb41e0318789974e5",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
