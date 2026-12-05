@@ -1,6 +1,6 @@
 {
   "acceptance": [
-    "Decision gate: before editing any BenchBox-side text that restates engine behaviour, the owner decides whether the engine docs in Theseus are the single source (recommended) and BenchBox links to them.",
+    "Decision gate: if the sentence is found in BenchBox docs, the correction there is a BenchBox change recorded on the BenchBox remainder of this item; the owner decides whether BenchBox restates the rule or links to Theseus docs. Open; not decided here.",
     "Verify: the claim that a branch editing its own exempt paths is judged under the base branch's policy, manifests and exempt rules (and not its own edits) is checked against Theseus source and tests with path:line evidence, including a case where the branch edits the exempt-path list itself.",
     "Verify: any false or unverifiable wording is corrected in the Theseus docs, or recorded as not present.",
     "Negative check: a pull request that adds a path to its own exempt list is not exempted by that edit (cite the test that proves it, or add one).",
@@ -21,6 +21,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "6ab79e37ee64442383217615f5736dc9",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:08Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "155daa3153bb4437b960266eaa7697d4",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
