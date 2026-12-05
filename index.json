@@ -276,6 +276,13 @@
       "status": "open",
       "title": "Theseus brief leaves an unprotected font with no NUL byte unmarked although the check still requires its read"
     },
+    "theseus-ci-test-job-near-timeout-20261117": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Theseus CI: make the Linux pytest jobs faster; py3.11 still takes 33 minutes"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],
