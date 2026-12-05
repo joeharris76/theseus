@@ -220,6 +220,7 @@ def test_a_plan_carries_the_hash_pinned_for_the_running_platform(
 
     monkeypatch.setattr(omp_pin, "current_platform", lambda: "linux-x64")
     assert cli._base_plan(policy, "o/r", 7, "x")["omp_sha256"] == _raw()["omp"]["builds"]["linux-x64"]["sha256"]
+    assert cli._base_plan(policy, "o/r", 7, "x")["omp_version"] == _raw()["omp"]["version"]
     monkeypatch.setattr(omp_pin, "current_platform", lambda: "plan9-mips")
     assert cli._base_plan(policy, "o/r", 7, "x")["omp_sha256"] == ""
 

@@ -127,6 +127,7 @@ def _review(
         **({} if protected_files is None else {"evidence_protected_files": list(protected_files)}),
         "max_defects": 10,
         "protocol": rules or {},
+        "omp_version": "18.20.0",
         "omp_sha256": omp_pin.sha256_of(Path(os.environ[omp_pin.BINARY_ENV]))
         if os.environ.get(omp_pin.BINARY_ENV)
         else "",
@@ -218,7 +219,14 @@ def test_a_swapped_binary_is_refused_before_the_reviewer_runs(
     pinned = omp_pin.sha256_of(Path(os.environ[omp_pin.BINARY_ENV]))
     swapped = Path(os.environ[omp_pin.BINARY_ENV])
     swapped.write_text(swapped.read_text(encoding="utf-8") + "# swapped\n", encoding="utf-8")
-    plan = {"brief_mode": "inline", "evidence_files": [], "max_defects": 10, "protocol": {}, "omp_sha256": pinned}
+    plan = {
+        "brief_mode": "inline",
+        "evidence_files": [],
+        "max_defects": 10,
+        "protocol": {},
+        "omp_sha256": pinned,
+        "omp_version": "18.20.0",
+    }
     outcome = runner.review(
         policy.reviewers["small"],
         workspace=workspace,
@@ -252,6 +260,29 @@ def test_a_plan_without_the_pinned_hash_refuses_to_run_the_reviewer(
         plan=plan,
     )
     assert outcome.missing is not None and "no pinned omp sha256" in outcome.missing.detail
+    assert not marker.exists()
+
+
+@skip_on_windows
+def test_a_plan_without_the_pinned_omp_version_refuses_to_run_the_reviewer(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace, head = _workspace(tmp_path)
+    marker = tmp_path / "ran"
+    _fake_omp(tmp_path, monkeypatch, f"open({str(marker)!r}, 'w').close()")
+    pinned = omp_pin.sha256_of(Path(os.environ[omp_pin.BINARY_ENV]))
+    plan = {"brief_mode": "inline", "evidence_files": [], "max_defects": 10, "protocol": {}, "omp_sha256": pinned}
+    outcome = runner.review(
+        policy.reviewers["small"],
+        workspace=workspace,
+        head_sha=head,
+        prompt="brief",
+        scratch=tmp_path / "s",
+        now=NOW,
+        plan=plan,
+    )
+    assert outcome.missing is not None and outcome.missing.kind == absence.ERROR
+    assert "no pinned omp version" in outcome.missing.detail
     assert not marker.exists()
 
 
@@ -590,6 +621,7 @@ def _run_review(
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
     recorded = json.loads(plan_path.read_text(encoding="utf-8"))
     recorded["omp_sha256"] = omp_pin.sha256_of(Path(os.environ[omp_pin.BINARY_ENV]))
+    recorded["omp_version"] = "18.20.0"
     plan_path.write_text(json.dumps(recorded), encoding="utf-8")
     cli.main(
         [

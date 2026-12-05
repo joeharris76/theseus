@@ -80,11 +80,6 @@ def get_json(
                 ) from exc
 
 
-def _version_key(version: str) -> tuple[int, int, int]:
-    major, minor, patch = (int(part) for part in version.split("-")[0].split("+")[0].split("."))
-    return major, minor, patch
-
-
 def _release_from(answers: Mapping[str, Any]) -> Release:
     builds: dict[str, omp_pin.Build] = {}
     identity: set[tuple[str, str]] = set()
@@ -215,7 +210,7 @@ def prepare(
 ) -> Outcome:
     previous = omp_pin.pin_from_text(policy_text)
     release = fetch_release(getter)
-    if _version_key(release.version) <= _version_key(previous.version):
+    if omp_pin.version_key(release.version) <= omp_pin.version_key(previous.version):
         return Outcome(CURRENT, release.version, f"omp {previous.version} is the newest published stable build")
     host = omp_pin.current_platform()
     download = fetch or omp_pin.download

@@ -50,7 +50,7 @@ def _reviewer(**overrides: Any) -> Reviewer:
 
 
 def test_omp_argv_is_locked_down_reviewer(tmp_path: Path) -> None:
-    invocation = build(_reviewer(), WS, PROMPT, tmp_path)
+    invocation = build(_reviewer(), WS, PROMPT, tmp_path, "18.20.0")
     argv = invocation.argv
     assert argv[0] == sys.executable
     assert "--print" in argv and argv[argv.index("--mode") + 1] == "json"
@@ -78,6 +78,18 @@ def test_omp_argv_is_locked_down_reviewer(tmp_path: Path) -> None:
 def test_omp_rejects_unknown_thinking_level(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         build_omp(selector=SELECTOR, effort="ultra", workspace=WS, scratch=tmp_path, prompt=PROMPT)
+
+
+@pytest.mark.parametrize(
+    ("version", "strict"),
+    [("18.20.0", False), ("19.1.9", False), ("19.2.0", True), ("19.4.4", True), ("20.0.0-rc.1", True)],
+)
+def test_the_reviewer_allows_only_the_read_tools_on_omp_builds_that_honour_no_tools(
+    tmp_path: Path, version: str, strict: bool
+) -> None:
+    argv = build(_reviewer(), WS, PROMPT, tmp_path, version).argv
+    assert argv[argv.index("--tools") + 1] == "read,grep,glob"
+    assert ("--no-tools" in argv) is strict
 
 
 def test_overlay_pins_reviewer_safety_and_keeps_omp_fallbacks(tmp_path: Path) -> None:

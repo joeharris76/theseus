@@ -262,12 +262,15 @@ def review(
         return ReviewOutcome(None, absence.Absence(absence.ERROR, "the workspace is not at the reviewed head"), "")
     if not prompt:
         return ReviewOutcome(None, absence.Absence(absence.INVALID, "the brief is empty or truncated"), "")
+    omp_version = str(plan.get("omp_version") or "")
     try:
         omp_pin.verified_binary(str(plan.get("omp_sha256") or ""))
+        if omp_pin.VERSION_PATTERN.fullmatch(omp_version) is None:
+            raise omp_pin.PinError("the plan carries no pinned omp version")
     except omp_pin.PinError as exc:
         return ReviewOutcome(None, absence.Absence(absence.ERROR, str(exc)), "")
     scratch.mkdir(parents=True, exist_ok=True)
-    invocation = build(reviewer, workspace, prompt, scratch)
+    invocation = build(reviewer, workspace, prompt, scratch, omp_version)
     staged_before = _digest(workspace / STAGED_DIFF_NAME)
     try:
         result = execute(invocation, reviewer.timeout_minutes * 60)

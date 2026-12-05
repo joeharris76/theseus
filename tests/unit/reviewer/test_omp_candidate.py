@@ -225,7 +225,8 @@ def test_a_removed_flag_is_named_by_the_flag_probe(tmp_path: Path) -> None:
     assert failures == ("the build does not list --no-title",)
 
 
-def test_every_flag_the_reviewer_command_passes_has_a_listing_probe() -> None:
+@pytest.mark.parametrize(("version", "strict"), [("18.20.0", False), ("19.2.0", True), ("19.4.4", True)])
+def test_every_flag_the_reviewer_command_passes_has_a_listing_probe(version: str, strict: bool) -> None:
     assert {
         "--cwd",
         "--add-dir",
@@ -242,7 +243,7 @@ def test_every_flag_the_reviewer_command_passes_has_a_listing_probe() -> None:
         "--no-title",
         "--no-session",
         "--config",
-    } == set(candidate_checks.derived_flags())
+    } | ({"--no-tools"} if strict else set()) == set(candidate_checks.derived_flags(version))
 
 
 @pytest.mark.parametrize(
@@ -693,10 +694,12 @@ def test_the_reviewer_command_accepts_an_explicit_binary_and_overlay(tmp_path: P
         prompt="p",
         binary=tmp_path / "candidate-omp",
         overlay_text="{}\n",
+        omp_version="19.4.4",
     )
     assert invocation.argv[0] == str(tmp_path / "candidate-omp")
     overlay = Path(invocation.argv[invocation.argv.index("--config") + 1])
     assert overlay.read_text(encoding="utf-8") == "{}\n"
+    assert invocation.argv[invocation.argv.index("--tools") + 1 :][:2] == ("read,grep,glob", "--no-tools")
 
 
 def test_a_run_with_unobserved_disabled_providers_is_partial_even_with_every_platform_probed(tmp_path: Path) -> None:
@@ -864,8 +867,8 @@ def test_the_probe_overlays_isolate_the_disabled_providers_from_every_other_guar
     assert disabled["disabledProviders"] == production["disabledProviders"]
     assert disabled["mcp"]["enableProjectConfig"] is True and production["mcp"]["enableProjectConfig"] is False
     assert disabled["contextFiles"] == control["contextFiles"]
-    argv = ("omp", "--no-skills", "--no-rules", "--no-lsp", "p")
-    assert candidate_canaries.relax(argv) == ("omp", "--no-lsp", "p")
+    argv = ("omp", "--no-skills", "--no-rules", "--no-lsp", "--tools", "read,grep,glob", "--no-tools", "p")
+    assert candidate_canaries.relax(argv) == ("omp", "--no-lsp", "--tools", "read,grep,glob", "p")
 
 
 def test_every_planted_canary_carries_its_token_or_its_marker(tmp_path: Path) -> None:

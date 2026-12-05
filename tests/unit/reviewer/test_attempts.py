@@ -78,6 +78,7 @@ def _plan(policy: Policy, buckets: tuple[str, ...] = ("small", "medium")) -> dic
         "evidence_files": [CHECKER],
         "chain": [policy.reviewers[bucket].to_json() for bucket in buckets],
         "omp_sha256": omp_pin.sha256_of(Path(sys.executable)),
+        "omp_version": "18.20.0",
         "buckets": dict(policy.buckets),
         "follow_up_reviewer": None,
         "scope_paths": [CHECKER],

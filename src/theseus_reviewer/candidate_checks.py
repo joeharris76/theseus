@@ -121,7 +121,7 @@ def run_omp(binary: Path, home: Path, *args: str) -> tuple[int, str]:
     return result.returncode, result.stdout + result.stderr
 
 
-def derived_flags() -> tuple[str, ...]:
+def derived_flags(version: str) -> tuple[str, ...]:
     with tempfile.TemporaryDirectory(prefix="omp-flags-") as root:
         invocation = commands.build_omp(
             selector="@default",
@@ -130,6 +130,7 @@ def derived_flags() -> tuple[str, ...]:
             scratch=Path(root) / "scratch",
             prompt="probe",
             binary=Path("omp"),
+            omp_version=version,
         )
     return tuple(dict.fromkeys(token for token in invocation.argv[1:] if token.startswith("--")))
 
@@ -149,10 +150,10 @@ def check_version(binary: Path, home: Path, version: str) -> Check:
     return _check("version-format", (11,), failures)
 
 
-def check_flags_listed(binary: Path, home: Path) -> Check:
+def check_flags_listed(binary: Path, home: Path, version: str) -> Check:
     code, text = run_omp(binary, home, "--help")
     failures = [] if code == 0 else [f"--help exited {code}"]
-    for flag in derived_flags():
+    for flag in derived_flags(version):
         if re.search(rf"(?m)^\s+(?:-\w,\s+)?{re.escape(flag)}(?:=|\s|$)", text) is None:
             failures.append(f"the build does not list {flag}")
     return _check("flags-listed", (1,), failures)
@@ -248,7 +249,7 @@ def check_model_catalog(binary: Path, config_text: str) -> Check:
 def static_checks(binary: Path, home: Path, version: str, config_text: str) -> list[Check]:
     return [
         check_version(binary, home, version),
-        check_flags_listed(binary, home),
+        check_flags_listed(binary, home, version),
         check_flag_values(binary, home),
         check_overlay_schema(binary, home),
         check_reviewer_config_schema(binary, home, config_text),

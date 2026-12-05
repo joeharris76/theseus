@@ -254,6 +254,7 @@
     "new_files": [],
     "omp_config": ".github/review-omp-config.yml",
     "omp_sha256": "<volatile>",
+    "omp_version": "<omp-version>",
     "open_counts": {},
     "open_findings": {},
     "pool_blocked_until": {},

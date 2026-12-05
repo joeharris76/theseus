@@ -24,7 +24,7 @@ def pinned_binary(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_build_dispatches_omp_reviewer_with_selector_and_empty_effort(policy: Policy, tmp_path: Path) -> None:
     reviewer = policy.reviewers["small"]
-    invocation = build(reviewer, WS, PROMPT, tmp_path)
+    invocation = build(reviewer, WS, PROMPT, tmp_path, "18.20.0")
     assert invocation.argv[0] == sys.executable
     assert invocation.argv[invocation.argv.index("--model") + 1] == reviewer.model
     assert "--thinking" not in invocation.argv
@@ -35,7 +35,7 @@ def test_build_dispatches_omp_reviewer_with_selector_and_empty_effort(policy: Po
 
 def test_build_passes_explicit_effort_through(policy: Policy, tmp_path: Path) -> None:
     reviewer = replace(policy.reviewers["small"], effort="low")
-    invocation = build(reviewer, WS, PROMPT, tmp_path)
+    invocation = build(reviewer, WS, PROMPT, tmp_path, "18.20.0")
     assert invocation.argv[invocation.argv.index("--thinking") + 1] == "low"
     assert PROMPT not in invocation.argv
     assert invocation.stdin_path is not None
@@ -45,13 +45,13 @@ def test_build_passes_explicit_effort_through(policy: Policy, tmp_path: Path) ->
 def test_build_rejects_invalid_effort(policy: Policy, tmp_path: Path) -> None:
     reviewer = replace(policy.reviewers["small"], effort="turbo")
     with pytest.raises(ValueError, match="thinking level"):
-        build(reviewer, WS, PROMPT, tmp_path)
+        build(reviewer, WS, PROMPT, tmp_path, "18.20.0")
 
 
 def test_build_rejects_unknown_harness(policy: Policy, tmp_path: Path) -> None:
     reviewer = replace(policy.reviewers["small"], harness="codex")
     with pytest.raises(ValueError, match="unknown harness"):
-        build(reviewer, WS, PROMPT, tmp_path)
+        build(reviewer, WS, PROMPT, tmp_path, "18.20.0")
 
 
 def test_overlay_disables_compaction() -> None:

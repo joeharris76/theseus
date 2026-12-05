@@ -220,6 +220,11 @@ def reported_version(binary: Path) -> str:
     return match.group(0)
 
 
+def version_key(version: str) -> tuple[int, int, int]:
+    major, minor, patch = (int(part) for part in version.split("-")[0].split("+")[0].split("."))
+    return major, minor, patch
+
+
 def select_build(pin: Pin, target: str) -> Build:
     build = pin.builds.get(target)
     if build is None:
