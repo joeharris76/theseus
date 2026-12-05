@@ -188,10 +188,15 @@
       "title": "Pass the read set to every withdrawal_cited caller"
     },
     "own-chains-drop-google-20261205": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-06T17:07:40Z",
+        "generation": "809a3bfddb4b421cbc504726019c060c",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Remove the Google Antigravity models from Theseus's own reviewer fallback chains"
     },
     "own-chains-gpt-6-2-20261205": {
