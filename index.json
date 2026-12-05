@@ -57,7 +57,7 @@
         "omp-pin-bump-workflow-20261205"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Move Theseus's own omp pin to the omp 19 build BenchBox lands"
     },
     "own-reviewer-lock-0-3-0-20261205": {
