@@ -230,6 +230,13 @@
       "status": "open",
       "title": "Record every cleared local review so a consumer can tell that it ran against an exact head"
     },
+    "pr-stale-base-inflates-oracle-tier": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "A pull request compared against a stale GitHub base is planned as a much larger change than it is"
+    },
     "release-0-3-0-20261205": {
       "claim": null,
       "needs": [
