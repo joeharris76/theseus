@@ -166,6 +166,13 @@
       "status": "open",
       "title": "Verdict should label diff content with undecodable bytes as unreviewed"
     },
+    "oracle-verdict-redundant-gate-dispatch-20261101": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Dispatch review-gate from the verdict run only when the in-run gate post failed"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],

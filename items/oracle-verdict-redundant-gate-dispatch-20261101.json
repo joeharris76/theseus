@@ -1,0 +1,29 @@
+{
+  "acceptance": [
+    "Decision gate: the maintainer decides before the change whether the dispatch is kept as the retry for gate_failed (recommended, matches the failure step's message) or removed entirely, and records the choice in context.",
+    "Verify: in review.yml the dispatch step runs only when steps.publish.outputs.gate_failed == 'true' (or is gone); a workflow test in tests/unit/test_hosted_workflows.py pins the condition and replaces the assertion at line 418-424 that only pins the step's position.",
+    "Verify: an integration run through tests/integration (fake GitHub, fake omp) where the gate posts successfully produces no review-gate workflow_dispatch (fake_github dispatches list has none for review-gate.yml) and one gate status posted by the run.",
+    "Negative check: when the in-run gate post fails (the case in tests/integration/test_hosted_pins.py:132-153), the gate is still dispatched once and the run still ends red via the 'Fail the run when the gate was not posted from it' step; a skipped publish (stale head) dispatches nothing.",
+    "Verify: after a consumer takes the release, a verdict run produces no separate review-gate workflow run in its own gh run list; this is observed on the consumer by its own lock-update pull request, not by Theseus inspecting consumer CI.",
+    "Guardrail: no change to the gate decision, to the in-run gate post, or to review-gate's trust and pin checks; the gate's own triggers (comment, status, push sweep) stay.",
+    "Guardrail: Theseus never inspects consumer CI (docs/decisions/0001-separation-of-concerns.md); the observation of consumer run counts is recorded from the consumer side."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-verdict-redundant-gate-dispatch-20261101) on 2026-12-05. Filed 2026-11-01 after BenchBox #3828/#3829 made the verdict run post the gate in-run. At filing the step existed in BenchBox's .github/workflows/oracle-verdict.yml (~line 411); that workflow was replaced by Theseus's reusable review.yml, where the step is now at lines 684-691 (origin/main 9588ca8, v0.2.28). BenchBox locks Theseus 0.2.28 since #4674, so the consumer still gets the double dispatch. A fix reaches BenchBox only through a Theseus release and a BenchBox lock-update PR.",
+  "description": "The verdict run evaluates and posts review-gate for the reviewed head in-run (the publish step, driver._post_gate, driver.py:482-488 and :588). The reusable .github/workflows/review.yml nevertheless still has a step 'Dispatch the gate for the reviewed head' (lines 684-691) that runs `theseus drive dispatch` and so dispatches review-gate.yml for the same head whenever publish did not skip, even when the gate was posted. Every verdict run therefore triggers a second gate run, undercutting the run-count reduction the in-run post was meant to deliver (the baseline was 2,817 gate runs in 2026-10-24..26 on the consumer). The failure step at lines 693-697 says the dispatched gate 'retries' a gate that was not posted, so the dispatch has one legitimate case: steps.publish.outputs.gate_failed == 'true'. Change the step so it dispatches only in that case (or remove it if the owner decides the retry is unwanted).",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/.github/workflows/review.yml",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/driver.py",
+    "https://github.com/joeharris76/theseus/blob/main/tests/unit/test_hosted_workflows.py",
+    "https://github.com/joeharris76/theseus/blob/main/tests/integration/test_hosted_pins.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:39Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f096ad0d05a24f8c9686550cc255a117",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
