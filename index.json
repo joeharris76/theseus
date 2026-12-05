@@ -96,6 +96,13 @@
       "status": "open",
       "title": "Remove the verdict parser's unreachable Claude and agy reply handling"
     },
+    "oracle-docs-sweep-unchecked-claims-20261101": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Verify the documented rule for a branch that edits its own exempt paths against the Theseus engine"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],

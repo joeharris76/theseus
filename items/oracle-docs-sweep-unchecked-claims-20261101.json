@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "Decision gate: before editing any BenchBox-side text that restates engine behaviour, the owner decides whether the engine docs in Theseus are the single source (recommended) and BenchBox links to them.",
+    "Verify: the claim that a branch editing its own exempt paths is judged under the base branch's policy, manifests and exempt rules (and not its own edits) is checked against Theseus source and tests with path:line evidence, including a case where the branch edits the exempt-path list itself.",
+    "Verify: any false or unverifiable wording is corrected in the Theseus docs, or recorded as not present.",
+    "Negative check: a pull request that adds a path to its own exempt list is not exempted by that edit (cite the test that proves it, or add one).",
+    "Guardrail: documentation-only unless a code defect is found; a code defect becomes its own item. Do not weaken trusted-base reading of policy and manifests."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-docs-sweep-unchecked-claims-20261101) on 2026-12-05. The BenchBox docs-claims sweep (#3907) left two claims unchecked; this item carries the engine-behaviour one. The other claim, about the gateway-host runbook, stays on BenchBox as the rewritten remainder of the same item. The 2026-10-29 wording was written against the old oracle code, which is now Theseus; at BenchBox origin/develop (6f9ff6c) and Theseus origin/main (9588ca8) a text search for the sentence found no direct match, so locating it (or confirming it was removed with the oracle docs) is the first step. BenchBox's exempt paths are declared at .github/review.yml:198 and the engine reads the consumer policy from the trusted base. BenchBox locks Theseus 0.2.28 (#4674).",
+  "description": "A docs-claims sweep of the old BenchBox review docs (#3907) did not re-verify a 2026-10-29 sentence about what happens when a pull request edits its own exempt paths, which said only the policy and manifests are read from the base branch. The behaviour belongs to Theseus: the policy and manifests are loaded from the trusted base (docs/consumer-policy.md), exempt and inert path rules come from policy.py (EVIDENCE_KEYS and exempt_paths at src/theseus_reviewer/policy.py:20-26,120; inert_paths.py:25-36) and the soundness manifest, and a change that touches only exempt paths ends 'only exempt paths changed'. Check whether the claim is stated in Theseus docs or in BenchBox docs that describe the engine (.github/review-guidance.md, docs/agent), verify it against code and tests at the current Theseus main, and correct whatever is false. If the sentence is not found anywhere, record that and close.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/docs/consumer-policy.md",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/policy.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/inert_paths.py",
+    "https://github.com/BenchBox-dev/BenchBox/blob/develop/.github/review.yml"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:19Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "6ab79e37ee64442383217615f5736dc9",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
