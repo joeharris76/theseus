@@ -1,0 +1,28 @@
+{
+  "acceptance": [
+    "Decision gate: if a strict reply schema change that removes parse_output's text path is merged first, fold this cleanup into it and close this item with that PR; otherwise proceed.",
+    "Verify: verdict.py has no Claude or agy envelope handling and no _stream_result; callers are updated if the harness parameter is removed.",
+    "Verify: the huge-integer and duplicate-key rejection tests still pass through the omp or text path (the huge-integer test keeps its 'not JSON' assertion; the duplicate-key test keeps 'duplicate JSON object key'); no test builds a Claude or agy reply envelope.",
+    "Negative check: reverting only the deletion of one removed branch does not leave a passing test that depends on it (mutation: reintroducing a Claude branch must not be exercised by any test); a reply that is a Claude-shaped JSON object is rejected or parsed only as plain text, not unwrapped.",
+    "Verify: the Theseus unit suite and tests/integration scenarios pass unchanged, and the change merges through Theseus's own review gate on its exact head.",
+    "Guardrail: do not loosen duplicate-key, big-integer or fenced-JSON rejection; no live model call."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-dead-harness-reply-branches-20261030) on 2026-12-05. Filed 2026-10-30 from the 2026-10-27 evaluation of omp's /review command; checked then on BenchBox develop 947b16ff (verdict.py:538-563, Claude branch 547-557, agy branch 558-562). The reviewer package was extracted to Theseus on 2026-11-02 and the code is unchanged in shape at Theseus origin/main 9588ca8 (v0.2.28) with new line numbers. The earlier note said to fold this cleanup into oracle-strict-reply-schema-20261030 if that lands first and removes parse_output's text path; that item is not in the Theseus tracker list and no strict-schema change exists in Theseus source yet. BenchBox locks Theseus 0.2.28 (#4674).",
+  "description": "Theseus allows only the omp harness (policy.HARNESSES is (\"omp\",) in src/theseus_reviewer/policy.py:13, and policy loading refuses another harness at :313), yet verdict.parse_output (src/theseus_reviewer/verdict.py:570-595) still unwraps Claude result envelopes (structured_output, result, and the stream fallback _stream_result at :489) and agy status/response envelopes. Every production caller passes omp: runner.py:328 passes reviewer.harness (restricted to omp) and candidate_checks.py:295 passes \"omp\". Three unit tests pin the dead Claude path: tests/unit/reviewer/test_report_body_cap.py parametrizes the harness over \"claude\" in two tests (about lines 117 and 127) and tests/unit/reviewer/test_response_ingress.py:187 parses a Claude envelope. Outcome: parse_output handles only omp's event stream and its internal text step; delete the Claude and agy branches and _stream_result; keep _strip_fence while the text step still accepts fenced JSON; move the huge-integer and duplicate-key tests onto the omp and text paths so their invariants stay covered; drop the Claude-envelope test.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/verdict.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/policy.py",
+    "https://github.com/joeharris76/theseus/blob/main/tests/unit/reviewer/test_report_body_cap.py",
+    "https://github.com/joeharris76/theseus/blob/main/tests/unit/reviewer/test_response_ingress.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:17Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "1e02edc9d15e420a8ffc95cd65922380",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
