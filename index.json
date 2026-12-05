@@ -1,6 +1,13 @@
 {
   "batches": {},
   "items": {
+    "agent-leftover-branches-and-clone-drift-20261109": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Delete the two merged leftover Theseus branches (local and remote) after owner approval"
+    },
     "catalog-check-names-removed-provider-20261205": {
       "claim": null,
       "needs": [],

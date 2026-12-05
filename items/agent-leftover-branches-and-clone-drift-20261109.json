@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: the owner approves deleting each named branch, locally and on the remote, before any deletion; no other branch is touched without its own approval.",
+    "Verify: for each named branch, `git merge-base --is-ancestor origin/<branch> origin/main` succeeds and the merged PR (#49, #46) is shown at deletion time.",
+    "Verify: after deletion, `git ls-remote --heads origin` lists neither branch and `git branch --list` lists neither locally.",
+    "Negative check: a branch that is not an ancestor of origin/main, or that a live worktree has checked out, is not deleted and is reported to the owner instead.",
+    "Guardrail: no destructive git command (force delete, prune, gc, reset) is run beyond deleting the two named branches; unrelated branches and worktrees are untouched; deletion happens only after owner approval in the current task."
+  ],
+  "context": "Moved from BenchBox tracker (agent-leftover-branches-and-clone-drift-20261109) on 2026-12-05. The BenchBox item was a housekeeping note created 2026-11-09 listing leftover branches in both repositories and a stale primary clone. Verified 2026-12-05 against origin/main: both Theseus branches are fully merged (PR #49 and PR #46, 2026-11-08) and still present on the remote. The BenchBox-side branch, primary-clone develop drift and saved patches stay in the BenchBox tracker under the same id. No owner approval for deletion has been recorded yet.",
+  "description": "Two branches remain in the Theseus repository after their work merged: fix/forced-fixed-blocking-verdict and fix/omp-candidate-and-bump-retry. At origin/main (9588ca8) both tips are ancestors of main: PR #49 (merged 2026-11-08) and PR #46 (merged 2026-11-08, release 0.2.5). Both still exist locally and as origin/fix/forced-fixed-blocking-verdict and origin/fix/omp-candidate-and-bump-retry. The Theseus clone has many other local fix/* branches, some with live worktrees; only the two named here are in scope.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/49",
+    "https://github.com/joeharris76/theseus/pull/46"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:01Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "bee05cce79c149a181fcf3ccad58588a",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
