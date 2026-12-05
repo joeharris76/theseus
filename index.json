@@ -391,6 +391,13 @@
       "status": "open",
       "title": "Check-run mirror: owner grants checks: write to Theseus's own review App and one Theseus PR shows threadless-finding annotations"
     },
+    "theseus-review-suggestion-blocks-20261113": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Observe a live suggestion block on a Theseus pull request and its follow-up review"
+    },
     "theseus-self-lock-update-028-20261205": {
       "claim": null,
       "needs": [],

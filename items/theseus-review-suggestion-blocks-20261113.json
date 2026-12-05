@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: the owner confirms a BenchBox observation does not stand in for the Theseus one before this item is closed; if the owner accepts the BenchBox evidence, close with that decision recorded.",
+    "Verify: one live Theseus pull request carries a review thread with a ```suggestion block on a mechanical finding; record the PR number, the thread link and the head reviewed.",
+    "Verify: after the author applies or reworks the suggested lines, the next review of that PR treats the changed lines as ordinary code (no finding about the suggestion's origin, no reopened thread for the applied change); record the head and review id.",
+    "Negative check: no suggestion block appears on a thread for a gate, soundness, policy, lock or workflow path, and none appears when brief.suggestions is off; shown on existing tests or on the same PR.",
+    "Guardrail: do not craft a pull request only to provoke a suggestion unless the owner approves its model cost; observe a natural one or record that none occurred in a stated window."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-review-suggestion-blocks-20261113) on 2026-12-05. Owner decision 2026-11-13: build suggestion blocks, opt-in through a consumer policy flag (default false), never on gate, soundness, policy, lock or workflow files, only for reviewer-marked mechanical fixes inside the diff hunk, fence-safe. Code and tests shipped in Theseus #81 (ca19327, v0.2.12); tests cover exact-span acceptance, refusal on blocked paths, flag-off behaviour and hostile replacement text. BenchBox enables the flag and has live blocks on #4672 (comment 4806116449) and #4664 (comment 4802251955). Only the Theseus-PR observation from the original acceptance is open.",
+  "description": "Theseus ships suggestion blocks (PR #81, released in v0.2.12): with brief.suggestions enabled, a finding the reviewer marks mechanical (with exact replacement text for lines inside the diff hunk) gets a GitHub ```suggestion block in its thread, never on gate, soundness, policy, lock or workflow paths, and the replacement cannot close the fence (docs/consumer-policy.md:385-394; tests in tests/unit/reviewer/test_thread_content.py). Theseus's own .github/review.yml sets suggestions: true on origin/main. Working suggestion blocks have been observed on BenchBox PRs #4672 and #4664, but the original acceptance asked for one live Theseus PR that shows a working suggestion which a later review treats as ordinary code, and no such Theseus PR has been recorded.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/81",
+    "https://github.com/joeharris76/theseus/blob/main/docs/consumer-policy.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:53:11Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "28664c4deb3e4e6e9a12986737fb957c",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
