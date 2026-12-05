@@ -1,0 +1,26 @@
+{
+  "acceptance": [
+    "Decision gate: the owner decides, after the sampling in the next line, whether reviewers need base-file reads; if not, close with that reason. Not decided here.",
+    "Verify: a sample of recent hosted review bodies and attempt summaries on v0.2.28 (record PR, head, run ids) states how often a reviewer reports the base as unavailable or cannot judge origin.",
+    "Verify: if built, a reviewer can read the base version of a changed file through a read-only path, shown in a tests/integration scenario using only the fake omp and fake servers, and the scenario fails when the change is reverted.",
+    "Negative check: reads of the base path earn no coverage credit toward the head's required reads or hunks (coverage still counts only head files), and the workspace-clean integrity check and the credential-free read-only checkout still pass.",
+    "Guardrail: no PR code executes in the job, no credential or write permission enters the workspace, no new reviewer tool beyond read, grep and glob is added without the omp tool-roster item's outcome, and the checkout stays at the trusted base commit identified by the plan."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-reviewer-checkout-has-no-base-commit-20261009) on 2026-12-05. Found 2026-10-09 by a hollow-review scan: reviews that said the base commit was unavailable had in fact read the head and diff. The public repository allowed a credential-free fetch of the base SHA; the brief carried the base SHA. The dependent item oracle-read-evidence-tightening-20261008 is obsolete (shell-command read credit no longer exists in Theseus), so nothing waits on this. Priority low, unchanged. Related Theseus item omp19-reviewer-tool-roster-20261205 (tool roster) in case the tool roster changes.",
+  "description": "The hosted review job checks out only the PR head, depth 1, credential-free (.github/workflows/review.yml:384-391 at Theseus v0.2.28). Reviewers have the tools read, grep and glob only (src/theseus_reviewer/commands.py:16), so git diff, git show and git blame against the base cannot run either way, and the staged diff is built from git by the trusted prepare step. In 2026-10-09 reviews on BenchBox #2825, #2826, #2844 and #2848 the reviewers said the base commit was unavailable. What is still missing today is read access to the base content of a changed file (only diff hunks with context are visible), which limits judging whether a finding is pre-existing (docs/consumer-policy.md notes that origin pre-existing is an unverified reviewer claim). Whether that matters now is unmeasured: sample recent hosted review bodies for base-unavailable remarks before acting. The earlier dependent item about git-command read credit is obsolete.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/.github/workflows/review.yml",
+    "src/theseus_reviewer/commands.py (joeharris76/theseus)",
+    "omp19-reviewer-tool-roster-20261205"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:27Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "400fe2777b254ed785f7e546e293658b",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
