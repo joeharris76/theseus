@@ -405,6 +405,13 @@
       "status": "open",
       "title": "Give Theseus a trusted way to score a candidate reviewer before activating the eval rule"
     },
+    "theseus-weekly-review-eval-failures-20261203": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Restore usable evidence from the scheduled Theseus review evaluation"
+    },
     "tracker-config-20261205": {
       "claim": null,
       "needs": [],

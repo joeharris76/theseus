@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: the owner provisions the five review-eval environment secrets listed in docs/review-evals.md (including a dedicated gateway client) before any re-run; the agent never copies personal or App credentials and never provisions secrets itself.",
+    "Verify: the failure stage and evidence are recorded for runs 46473281329, 45216939480, 43881105384 and 42633803906 without assuming a shared cause (the observed cause is the missing classifier key).",
+    "Verify: after provisioning, the next scheduled run on main (or a maintainer-approved manual dispatch of the same workflow on main) produces a comparable authenticated live result, or a genuine failing quality result is recorded with its cause and disposition; the live-model spend of that run is approved by the owner first and reported afterwards.",
+    "Negative check: the run still fails closed when a secret is absent or the result is unauthenticated; a pull request cannot trigger the workflow or read the secrets.",
+    "Guardrail: do not change the corpus, coverage or score threshold merely to make the run pass; do not treat a replay as the live result; do not activate candidate scoring; no workflow dispatch or live model run without the owner's approval."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-weekly-review-eval-failures-20261203) on 2026-12-05. Verified all 20 observations in the four scheduled result artifacts: every attempt refused before model review for lack of a classifier key; all four scoring jobs failed closed. Owner chose to apply the documented main-only deployment-branch restriction; it was applied and verified as a single branch rule main with no tag rule. Environment secrets: zero as of 2026-12-05. The owner must securely provision the five documented secrets, including a dedicated gateway client; never copy personal or App credentials. Related: theseus-trusted-candidate-evaluator-20261109 (candidate scoring) and the BenchBox convergence measurement theseus-v025-review-convergence-20261107. The item was blocked on the owner when moved and stays blocked.",
+  "description": "The scheduled review-eval workflow (.github/workflows/review-eval.yml on main) has failed on four consecutive weekly runs: 42633803906 (2026-11-09), 43881105384 (11-16), 45216939480 (11-23) and 46473281329 (11-30). Inspection of all 20 observations in the four result artifacts showed every attempt refused before model review because no classifier key was available; all four scoring jobs failed closed. This is a runner/credential failure, not a reviewer regression. The owner applied the documented main-only deployment-branch restriction to the review-eval environment (single branch rule main, no tag rule). The environment holds no secrets. A replay or deterministic test is not a successful scheduled live evaluation, and this item does not activate candidate scoring (see theseus-trusted-candidate-evaluator-20261109).\n\nBlocked: The owner must provision the five documented review-eval environment secrets (docs/review-evals.md:110-120) including a dedicated gateway client; the review-eval environment has zero secrets as of 2026-12-05.",
+  "links": [
+    "https://github.com/joeharris76/theseus/actions/workflows/review-eval.yml",
+    "https://github.com/joeharris76/theseus/blob/main/docs/review-evals.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:32Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "5549363a859642a18cf853814cde7e2b",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
