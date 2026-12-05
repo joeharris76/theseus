@@ -87,6 +87,13 @@
       "status": "blocked",
       "title": "Log proven pre-existing review findings as known defects instead of blocking, except Critical (parked; store location to be re-decided)"
     },
+    "theseus-trusted-candidate-evaluator-20261109": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Give Theseus a trusted way to score a candidate reviewer before activating the eval rule"
+    },
     "tracker-config-20261205": {
       "claim": null,
       "needs": [],

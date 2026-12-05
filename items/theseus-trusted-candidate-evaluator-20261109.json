@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: before implementation, the owner chooses the design (for example a credential broker, a kernel-level sandbox, or scoring only after merge) and approves any live-model spend needed to prove it; no live model run happens before that approval.",
+    "Verify: a candidate engine or configuration change can be scored against the corpus with no gateway, App or classifier secret reachable from candidate code, shown by a test or a recorded run in which a planted secret probe in the candidate finds nothing.",
+    "Verify: results are authenticated end to end; the score rule accepts only artifacts produced by the trusted path.",
+    "Negative check: an unauthenticated or hand-edited result file, a result produced by candidate code, and a result without an authenticated baseline each fail the rule (never pass).",
+    "Guardrail: the rule stays reporting inactive, never pass, until an authenticated baseline and a reviewed activation change exist; the score threshold and corpus are not changed to make anything pass; no credential is copied from a personal or App account; Theseus's fail-closed rule (ADR 0001) is preserved and no consumer CI is inspected."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-trusted-candidate-evaluator-20261109) on 2026-12-05. Origin: a BenchBox-session handoff for BenchBox #4062 (findings D5-D7) and an owner decision recorded on theseus-v025-review-convergence-20261107 (BenchBox side). Owner decision 2026-11-09: keep the score rule inactive until an authenticated baseline exists; design the evaluator here. Scheduled live evaluation failures are tracked separately in theseus-weekly-review-eval-failures-20261203; the four scheduled runs (46473281329, 45216939480, 43881105384, 42633803906) all failed because the environment had no secrets. Priority medium unchanged. The structured-findings and suggestion-blocks items were evaluated by one-off manual comparison and do not depend on this item.",
+  "description": "Theseus PR #54 made the weekly eval score rule authenticate only scheduled main artifacts. It therefore cannot score a pull request that changes the engine or configuration: candidate code must never receive gateway, App or classifier secrets, and candidate_env.py and isolation.py provide no credential broker or kernel sandbox. docs/review-evals.md (origin/main:99) records that the rule stays inactive for such changes. Owner decision 2026-11-09: keep the score rule explicitly inactive until an authenticated baseline exists, and design the trusted evaluator here. A working scheduled baseline or a historical replay is not evidence that candidate code can be scored safely.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/54",
+    "https://github.com/joeharris76/theseus/blob/main/docs/review-evals.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:28:58Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f7931e2414dc44818bbba8a053c37a18",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
