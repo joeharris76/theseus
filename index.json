@@ -159,6 +159,13 @@
       "status": "open",
       "title": "Measure whether a consumer-side dispatch check in the review templates catches dropped values, and add it only if it does"
     },
+    "oracle-verdict-labels-unreviewed-bytes": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Verdict should label diff content with undecodable bytes as unreviewed"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],

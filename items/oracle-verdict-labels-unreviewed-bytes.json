@@ -1,0 +1,28 @@
+{
+  "acceptance": [
+    "Decision gate: the maintainer decides, before implementation, how an undecodable file is treated: labelled unreviewed in the verdict only, or additionally required to be whole-file read like an opaque binary. The choice is recorded in context and must not turn a previously passing consumer PR into a block without the owner's approval.",
+    "Verify: a verdict on a pull request containing a file with undecodable bytes names each such file and marks its content as unreviewed in the review body (and the status description when it fits), rather than silently reviewing replacement characters.",
+    "Verify: a unit test covers the labelling with a non-UTF-8 diff fixture, and an integration scenario against the fake omp, fake GitHub and fake gateway fails when the labelling is removed.",
+    "Negative check: a fully decodable diff produces byte-identical review output to before (golden fixtures under tests/fixtures/review_golden unchanged); a valid UTF-8 file containing a literal U+FFFD in its source is not mislabelled.",
+    "Guardrail: no change to review selection, evidence rules or the gate decision beyond the label, unless the decision gate above chose a read requirement; no blanket exemption for binary or undecodable content.",
+    "Guardrail: the label is advisory text for the reader and must not hide the file from the changed-file list or from coverage accounting."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-verdict-labels-unreviewed-bytes) on 2026-12-05. Found 2026-10-19 while unblocking BenchBox PR 3168 (docs-mig-tpc-adjacent-eulas): the canonical TPC EULA files are Windows-1252 and must stay byte-identical. The prerequisite, docs-mig-oracle-diff-decode (BenchBox PR 3170, replace-decode instead of crashing), is present in Theseus origin/main (github.py:42,49), so this item is no longer blocked on it. The owner lifted the former review-code merge freeze on 2026-10-27; normal rules apply. oracle-response-evidence-secrets-20261021 added no blanket binary exemption; binary and unreviewable-content labelling remained owned by this item, and the observed binary notice and result shape from the pinned harness were to be recorded by oracle-response-live-verification-20261021 when available. No closure implied.",
+  "description": "Theseus decodes the pull request diff with replacement characters wherever it contains non-UTF-8 bytes (src/theseus_reviewer/github.py:42,49; diff.py:173; gitdiff.py:57,103), for example the canonical TPC EULA files, which are Windows-1252 and must stay byte-identical. The reviewer then reads U+FFFD in place of the real bytes with no record that those bytes were never reviewed, so a verdict overstates what was reviewed. Only git's own `Binary files differ` / `GIT binary patch` notices are treated as opaque (diff.py binary_files; coverage.py target.opaque), and those already require a whole-file read (docs/consumer-policy.md:284). Detect undecodable spans while the diff is fetched and surface the affected paths in the verdict as explicitly unreviewed, so approval scope is honest. Byte identity of such files must continue to be enforced by dedicated drift tests in the consumer, not by the reviewer.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/github.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/diff.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/coverage.py",
+    "https://github.com/joeharris76/theseus/blob/main/docs/consumer-policy.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:37Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "fd148b0c796a4ed8b9c733af629c5a1e",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
