@@ -1,0 +1,28 @@
+{
+  "acceptance": [
+    "Decision gate: the repository owner decides, before any code, the trust model: (a) an advisory marker that detects accidental bypass such as `gh pr create` run by hand (forgeable by the author), or (b) a record the hosted gate can verify independently (for example by re-deriving it from the head). This is recorded in the item context.",
+    "Verify: after the chosen design, a clean `theseus local-review` that proceeds writes a record naming the exact patch digest, head and base used, and a documented command or function lets a consumer check a record against a given base and head without running a review.",
+    "Verify: the existing findings marker, rebuttal and adjudication flow is unchanged for reviews that have findings (existing local-review tests stay green).",
+    "Negative check: a record for a different patch (head moved, base changed, files edited) is reported as not matching; an edited, truncated or duplicated record is rejected; a refused or unavailable review writes no clearing record.",
+    "Negative check: the hosted gate does not treat the record as a stand-in or as approval, and no pull request decision changes from the record alone.",
+    "Guardrail: Theseus never inspects consumer CI or consumer scripts (ADR 0001 principle 5) and fails closed; it only emits and verifies its own record. No secrets or provider text in the record. Changes ship through a normal Theseus release; no change to the persisted member record schema string benchbox_member_review_v1."
+  ],
+  "context": "Moved from BenchBox tracker (pr-open-bypassed-by-raw-gh-pr-create-20261101) on 2026-12-05. Original finding: during an earlier review-system rollout, BenchBox pull requests #3835 and #3899 were opened with git push plus gh pr create, and #3829's final head was pushed after the local review had blocked it, so make pr-open's local review was skipped. Policy says make pr-open is the only creation path, but nothing enforced it. The BenchBox idea was that pr-arm or CI require a local-review record bound to the patch digest, with trunk-revert pull requests exempt. Current state at origin/main 9588ca8 (v0.2.28): the record is the findings marker only, emitted when findings exist; BenchBox's scripts/pr_open_rest.py stamps it (or an `Local review: unavailable (...)` line) into the PR body. The BenchBox half (the pr-arm check, exemptions, and opening-path behaviour) stays on the BenchBox tracker under the same id and waits for a Theseus release that contains this item.",
+  "description": "A consumer (BenchBox) wants to flag or refuse a pull request that was opened without its pre-PR local review (make pr-open). Today `theseus local-review` writes a PR-body marker (`<!-- review-local-record: v1 ... -->`, src/theseus_reviewer/findings.py export()) only when the review recorded findings in cycle 1; for a clean review export() returns None and _write_record (src/theseus_reviewer/local.py:1130) writes an empty file. A skipped review and a clean review are therefore indistinguishable to the consumer. The marker also carries only the patch digest, which is computed inside Theseus (local.py _patch_digest from merge-base and file fingerprints), so a consumer cannot bind it to a head without importing Theseus. Design needed: a record emitted for every review that cleared a head, including clean ones, and a documented way for a consumer to check it against a head and base. Theseus treats pull request text as untrusted data (docs/decisions/0001-separation-of-concerns.md principle 2), so a body marker is a claim made by the author's tooling, not proof; the design must say plainly what it does and does not establish.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/findings.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/local.py",
+    "https://github.com/joeharris76/theseus/blob/main/docs/local-review.md",
+    "https://github.com/joeharris76/theseus/blob/main/docs/decisions/0001-separation-of-concerns.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:45Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "5dc7af4c9983440d97f27fe478abc1b1",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

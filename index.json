@@ -223,6 +223,13 @@
       "status": "open",
       "title": "Lock Theseus's own reviewer to 0.3.0"
     },
+    "pr-open-bypassed-by-raw-gh-pr-create-20261101": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Record every cleared local review so a consumer can tell that it ran against an exact head"
+    },
     "release-0-3-0-20261205": {
       "claim": null,
       "needs": [
