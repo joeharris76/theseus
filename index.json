@@ -245,14 +245,19 @@
       "title": "A pull request compared against a stale GitHub base is planned as a much larger change than it is"
     },
     "release-0-3-0-20261205": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-06T20:20:22Z",
+        "generation": "b745c19144ee49fd999b228bbb054840",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b"
+      },
       "needs": [
         "omp19-reviewer-tool-roster-20261205",
         "omp19-read-range-phantom-line-20261205",
         "catalog-check-names-removed-provider-20261205"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Release Theseus 0.3.0 with omp 19 reviewer support"
     },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
