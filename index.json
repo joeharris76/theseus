@@ -434,15 +434,10 @@
       "title": "Theseus: a finding withdrawn on dispute comes back under a new id in every later full review"
     },
     "tracker-config-20261205": {
-      "claim": {
-        "expires_at": "2026-12-06T17:03:47Z",
-        "generation": "eb265920d5ef4f7c8d7c2e51e4be40fe",
-        "renewals": 0,
-        "worker": "takeover-migration-verify"
-      },
+      "claim": null,
       "needs": [],
       "priority": "medium",
-      "status": "active",
+      "status": "done",
       "title": "Commit the tracker config so agents find Theseus's todo-state store"
     }
   },

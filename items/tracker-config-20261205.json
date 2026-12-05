@@ -4,6 +4,7 @@
     "tractable-mcp started from a clean main checkout binds https://github.com/joeharris76/theseus.git todo-state (get_instructions expect_store joeharris76/theseus succeeds).",
     "The PR body records the owner's waiver of whole-diff review (choice dialog, 2026-12-05) and, where CONTRIBUTING.md requires it, the independent agent review's reviewer, head and verdict."
   ],
+  "closing_note": "Landed as joeharris76/theseus#141 (merge commit 6a5e291e2aedb16c3e0eb9d5065b954b06e01cb1, merged 2026-12-05T16:37:42Z by the owner). The PR adds only .tractable/config.json; head b3cc3da carried a theseus-review[bot] SHIP with no open findings (review-verdict v2 success on that head) and green test, gate, verdict, build and eval checks. The PR body records the owner's waiver of whole-diff review (2026-12-05). A config file is not gate, receipt, dedup, posting, workflow, policy or lock code, so CONTRIBUTING.md does not require a separate independent review. Verified 2026-12-05: tractable-mcp 1.3.2 started from a clean detached checkout of origin/main (6a5e291) discovered .tractable/config.json and get_instructions with expect_store joeharris76/theseus returned the bound store https://github.com/joeharris76/theseus.git, branch todo-state.",
   "context": "Owner decisions 2026-12-05 (choice dialog): remove every google-antigravity model from the review chains, no replacement; stop Antigravity traffic now via the host deny-list and log out of the broker's google-antigravity account; remove it from the shared agent-execution skill tables too, leave antigravity-cli alone; omp 19 tool roster: pass --no-tools only when the pinned omp is 19.2.0 or later; read-range phantom line: fix in Theseus and file an upstream omp issue; release Theseus as 0.3.0 (owner chose the version), agent authorized to cut, publish and promote it; GPT-6.2 like for like (gpt-6.1-sol->gpt-6.2-sol, gpt-6-astra->gpt-6.2-astra, same efforts, keep gpt-6-luna), Terra stays out of the review chains until a review-eval baseline exists (OpenAI positions it away from complex coding; same Codex allowance so no fallback value; higher restriction-circumvention rate in its system card); a red bump run opens or updates one tracking issue and the catalog check names a removed provider; Theseus gets its own daily omp-pin-bump workflow; owner whole-diff review waived for these Theseus PRs: #140, the omp-19 fixes, the 0.3.0 release, the GPT-6.2 config, the tracker config, the catalog message, the bump workflow and the own pin bump. Bot SHIP, green required checks and (for workflow/policy/lock changes) an independent fresh-context agent review still apply.",
   "description": "Theseus had no task tracker. The state branch todo-state was bootstrapped on 2026-12-05 with the owner's authorization; .tractable/config.json (state remote and branch) must be committed so tractable-mcp discovers it from the repo root.\nGuardrails: never bypass a check, gate, hold or ruleset; never push to a default or protected branch; never git add -A; commit as the human identity (Joe Harris); durable artifacts carry no session or work-item labels.",
   "sessions": [
@@ -30,6 +31,15 @@
       "generation": "eb265920d5ef4f7c8d7c2e51e4be40fe",
       "op": "take",
       "op_id": "6fe44f935c2a46f78018fffb242d2f5e",
+      "session_id": "a1c69fde6d9c4424981b806aa5a369c4"
+    },
+    {
+      "actor": "takeover-migration-verify",
+      "at": "2026-12-05T17:03:50Z",
+      "client": "omp-coding-agent",
+      "generation": "eb265920d5ef4f7c8d7c2e51e4be40fe",
+      "op": "finish",
+      "op_id": "6d34715223ae472cb25150aff5c9bfd4",
       "session_id": "a1c69fde6d9c4424981b806aa5a369c4"
     }
   ]
