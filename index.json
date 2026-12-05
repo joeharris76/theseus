@@ -117,6 +117,13 @@
       "status": "open",
       "title": "Measure whether review-gate bridge runs are still mostly no-ops that wait for a runner"
     },
+    "oracle-review-comment-skipped-on-backoff-after-dispute-20261101": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Find why /review after a Dispute: reply was skipped on backoff"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],

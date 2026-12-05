@@ -1,0 +1,26 @@
+{
+  "acceptance": [
+    "Decision gate: if the cause cannot be reproduced or found from the run's logs and the code on v0.2.28, the owner decides whether to close as not reproducible or add a defensive re-read; do not decide either on the owner's behalf.",
+    "Verify: the root cause is found from the original run's logs (BenchBox run for the #3835 comment) or reproduced; it names the code path and the timing.",
+    "Verify: a dispute-triggered rerun either runs or states why it did not (a not-reviewed reason naming the unseen reply); a scenario in tests/integration against fake GitHub covers the race if that is the cause, with the comment delivered before the reply thread becomes visible, and fails with the defect reintroduced.",
+    "Negative check: an untrusted or non-dispute reply still gets no budget exemption (existing tests test_an_untrusted_dispute_reply_gets_no_exemption and test_a_rerun_without_a_dispute_runs_no_reviewer_even_with_the_budget_used keep passing); a third dispute round is still refused.",
+    "Guardrail: no new retry loop that spends the daily budget, no relaxation of the owner-only backoff reset (theseus reset-backoff), no trust of untrusted reply authors."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-review-comment-skipped-on-backoff-after-dispute-20261101) on 2026-12-05. Observed on BenchBox PR #3835, head 07f2f0b3e8, with the pre-extraction engine; the reply was a keyed Dispute: and the first comment trigger skipped on backoff while the second ran. Cause unconfirmed. Priority low, unchanged. The BenchBox run logs are on GitHub and may still be readable; the PR and comment timestamps identify the run.",
+  "description": "On BenchBox PR #3835 (head 07f2f0b3e8, before the engine moved to Theseus) the first review comment after a keyed Dispute: reply backed off instead of using the dispute budget exemption; a second comment queued and worked. The likely cause, unconfirmed, is that the run read review threads before the reply was visible. The exemption exists in Theseus v0.2.28 (src/theseus_reviewer/cli.py:1151 sets 'dispute re-review exempt from the retry budget' only when a trusted dispute is found; tests/unit/reviewer/test_dispute_escalation.py:61), but every test supplies the reply thread up front, so a delivery race is untested. The command is now /review (formerly /oracle-review). A dispute rerun that silently backs off costs a review cycle.",
+  "links": [
+    "https://github.com/BenchBox-dev/BenchBox/pull/3835",
+    "src/theseus_reviewer/cli.py (joeharris76/theseus)",
+    "tests/unit/reviewer/test_dispute_escalation.py (joeharris76/theseus)"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:25Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "720c0b13eaee4973b25fdcd5711328e3",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
