@@ -80,6 +80,13 @@
       "status": "open",
       "title": "Release Theseus 0.3.0 with omp 19 reviewer support"
     },
+    "theseus-known-defects-pre-existing-20261109": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Log proven pre-existing review findings as known defects instead of blocking, except Critical (parked; store location to be re-decided)"
+    },
     "tracker-config-20261205": {
       "claim": null,
       "needs": [],
