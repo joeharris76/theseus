@@ -1,0 +1,26 @@
+{
+  "acceptance": [
+    "Decision gate: the owner decides, before any lock PR is opened, whether Theseus needs 0.2.28 or later for its own reviews now or waits for a later need. The choice and reason are recorded in this item's context.",
+    "Verify: if approved, the rollout check is run on every open Theseus PR (decode each review-protocol record; record PR number, cycle and result) and the results are recorded here before the lock PR is opened.",
+    "Verify: any open .review-promotion/ finding on a Theseus PR is resolved under 0.2.25 first; the lock PR is an ordinary pull request with source, delta and wheel hashes computed by the method that reproduces the current lock, both wheel URLs checked with shasum -c, hosted SHIP and an independent review on the exact head.",
+    "Negative check: if any open Theseus PR has an unsettled .review-promotion/ finding, no lock PR is opened and the item stays open with that PR named.",
+    "Guardrail: no stand-in review, no ruleset or repository-setting change, and no lock bump merged without the owner's recorded decision. If the owner decides to wait, nothing is changed."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-self-lock-update-028-20261205) on 2026-12-05. Created 2026-12-05 after Theseus 0.2.28 shipped. BenchBox develop already locks 0.2.28 (BenchBox #4674, 81f8785), so BenchBox is not affected. Theseus's own lock was last moved to 0.2.25 (#131). No owner decision has been recorded on whether to move it now; the item is deliberately low priority. Related Theseus item own-reviewer-lock-0-3-0-20261205 covers the lock for the 0.3.0 release; decide whether to combine the two lock moves. Do not treat that item's existence as an answer to this decision.",
+  "description": "Theseus reviews its own pull requests with the reviewer pinned in .github/theseus-lock.json, which is still 0.2.25 (source commit b3677e5) on origin/main (9588ca8, v0.2.28). Under 0.2.25 a Theseus PR that changes the lock still stages and reviews upstream source, and the gate proof (the locked commit is a merged PR on the default branch with the same tree as the gated head and an App review-gate success at merge) and WHOLE_SCOPE_RULE do not apply to Theseus's own reviews. RELEASING.md says Theseus's own lock moves only when Theseus needs the new behaviour, after the rollout check (no open finding on a .review-promotion/ path in any open Theseus PR).",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/RELEASING.md",
+    ".github/theseus-lock.json",
+    "https://github.com/joeharris76/theseus/pull/131"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:30Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "c7e5167048cf4094afe6b4ba162656f7",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
