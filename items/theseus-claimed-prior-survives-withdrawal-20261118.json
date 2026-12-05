@@ -1,0 +1,26 @@
+{
+  "acceptance": [
+    "Decision gate: if the cause is a deliberate rule (a claimed prior can only be settled by owner adjudication, per #86/#90) rather than a defect, the owner decides before any behaviour change whether a reviewer withdrawal may close a claimed prior.",
+    "Verify: a reviewer withdrawal of a claimed prior closes it in the posted verdict (regression test built from the #4333 shape: claimed D1 plus a 'Dispute:' comment, reviewer notes withdraw D1, verdict is SHIP with D1 shown withdrawn).",
+    "Verify: claimed findings render their original title and detail in the thread and summary.",
+    "Negative check: a claimed prior the reviewer does NOT withdraw stays open; a withdrawal that cites no file and line (as the protocol requires) does not close it; owner-adjudication behaviour from #86/#90 is unchanged.",
+    "Guardrail: do not let a dispute comment or a local adjudication alone settle a claimed prior; do not touch the escalation round counting.",
+    "Verify: merged under Theseus's review gate and released; consumers adopt by lock promotion."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-claimed-prior-survives-withdrawal-20261118) on 2026-12-05. Filed 2026-11-18. Evidence is BenchBox #4333 at head 38f36a39: notes said D1 and D2 withdrawn, verdict still listed D1 '(claimed Medium)' and posted SHIP WITH FIXES; an owner adjudication was needed. Checked 2026-12-05: origin/main findings.py still builds claims from texts only, and the only related fixes are #86 and #90 about owner adjudication.",
+  "description": "On BenchBox #4333 at head 38f36a39 the hosted review's notes said 'SHIP ... Prior D1 and D2 are withdrawn', yet the posted verdict listed D1 as '(claimed Medium)' still open, with no detail, and posted SHIP WITH FIXES. D2 was correctly shown as withdrawn. It needed an owner adjudication to clear. The '(claimed ...)' prefix comes from the prior-finding carry-over (src/theseus_reviewer/findings.py, claims built at lines ~405-495; prefix protocol.CLAIMED_TITLE_PREFIX at protocol.py:115 on origin/main 9588ca8); claimed findings carry only dispute texts, so the thread rendering has no detail. The withdrawal in the reviewer notes was not applied to the claimed D1. The earlier dispute was posted as a PR comment 'Dispute: D1 - ...' before the review at 38f36a39.\n\nInvestigate: why a withdrawal of a claimed prior is ignored while the same review withdraws a non-claimed prior; whether the 'Dispute:' comment changed the classification; then make the posted verdict agree with the reviewer's stated decision and render claimed findings with their original title and detail.",
+  "links": [
+    "https://github.com/BenchBox-dev/benchbox/pull/4333",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/findings.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:59Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f5ebf6ac29b44175a606e5f5acb77788",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

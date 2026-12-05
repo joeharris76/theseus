@@ -283,6 +283,13 @@
       "status": "open",
       "title": "Theseus CI: make the Linux pytest jobs faster; py3.11 still takes 33 minutes"
     },
+    "theseus-claimed-prior-survives-withdrawal-20261118": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Theseus: a claimed prior finding stays open after the reviewer withdraws it"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],
