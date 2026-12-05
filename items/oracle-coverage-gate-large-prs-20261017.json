@@ -1,0 +1,31 @@
+{
+  "acceptance": [
+    "Decision gate: the owner reviews the reproduction result before any compaction design is implemented, and decides whether a deletion-summary presentation is acceptable or whether oversize with a split instruction is the intended outcome for such pull requests.",
+    "Verify: a hermetic Theseus integration scenario (fake omp, fake Jev, fake GitHub only; discovered by the existing pytest integration setup) with more than 1,000 mostly deleted paths, long enough to create deletion-list byte pressure, plus modified soundness, code and workflow files, gets an accepted SHIP with no stand-in when all required evidence is read.",
+    "Verify: the scenario fails on the unfixed planner if the shape really overflows (record the failing run), and passes with the fix without merely raising BRIEF_MAX_BYTES or INLINE_BRIEF_MAX_BYTES; if it does not overflow, record that finding and the item closes with the scenario as a regression test.",
+    "Negative check: the same scenario with one added or modified required file or hunk left unread stays incomplete and its review-gate status cannot be success; a deletion summary never exempts live code, workflow or promotion evidence.",
+    "Negative check: no blanket exemption of generated or data files and no change to full plan identity and provenance.",
+    "Verify: required-read and deletion presentation and the size-overflow rules are documented in Theseus docs (docs/consumer-policy.md) and any affected consumer guidance.",
+    "Guardrail: do not relax the evidence policy or raise the global brief budget to pass the scenario; make no live model call.",
+    "Verify: the fix is released and BenchBox consumes it through a normal lock-update PR; the Theseus release and the BenchBox lock-update PR are recorded before closure."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-coverage-gate-large-prs-20261017) on 2026-12-05. Found 2026-10-17 on BenchBox #3096 (site removal): first review of f1b9d26be gave SHIP WITH FIXES (one real defect); on e41f96b97 the reviewer reached SHIP twice (original run and recovery run 39055089707) but the gate marked both incomplete; the OpenAI reviewer was disabled for lack of quota and no other reviewer was selected. The owner cleared the gate with a stand-in and the PR merged as 364a6e9cd. Consolidated here: the duplicate item oracle-reviewer-coverage-incomplete-on-large-diffs. Related: oracle-response-evidence-secrets-20261021 improved source presentation without weakening the file-list evidence policy. Reviewed 2026-11-08 and revalidated 2026-11-11 against Theseus: no merged commit addressed deletion-list compaction; existing small evidence tests do not prove the >1000-path case. Scope is real planner overflow, not an evidence-policy relaxation. 2026-12-05 re-check at Theseus 9588ca8: the file-list bound is now 400,000 bytes (was 100,000), oversize remains a pending outcome with a split instruction, and still no deletion-heavy scenario exists. Added data files from a verified producer are now handled separately (validated_additions, #132/#133); that does not cover deletions. BenchBox locks Theseus 0.2.28 (#4674).",
+  "description": "A BenchBox pull request that removed the site (#3096: about 1,230 changed paths, 19,537 code lines, mostly deletions) could not obtain accepted review coverage: the reviewer reached SHIP twice on head e41f96b97 but the gate marked both runs incomplete, and the owner cleared it with a stand-in. The original diagnosis (a read-every-changed-file coverage gate) is out of date: the current planner already excludes ordinary deleted files from required reads. What may remain is brief size. In joeharris76/theseus at origin/main (v0.2.28, 9588ca8) the file-list brief still lists every changed path; src/theseus_reviewer/cli.py (_choose_brief_mode, around lines 1928-1943) plans an oversize brief when the rendered worst-case brief plus the file-priority slot exceeds BRIEF_MAX_BYTES (400,000 in src/theseus_reviewer/policy.py:17; inline limit 100,000), and an oversize plan ends pending with a split instruction and spends no attempt (docs/consumer-policy.md:141). No integration scenario has more than a handful of deleted paths, so whether a deletion-heavy change overflows is unproven. Reproduce first; compact deletion-only presentation only if reproduction shows the overflow, without weakening exact required-read and hunk checks for added or modified files.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/cli.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/policy.py",
+    "https://github.com/joeharris76/theseus/blob/main/docs/consumer-policy.md",
+    "https://github.com/BenchBox-dev/BenchBox/pull/3096",
+    "https://github.com/joeharris76/theseus/pull/132"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:15Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "3286cc167f064e75b8a15f6d63166199",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

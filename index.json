@@ -82,6 +82,13 @@
       "status": "open",
       "title": "Serve review size classification from the gateway host so runners and authors need no TypeSafe key"
     },
+    "oracle-coverage-gate-large-prs-20261017": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium-high",
+      "status": "open",
+      "title": "Review mostly-deleted pull requests with over 1,000 paths: prove or fix the deletion-list overflow in the brief"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],
