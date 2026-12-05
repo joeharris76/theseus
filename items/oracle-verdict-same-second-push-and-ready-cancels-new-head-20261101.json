@@ -1,0 +1,29 @@
+{
+  "acceptance": [
+    "Decision gate: the maintainer decides the isolation design before coding (for example a per-head group for pull_request_target so different heads never cancel each other, versus no cancellation with a stale-head early exit) and accepts its run-count cost; the choice and its cost are recorded in context.",
+    "Verify: a deterministic scenario schedules live-head and delayed stale-head pull_request_target events in both orders, including equal timestamps; stale events cannot cancel the only live-head review and the live head obtains a verdict. The scenario fails under the current shared-group behaviour.",
+    "Verify: the scenario evaluates the actual caller concurrency expression from the example caller (not a copied scheduler rule) and uses the integration harness with the fake omp, fake gateway and fake GitHub drivers; it never calls a real model provider.",
+    "Negative check: same-head duplicate events remain safe (one verdict, no double post); a stale head cannot publish a clearing verdict for a new head; manual dispatch, comment commands and the sweep keep their trusted-head and backoff behaviour and their own groups (tests/unit/test_hosted_workflows.py concurrency-group tests still pass).",
+    "Guardrail: no relaxation of the evidence policy or retry budgets, and no change to the trusted-base execution model of pull_request_target; the head must still be read for reading only.",
+    "Guardrail: docs/hosted-workflows.md and the example caller are updated together so a consumer that copies the caller gets the fix; the consumer-facing change is released and consumers pick it up through their own lock-update pull request."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-verdict-same-second-push-and-ready-cancels-new-head-20261101) on 2026-12-05. Found 2026-10-31 by an adversarial review of review queue load (log of run 41208598369). Revalidated 2026-11-11: still required on BenchBox develop (group 'pr-<N>', cancel-in-progress for pull_request_target). Cancelled runs for superseded heads are expected (3 on 2026-11-11, 16 on 11-07), so counts do not show harm. Theseus #65 (review-gate pending while a head has no verdict) and BenchBox's posting-check job (#4060) make the failure visible but do not prevent it. Re-checked on origin/main 9588ca8 (v0.2.28): the example caller and Theseus's own caller still use the shared group. The cause of the same-second pair (tooling that marks a pull request ready right after pushing) is an inference. Authorization history: the 2026-11-08 note records that the earlier ask-before-editing-workflows note was task-local, not standing; BenchBox PR #4047 edits pin refs only and its unmerged branch must not be the base. The BenchBox caller change is the remainder of this item.",
+  "description": "The example caller examples/consumer/.github/workflows/review-verdict.yml (lines 36-38) and Theseus's own .github/workflows/review-verdict.yml (lines 31-33) put every pull_request_target event of one pull request (synchronize, ready_for_review, opened, reopened) into the shared group `review-verdict-pr-<N>` with cancel-in-progress true. A delayed stale-head event can therefore cancel the live head's run and then skip itself because its head is stale (cli.py:805 and :879, 'the head moved while the plan read it; its own run reviews it'), leaving the live head with no review. Same-second push plus ready_for_review was only the first observed trigger; it is not the correctness boundary. Handle stale and new-head interleavings regardless of timestamp. Isolate different-head pull_request_target invocations while preserving trusted-base execution, duplicate handling and the final exact-head publication guards. Concurrency belongs to the caller (docs/hosted-workflows.md:17), so the fix is in the example caller and Theseus's own caller, with docs and a scenario; BenchBox applies it to its own caller after a release. Cancelled runs for superseded heads are expected, so run counts alone do not show harm.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/examples/consumer/.github/workflows/review-verdict.yml",
+    "https://github.com/joeharris76/theseus/blob/main/.github/workflows/review-verdict.yml",
+    "https://github.com/joeharris76/theseus/blob/main/docs/hosted-workflows.md",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/cli.py",
+    "https://github.com/joeharris76/theseus/issues/65"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:41Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "a9c36154e02747779083bda238eb5d46",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

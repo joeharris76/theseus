@@ -173,6 +173,13 @@
       "status": "open",
       "title": "Dispatch review-gate from the verdict run only when the in-run gate post failed"
     },
+    "oracle-verdict-same-second-push-and-ready-cancels-new-head-20261101": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "A delayed stale-head event must not cancel the live head's review run: fix the example caller's concurrency and prove it"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],
