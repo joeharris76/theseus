@@ -29,6 +29,13 @@
       "status": "open",
       "title": "Consider: fold the gate guard job into the gate job so ignored events start fewer runner jobs"
     },
+    "gate-sweep-dispatch-input-20261205": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Let a consumer trigger the review-gate sweep by dispatch, as review-verdict already allows"
+    },
     "github-app-token-client-id-migration-20261120": {
       "claim": null,
       "needs": [],

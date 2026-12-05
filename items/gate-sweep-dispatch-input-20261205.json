@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "Decision gate: the owner decides, before any code, whether the gate sweep gets an external trigger or the cron-only worst-case delay is accepted, using the BenchBox 7-day measurement of scheduled versus expected gate sweeps.",
+    "Verify: a `workflow_dispatch` with sweep true on the example caller runs the gate sweep job and no per-pull-request evaluation; a dispatch with a pr still evaluates that pull request as before.",
+    "Verify: a deterministic scenario with the fake GitHub driver shows a sweep dispatch reevaluates every open pull request head that lacks a final status, using the caller's real concurrency expression and run-name.",
+    "Negative check: a dispatch from a ref that is not a gated base is refused by the guard job; a sweep dispatch never posts success for a head without a verdict; concurrent sweeps share one group and do not cancel an in-flight pull-request evaluation.",
+    "Guardrail: Theseus never inspects consumer CI (docs/decisions/0001-separation-of-concerns.md) and fails closed; no PAT or second App for the trigger; no change to the gate's trust or decision rules.",
+    "Guardrail: the example caller, docs/hosted-workflows.md and the gate workflow change together, ship in a normal Theseus release, and the consumer adopts them through its own lock-update pull request."
+  ],
+  "context": "Split from BenchBox item oracle-sweep-schedules-dropped-by-github-20261101 on 2026-12-05 after an audit found that the review-verdict sweep trigger (Theseus #114, BenchBox #4519) did not cover review-gate. Verified at Theseus 9588ca8: gate.yml sweep job condition is schedule or push only.",
+  "description": "Theseus gate.yml runs its sweep job only when github.event_name is `schedule` or `push` (.github/workflows/gate.yml:364 at 9588ca8). GitHub delivers the hourly cron late or not at all under load (BenchBox, 2026-10-31: one gate schedule run in about 4 hours), and the example caller examples/consumer/.github/workflows/review-gate.yml has a workflow_dispatch that requires a pull request number and no sweep input, so there is no external way to run the gate sweep. review-verdict got a `sweep` dispatch input in Theseus #114 (docs/hosted-workflows.md:152). Add the equivalent for gate: a boolean `sweep` input on the example caller that runs the gate sweep without a pull request, the sweep concurrency-group and run-name handling, gate.yml accepting a sweep dispatch, and documentation. Whether to build it depends on the owner's decision on the BenchBox measurement item oracle-sweep-schedules-dropped-by-github-20261101.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/.github/workflows/gate.yml",
+    "https://github.com/joeharris76/theseus/blob/main/examples/consumer/.github/workflows/review-gate.yml",
+    "https://github.com/joeharris76/theseus/blob/main/docs/hosted-workflows.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:11:30Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "b781619cc2ea458d8ff2bb7a41406578",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
