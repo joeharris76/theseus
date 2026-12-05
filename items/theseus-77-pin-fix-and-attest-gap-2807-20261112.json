@@ -2,7 +2,7 @@
   "acceptance": [
     "Decision gate: before implementation, the owner approves the proof chosen for 'workflow came from the gated base' (and that runs lacking it are untrusted, not trusted by timing). The owner alone may instead decide to accept the race explicitly; an agent must not.",
     "Verify: a unit test reproduces the retarget race from #77 (base changed before run.created_at but the run's workflow came from a different branch) and the state artifact is NOT trusted.",
-    "Verify: a run whose workflow provably came from the gated base is still trusted; existing github.py tests pass unchanged.",
+    "Verify: a run whose workflow provably came from the gated base is still trusted; the existing github.py tests that accept a pull_request_target run on timing alone (tests/unit/reviewer/test_github.py:61, :65, :82, :209, :227, :237, :247 at 9588ca8) are updated to supply the chosen source evidence, and every other existing github.py test passes unchanged.",
     "Negative check: a run record with no source-ref evidence is untrusted (fails closed), never trusted by timing alone.",
     "Verify: the fix is in a tagged Theseus release and #77 is closed by the merged PR; the release number is recorded here so the consumer can pin it.",
     "Guardrail: do not inspect or depend on consumer CI (ADR 0001); do not name a consumer in code or docs; do not post attestations on consumer issues from this item.",
@@ -22,6 +22,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "9773fbea595c49d6a8c2da9bf8dfd65f",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:45Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "f8f9a257045d4a5999bd83189d966ad9",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
