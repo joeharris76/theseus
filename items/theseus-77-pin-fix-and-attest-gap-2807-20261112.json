@@ -1,0 +1,28 @@
+{
+  "acceptance": [
+    "Decision gate: before implementation, the owner approves the proof chosen for 'workflow came from the gated base' (and that runs lacking it are untrusted, not trusted by timing). The owner alone may instead decide to accept the race explicitly; an agent must not.",
+    "Verify: a unit test reproduces the retarget race from #77 (base changed before run.created_at but the run's workflow came from a different branch) and the state artifact is NOT trusted.",
+    "Verify: a run whose workflow provably came from the gated base is still trusted; existing github.py tests pass unchanged.",
+    "Negative check: a run record with no source-ref evidence is untrusted (fails closed), never trusted by timing alone.",
+    "Verify: the fix is in a tagged Theseus release and #77 is closed by the merged PR; the release number is recorded here so the consumer can pin it.",
+    "Guardrail: do not inspect or depend on consumer CI (ADR 0001); do not name a consumer in code or docs; do not post attestations on consumer issues from this item.",
+    "Guardrail: merge under Theseus's own review gate (hosted SHIP, green required checks); no ruleset bypass."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-77-pin-fix-and-attest-gap-2807-20261112) on 2026-12-05. Filed 2026-11-12 after external reviews of seven open consumer soundness-gap issues: six closed clean, BenchBox-dev/benchbox#2807 (commit 9c005a17a, PR #2769) kept this Medium finding, traced into the pinned Theseus package. Owner chose then to track the fix upstream (#77) rather than fix now. Checked 2026-12-05: #77 still open and the code unchanged on origin/main (v0.2.28). The BenchBox half (lock promotion plus an attester comment on #2807) stays in BenchBox and waits on a release containing this item.",
+  "description": "Issue joeharris76/theseus#77 (open) reports that `_pull_request_target_trusted` in src/theseus_reviewer/github.py (line 301 at origin/main 9588ca8, v0.2.28; called at line 330) trusts a pull_request_target run's state artifact when the pull request's last base change precedes run.created_at, without proof of which branch's workflow ran. The run record carries no source ref, so a retarget racing the run could let a run from another branch's workflow be trusted. The same timing check existed in the code Theseus was extracted from; an external review of a consumer soundness-gap issue kept it as its one live Medium finding. The owner chose to track the fix in Theseus rather than patch around it in the consumer.\n\nChange: make the trust decision depend on evidence that the workflow that produced the run came from the gated base branch (for example the workflow's source ref or the base commit the run was created for), fail closed when that evidence is absent, and keep the existing artifact checks. Ship it in a Theseus release by the normal release procedure.",
+  "links": [
+    "https://github.com/joeharris76/theseus/issues/77",
+    "https://github.com/BenchBox-dev/benchbox/issues/2807",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/github.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:49Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "9773fbea595c49d6a8c2da9bf8dfd65f",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

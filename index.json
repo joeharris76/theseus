@@ -248,6 +248,13 @@
       "status": "open",
       "title": "Release Theseus 0.3.0 with omp 19 reviewer support"
     },
+    "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Fix pull_request_target state trust so a run's workflow is proven to come from the gated base (#77), and release it"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],
