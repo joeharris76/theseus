@@ -4,7 +4,7 @@
     "Verify: when the pull request's reported base sha is not the merge base of the live base-branch tip and the head, hosted planning either uses the correct merge base or ends in a HOLD whose message names the stale base and tells the author how to refresh it (for example close and reopen or push a merge of the base branch); it never plans a review from the inflated change.",
     "Verify: a test covers the stale-base case with a fake GitHub server returning an old base sha and inflated changed_files for a head that already contains the newer base, and the test fails if the fix is removed.",
     "Negative check: a normal pull request whose base sha equals the base-branch tip or an ancestor with an unchanged merge base plans exactly as before (same scope, same decision); a base that moved without changing the diff does not trigger the hold.",
-    "Guardrail: fail closed (HOLD or pending, never SUCCESS) when the correct base cannot be determined; no network calls beyond the GitHub API reads the plan already performs; no consumer CI inspection; the change ships through a normal Theseus release and BenchBox adopts it by a lock-promotion pull request."
+    "Guardrail: fail closed (HOLD or pending, never SUCCESS) when the correct base cannot be determined; at most one additional read-only GitHub API read per plan (for example the base branch ref or a compare against base_ref) to learn the live base tip; no other new network calls; no consumer CI inspection; the change ships through a normal Theseus release and BenchBox adopts it by a lock-promotion pull request."
   ],
   "context": "Moved from BenchBox tracker (pr-stale-base-inflates-oracle-tier) on 2026-12-05. Evidence is a single occurrence on BenchBox #3109 (2026-10-26/27); workaround used was close and reopen. 2026-10-27 owner ruling: the earlier oracle-code merge freeze was lifted and pull requests merge on the normal rules, which does not change this item. The review system the item named (the in-repo oracle with its tiers) was replaced by Theseus; the current plan has no named tiers but the size and scope decisions still derive from the API base and file list, so the defect class remains possible. BenchBox's local pre-PR review (scripts/local_review.py) uses git merge-base and is unaffected. Related: oracle-coverage-gate-large-prs-20261017 (genuinely large pull requests; being evaluated separately).",
   "description": "BenchBox pull request #3109 (head a6acef0d9) was pushed after its branch had been merged with a newer develop. GitHub's API kept reporting an old base (base sha 27f7a7d1f, changed_files 481, additions 14532, 46 commits) while the real change against origin/develop was 11 files. `gh pr diff` failed with HTTP 406 (over 300 files) and the old review engine planned its largest scope ('2247 code lines across 13 areas', soundness paths touched). After `gh pr close` then `gh pr reopen` the API reported base 0f5ed3aa7, 11 files, 4 commits and the review said no soundness path changed. Cause not established: it may be GitHub's lazy recomputation of the pull request base rather than anything the consumer does. Current Theseus planning (src/theseus_reviewer/cli.py command_plan) takes plan['base_sha'] = pull['base']['sha'] from the pulls API (line 796), lists files from the API, holds when the listing is shorter than changed_files (line 756), and builds the diff from compare/{base_sha}...{head_sha} (github.py merge_base, cli.py:867). If the API base is stale the same inflation would recur on the hosted path: the compare merge base is the stale base and the diff covers everything the target branch gained since. Related item for genuinely large pull requests: oracle-coverage-gate-large-prs-20261017 (this one is about a wrongly large pull request).",
@@ -20,6 +20,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "5f1043c6a01945df879b41e82db23d82",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:42Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "ed851886a98d4d9fa29418a3d40e4378",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
