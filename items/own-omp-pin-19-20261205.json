@@ -2,7 +2,8 @@
   "acceptance": [
     "Theseus main pins the same omp version and build hashes as BenchBox develop.",
     "The first own review after the pin returns a verdict with no omp error.",
-    "The PR merges with a bot SHIP and green required checks."
+    "The PR merges with a bot SHIP and green required checks.",
+    "The PR body records the owner's waiver of whole-diff review (choice dialog, 2026-12-05) and, where CONTRIBUTING.md requires it, the independent agent review's reviewer, head and verdict."
   ],
   "context": "Owner decisions 2026-12-05 (choice dialog): remove every google-antigravity model from the review chains, no replacement; stop Antigravity traffic now via the host deny-list and log out of the broker's google-antigravity account; remove it from the shared agent-execution skill tables too, leave antigravity-cli alone; omp 19 tool roster: pass --no-tools only when the pinned omp is 19.2.0 or later; read-range phantom line: fix in Theseus and file an upstream omp issue; release Theseus as 0.3.0 (owner chose the version), agent authorized to cut, publish and promote it; GPT-6.2 like for like (gpt-6.1-sol->gpt-6.2-sol, gpt-6-astra->gpt-6.2-astra, same efforts, keep gpt-6-luna), Terra stays out of the review chains until a review-eval baseline exists (OpenAI positions it away from complex coding; same Codex allowance so no fallback value; higher restriction-circumvention rate in its system card); a red bump run opens or updates one tracking issue and the catalog check names a removed provider; Theseus gets its own daily omp-pin-bump workflow; owner whole-diff review waived for these Theseus PRs: #140, the omp-19 fixes, the 0.3.0 release, the GPT-6.2 config, the tracker config, the catalog message, the bump workflow and the own pin bump. Bot SHIP, green required checks and (for workflow/policy/lock changes) an independent fresh-context agent review still apply.\n\nBlocked: Waiting on BenchBox omp-pin-19-20261205 (BenchBox develop pin to omp 19.x merged).",
   "description": "After the bump workflow exists and Theseus's reviewer runs 0.3.0, pin Theseus's own .github/review.yml to the same omp version BenchBox's bump lands, through the workflow's PR.\nDecision gate: BenchBox item omp-pin-19-20261205 is done (its pin merged on develop). This item stays blocked until then.\nGuardrails: never bypass a check, gate, hold or ruleset; never push to a default or protected branch; never git add -A; commit as the human identity (Joe Harris); durable artifacts carry no session or work-item labels.",
@@ -21,6 +22,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "98e90459722645f797dc3c5aa0af326b",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-05T16:00:29Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "4ff7bc9bab264c079ff0358f02ddb6a2",
       "session_id": "2632956b675f453b98a6e5cdf3680f6e"
     }
   ]
