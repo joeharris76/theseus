@@ -4,9 +4,10 @@
     "Verify: `review-gate` is still posted for every pull_request_target and workflow_dispatch event the gate handles today, on the same head, with the same fail-closed outcomes (tests in the hosted-workflows suite).",
     "Verify: job starts per gate run are measured before and after for a pull_request_target event and for an ignored issue_comment event, with run ids.",
     "Negative check: a workflow_dispatch from an ungated ref, a pull request against an ungated base and a mismatched caller workflow are still refused and never reach the jobs that read secrets or post statuses.",
+    "Negative check: editing or deleting a Stand-in review or Review adjudication comment still starts a gate run that re-evaluates the head (stand-in withdrawal per docs/agent/merge-authority.md in BenchBox); the guard fold does not drop those issue_comment edited/deleted events from the consumer's on: block or the gate's handling of them.",
     "Guardrail: the change must not move secret-bearing steps outside the guarded job, weaken the guard, or make the gate read consumer CI (ADR 0001); the release is versioned and consumers adopt it through their own pin and lock change."
   ],
-  "context": "Moved from BenchBox tracker (consider-ci-gate-verdict-event-filtering-20261119) on 2026-12-05. Source: BenchBox CI throughput investigation (72 h to 2026-11-19). Observed: gate/verdict/hold/refresh workflows are 25.9% of job starts and 3.7% of runner time; every run starts a guard job and an always() posting check even for ignored events; 244 of 306 issue_comment runs came from benchbox-review[bot]'s own comments. Owner decisions 2026-11-19: this is for consideration, not required; stay on the Free plan (20-job cap); no self-hosted runners; leave the 15 ghost runs from 2026-11-11. 2026-12-04/05: the queue recurred (110-127 queued runs) and BenchBox #4674's gate runs waited about 4 hours, which keeps the idea relevant but not required. The BenchBox half (caller-level `if:` on review-gate.yml and review-verdict.yml for non-matching comment bodies, bot comments and non-base edited events; dropping issue_comment edited/deleted if unneeded) stays in the BenchBox tracker under the same id and waits on a Theseus release containing this item.",
+  "context": "Moved from BenchBox tracker (consider-ci-gate-verdict-event-filtering-20261119) on 2026-12-05. Source: BenchBox CI throughput investigation (72 h to 2026-11-19). Observed: gate/verdict/hold/refresh workflows are 25.9% of job starts and 3.7% of runner time; every run starts a guard job and an always() posting check even for ignored events; 244 of 306 issue_comment runs came from benchbox-review[bot]'s own comments. Owner decisions 2026-11-19: this is for consideration, not required; stay on the Free plan (20-job cap); no self-hosted runners; leave the 15 ghost runs from 2026-11-11. 2026-12-04/05: the queue recurred (110-127 queued runs) and BenchBox #4674's gate runs waited about 4 hours, which keeps the idea relevant but not required. The BenchBox half (caller-level `if:` on review-gate.yml and review-verdict.yml for non-matching comment bodies, bot comments and non-base edited events) stays in the BenchBox tracker under the same id. Its caller-level filters do not depend on this item; only its lock bump to adopt the guard fold waits on a Theseus release containing this item. Editing or deleting a stand-in or adjudication comment must still re-run the gate, so those issue_comment events are kept.",
   "description": "For consideration, not a required change (owner, 2026-11-19). A read-only CI throughput study of BenchBox (72 h to 2026-11-19) found that review gate/verdict/hold/refresh workflows are 25.9% of job starts but 3.7% of runner time, 244 of 306 issue_comment runs came from the review bot's own comments, and the three jobs of a gate run (guard, gate, posting check) run one after another, so with about 20 minutes of queueing per job a gate status takes about 45 minutes on a loaded Free-plan runner pool. In Theseus at origin/main (9588ca8, v0.2.28) the reusable .github/workflows/gate.yml starts a separate `guard` job (line 54) before `gate` (line 150), `bridge` (299) and `sweep` (359), each `needs: guard`. Idea: fold the guard into the gate job (and skip runner start for events the policy ignores) so an ignored event costs fewer job starts, without changing which events post `review-gate`. The consumer's own caller-level filters are a BenchBox change and are tracked in BenchBox.",
   "links": [
     "https://github.com/joeharris76/theseus/blob/main/.github/workflows/gate.yml",
@@ -20,6 +21,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "e775a9bc42334dc7afc5c2ded6de185b",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:11:59Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "1c17421ba17d4a71a8c041ed773fafa3",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
