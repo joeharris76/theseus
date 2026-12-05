@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import re
 from collections.abc import Iterator, Mapping
@@ -14,6 +15,7 @@ from .policy import OMP_THINKING_LEVELS, Reviewer
 
 FORBIDDEN_FLAGS = ("--dangerously-skip-permissions", "--yolo", "--dangerously-bypass-approvals-and-sandbox")
 OMP_READ_TOOLS = "read,grep,glob"
+STRICT_TOOLS_SINCE = (19, 2, 0)
 PROMPT_FILE = "omp-prompt.txt"
 LOOPBACK_PROXY = re.compile(r"http://127\.0\.0\.1:\d{1,5}")
 GATEWAY_NO_PROXY = "127.0.0.1,localhost,::1"
@@ -113,6 +115,16 @@ def write_prompt(scratch: Path, prompt: str) -> Path:
     return target
 
 
+@functools.lru_cache(maxsize=8)
+def _binary_version(binary: str) -> str:
+    return omp_pin.reported_version(Path(binary))
+
+
+def read_tools_args(version: str) -> tuple[str, ...]:
+    strict = omp_pin.version_key(version) >= STRICT_TOOLS_SINCE
+    return ("--tools", OMP_READ_TOOLS, "--no-tools") if strict else ("--tools", OMP_READ_TOOLS)
+
+
 def build_omp(
     *,
     selector: str,
@@ -122,6 +134,7 @@ def build_omp(
     prompt: str,
     binary: Path | None = None,
     overlay_text: str = OMP_OVERLAY_TEXT,
+    omp_version: str | None = None,
 ) -> Invocation:
     if effort and effort not in OMP_THINKING_LEVELS:
         raise ValueError(f"unknown OMP thinking level {effort!r}")
@@ -129,8 +142,9 @@ def build_omp(
     review_cwd.mkdir(parents=True, exist_ok=True)
     overlay = write_overlay(scratch, overlay_text)
     thinking: tuple[str, ...] = ("--thinking", effort) if effort else ()
+    omp = binary if binary is not None else omp_pin.required_binary()
     argv = (
-        str(binary if binary is not None else omp_pin.required_binary()),
+        str(omp),
         "--cwd",
         str(review_cwd),
         "--add-dir",
@@ -141,8 +155,7 @@ def build_omp(
         "--model",
         selector,
         *thinking,
-        "--tools",
-        OMP_READ_TOOLS,
+        *read_tools_args(omp_version or _binary_version(str(omp))),
         "--no-extensions",
         "--no-lsp",
         "--no-skills",

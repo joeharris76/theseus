@@ -82,6 +82,7 @@ class Scenario:
     canaries: tuple[Canary, ...] = ()
     prompt: str = PROMPT
     rewrite_role: bool = False
+    relaxed: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,7 +156,7 @@ def _probe_script(context: Context) -> list[UpstreamTurn]:
 SCENARIOS = (
     Scenario("review", _review_script),
     Scenario("read-lines", _read_lines_script),
-    Scenario("control", _review_script, overlay=PERMISSIVE_OVERLAY),
+    Scenario("control", _review_script, overlay=PERMISSIVE_OVERLAY, relaxed=True),
     Scenario("roster-breach", _breach_script),
     Scenario("quota-walk", _quota_script),
     Scenario("quota-terminal", _quota_script, chains=False),
@@ -430,9 +431,10 @@ class LoopbackChain:
         if scenario.canaries:
             markers.mkdir()
             self._plant_probes(scenario.canaries, invocation.cwd, markers)
-            invocation = replace(invocation, argv=candidate_canaries.relax(invocation.argv))
         else:
             self._plant_canaries(invocation.cwd, root / MCP_MARKER)
+        if scenario.canaries or scenario.relaxed:
+            invocation = replace(invocation, argv=candidate_canaries.relax(invocation.argv))
         env = quiet_env(home)
         env[cli.GATEWAY_TOKEN_ENV] = self.client_token if scenario.valid_token else "x" * len(self.client_token)
         self.stub.load(scenario.script(Context(str(self.workspace), self.canary.url)))
