@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "theseus promotion-check passes; source and delta hashes reproduced by an independent reviewer; SHIP recorded.",
+    "The next omp-pin-bump dispatch on main ends ready and opens the pin PR, and closes issue #147."
+  ],
+  "context": "Owner decision 2026-12-05 (choice dialog): canaries whose discovery omp removed are kept in a recorded list in Theseus, each with the omp version that removed it (19.3.0) and the changelog reason; such a canary that the empty-overlay control run cannot observe is reported as retired, not blind, and does not block; any other blind canary still blocks; release as 0.3.1. BenchBox promotes 0.3.1 directly (0.3.0 promotion held).",
+  "description": "Theseus's own bump workflow refuses omp 19.3+ until its locked reviewer has the retired-canary handling. Update .github/theseus-lock.json and the gate/verdict caller refs to the v0.3.1 merge commit, as #148 did for 0.3.0.\nGuardrails: never bypass a check, gate, hold or ruleset; never git add -A; commit as Joe Harris; no session labels in durable artifacts. Owner whole-diff review waived for this PR (owner decision 2026-12-05); bot SHIP and required checks still apply. Lock changes need an independent fresh-context agent review recorded on the PR.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-05T23:45:17Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "3ff325cbe7404ae1addcdb55afbbcd4b",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    }
+  ]
+}

@@ -230,6 +230,15 @@
       "status": "done",
       "title": "Lock Theseus's own reviewer to 0.3.0"
     },
+    "own-reviewer-lock-0-3-1-20261205": {
+      "claim": null,
+      "needs": [
+        "release-0-3-1-20261205"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Lock Theseus's own reviewer to 0.3.1"
+    },
     "pr-open-bypassed-by-raw-gh-pr-create-20261101": {
       "claim": null,
       "needs": [],
