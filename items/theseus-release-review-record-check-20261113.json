@@ -1,0 +1,26 @@
+{
+  "acceptance": [
+    "Decision gate: the owner confirms the place and form of the record (the recommended pull request comment, or another place) before the docs are written.",
+    "Verify: CONTRIBUTING.md and RELEASING.md name where the independent review is recorded and in what form (reviewer session, exact head SHA, verdict).",
+    "Verify: RELEASING.md has a checklist step that lists each first-parent merge since the last tag with its hosted SHIP run and its independent review record.",
+    "Negative check: a merge since the last tag that lacks either record is listed as missing and blocks the release checklist until the record is added or the owner rules otherwise.",
+    "Guardrail: the record never counts as an owner attestation, stand-in or adjudication; no agent attribution in commits; docs and checklist only unless the owner asks for tooling; the change itself merges under the CONTRIBUTING.md merge rule."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-release-review-record-check-20261113) on 2026-12-05. Filed 2026-11-13 after the v0.2.11 release review found #64, #65 and #66 had no recorded independent review; the missing reviews were reconstructed by hand and recorded on a tracker item. No owner ruling on the place of the record has been recorded; the recommendation is a pull request comment. Re-checked at Theseus origin/main 9588ca8 on 2026-12-05: CONTRIBUTING.md and RELEASING.md do not yet name the place.",
+  "description": "While releasing v0.2.11 (Theseus PR #76), the independent release reviewer found no recorded independent review for #64, #65 and #66 on their pull requests. The reviews existed (SHIP at 8f2d08ad, bda3202c and 01067466) but were held only in tracker item notes and an agent transcript, and #65's was never recorded. The merge rule in CONTRIBUTING.md:7 requires an independent review with 'reviewer, head and verdict recorded' but does not say where, and RELEASING.md step 1 only says to confirm every diff since the previous tag merged under that rule; nothing checks it at merge or at release. Both files are unchanged on this point at origin/main (9588ca8, v0.2.28). Work: choose one durable place for the record (recommended: a pull request comment naming the reviewer session, the exact head and the verdict, posted before merge, because the release reviewer can read it without tracker access), document it in CONTRIBUTING.md and RELEASING.md, and add a release-checklist step listing every first-parent merge since the last tag with its hosted SHIP run and its independent review record.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/76",
+    "https://github.com/joeharris76/theseus/blob/main/CONTRIBUTING.md",
+    "https://github.com/joeharris76/theseus/blob/main/RELEASING.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:22Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "1da13b85b78a452691c818721ef80ff1",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

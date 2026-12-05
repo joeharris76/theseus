@@ -363,6 +363,13 @@
       "status": "open",
       "title": "Close the fail-open gaps in the read/write classifiers used for transient retries"
     },
+    "theseus-release-review-record-check-20261113": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Releases: name where the independent review is recorded and list each merge since the last tag with its review record"
+    },
     "theseus-trusted-candidate-evaluator-20261109": {
       "claim": null,
       "needs": [],
