@@ -255,6 +255,15 @@
       "status": "done",
       "title": "Release Theseus 0.3.0 with omp 19 reviewer support"
     },
+    "release-0-3-1-20261205": {
+      "claim": null,
+      "needs": [
+        "retire-canaries-for-removed-discovery-20261205"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Release Theseus 0.3.1 with retired-canary handling"
+    },
     "retire-canaries-for-removed-discovery-20261205": {
       "claim": null,
       "needs": [],

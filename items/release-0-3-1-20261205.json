@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Tag v0.3.1 on the release PR's merge commit; main CI green on an equal src tree.",
+    "Both wheel URLs hash to SHA256SUMS; rebuild reproduces the wheel hash."
+  ],
+  "context": "Owner decision 2026-12-05 (choice dialog): canaries whose discovery omp removed are kept in a recorded list in Theseus, each with the omp version that removed it (19.3.0) and the changelog reason; such a canary that the empty-overlay control run cannot observe is reported as retired, not blind, and does not block; any other blind canary still blocks; release as 0.3.1. BenchBox promotes 0.3.1 directly (0.3.0 promotion held).",
+  "description": "Release per RELEASING.md after retire-canaries-for-removed-discovery merges: release PR (version 0.3.1, PROVENANCE frozen hash, uv.lock), clean-checkout pytest and uv build, annotated tag v0.3.1, GitHub release with wheel, retained copy, sdist, SHA256SUMS; verify both URLs. Owner authorized the agent to cut and publish.\nGuardrails: never bypass a check, gate, hold or ruleset; never git add -A; commit as Joe Harris; no session labels in durable artifacts. Owner whole-diff review waived for this PR (owner decision 2026-12-05); bot SHIP and required checks still apply.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-05T23:45:14Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "84d20e7d650140bbaa077089deff570f",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    }
+  ]
+}
