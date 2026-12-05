@@ -1,6 +1,13 @@
 {
   "batches": {},
   "items": {
+    "omp19-read-range-phantom-line-20261205": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Stop crediting a phantom line after a trailing newline in omp 19 read results"
+    },
     "omp19-reviewer-tool-roster-20261205": {
       "claim": null,
       "needs": [],
