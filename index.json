@@ -152,6 +152,13 @@
       "status": "open",
       "title": "Validate the reviewer's verdict with OMP's strict output schema and delete the hand-built JSON reply contract"
     },
+    "oracle-template-consumer-dispatch-check-20261030": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Measure whether a consumer-side dispatch check in the review templates catches dropped values, and add it only if it does"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],
