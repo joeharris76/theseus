@@ -1,0 +1,218 @@
+name: omp-pin-bump
+
+on:
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: omp-pin-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Prepare an omp pin bump
+    if: github.repository == 'joeharris76/theseus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      state: ${{ steps.prepare.outputs.state }}
+      version: ${{ steps.prepare.outputs.version }}
+      base: ${{ steps.prepare.outputs.base }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check the latest stable omp build against the pin with the locked reviewer
+        id: prepare
+        env:
+          OUT_DIR: ${{ runner.temp }}/omp-bump
+        run: |
+          set -euo pipefail
+          base="$(git rev-parse HEAD)"
+          echo "base=${base}" >> "$GITHUB_OUTPUT"
+          THESEUS="$(python3 -I -S src/theseus_reviewer/bootstrap.py install --repo . --commit "$base")"
+          "$THESEUS" omp-bump prepare \
+            --policy .github/review.yml \
+            --omp-config .github/review-omp-config.yml \
+            --fixtures tests/fixtures/reviewers/omp_candidate \
+            --out-dir "$OUT_DIR"
+
+      - name: Report the candidate
+        if: always() && steps.prepare.outputs.state != ''
+        env:
+          OUT_DIR: ${{ runner.temp }}/omp-bump
+          STATE: ${{ steps.prepare.outputs.state }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          {
+            echo "## omp ${VERSION}: ${STATE}"
+            echo
+            echo '```'
+            cat "$OUT_DIR/detail.txt"
+            echo '```'
+            if [ -f "$OUT_DIR/pr-body.md" ]; then
+              cat "$OUT_DIR/pr-body.md"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the candidate detail for the tracking issue
+        if: always() && steps.prepare.outputs.state == 'red'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: omp-bump-detail
+          path: ${{ runner.temp }}/omp-bump/detail.txt
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Hand the prepared bump to the pull request job
+        if: steps.prepare.outputs.state == 'ready'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: omp-bump
+          path: |
+            ${{ runner.temp }}/omp-bump/policy.yml
+            ${{ runner.temp }}/omp-bump/pr-body.md
+          retention-days: 7
+          if-no-files-found: error
+
+  open-pr:
+    name: Open the omp pin bump pull request
+    needs: bump
+    if: github.repository == 'joeharris76/theseus' && needs.bump.outputs.state == 'ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the prepared bump
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: omp-bump
+          path: ${{ runner.temp }}/omp-bump
+
+      - name: Open the bump pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT_DIR: ${{ runner.temp }}/omp-bump
+          VERSION: ${{ needs.bump.outputs.version }}
+          PREPARED_BASE: ${{ needs.bump.outputs.base }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9._-]+)?$ ]]; then
+            echo "refusing a version that is not a release number: ${VERSION}" >&2
+            exit 1
+          fi
+          if [ "$(git rev-parse HEAD)" != "$PREPARED_BASE" ]; then
+            echo "main changed after candidate validation; rerun preparation before publishing." >&2
+            exit 1
+          fi
+          BRANCH="chore/omp-pin-${VERSION}"
+          existing="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=all&base=main&head=${GITHUB_REPOSITORY%%/*}:${BRANCH}&per_page=100" | jq 'add')"
+          if [ "$(jq 'length' <<<"$existing")" != 0 ]; then
+            echo "A pull request for ${BRANCH} already exists; nothing to open."
+            exit 0
+          fi
+          if git show-ref --verify --quiet "refs/remotes/origin/${BRANCH}"; then
+            echo "Refusing to overwrite an existing branch without a pull request." >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          cp "$OUT_DIR/policy.yml" .github/review.yml
+          git add .github/review.yml
+          git commit -m "chore: pin omp ${VERSION}"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" push origin "$BRANCH"
+          PR="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls" \
+            -f title="chore: pin omp ${VERSION}" -F body=@"$OUT_DIR/pr-body.md" \
+            -f base=main -f head="$BRANCH" --jq .number)"
+          older="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&per_page=100" |
+            jq -r --arg repo "$GITHUB_REPOSITORY" --arg version "$VERSION" '
+              def release: capture("^(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)$") |
+                [.major, .minor, .patch] | map(tonumber);
+              add[] |
+              select(.user.login == "github-actions[bot]") |
+              select((.head.repo.full_name | ascii_downcase) == ($repo | ascii_downcase)) |
+              select(.head.ref | startswith("chore/omp-pin-")) |
+              select((.head.ref | ltrimstr("chore/omp-pin-") | release) < ($version | release)) |
+              .number')"
+          for OLD_PR in $older; do
+            gh pr close "$OLD_PR" --repo "$GITHUB_REPOSITORY" \
+              --comment "Superseded by #${PR}, which proposes omp ${VERSION}."
+          done
+          gh workflow run review-verdict.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f pr="$PR" -f head="$(git rev-parse HEAD)" -f reason="omp pin bump"
+
+  track:
+    name: Track a red candidate in one issue
+    needs: bump
+    if: always() && github.repository == 'joeharris76/theseus' && needs.bump.outputs.state != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Fetch the candidate detail
+        if: needs.bump.outputs.state == 'red'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: omp-bump-detail
+          path: ${{ runner.temp }}/omp-bump-detail
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.bump.outputs.state }}
+          VERSION: ${{ needs.bump.outputs.version }}
+          DETAIL: ${{ runner.temp }}/omp-bump-detail/detail.txt
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TITLE="omp pin bump candidate is red"
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"${TITLE}\" in:title" --json number,title |
+            jq -r --arg title "$TITLE" '[.[] | select(.title == $title)][0].number // empty')"
+          if [ "$STATE" = red ]; then
+            body="$(mktemp)"
+            {
+              echo "The scheduled omp pin bump checked omp ${VERSION}. Its compatibility check is red, so no pin pull request was opened, and the pin stays where it is."
+              echo
+              echo "Latest run: ${RUN_URL}"
+              echo
+              echo "Failing checks:"
+              echo
+              echo '```'
+              grep -E '^\s*(FAIL|- |partial:|result:)' "$DETAIL" || cat "$DETAIL"
+              echo '```'
+              echo
+              echo "This issue closes when a run finds a candidate ready or the pin current."
+            } > "$body"
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$body"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+              --comment "The omp pin bump is ${STATE} for omp ${VERSION}: ${RUN_URL}"
+          fi
