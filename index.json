@@ -222,17 +222,12 @@
       "title": "Move Theseus's own omp pin to the omp 19 build BenchBox lands"
     },
     "own-reviewer-lock-0-3-0-20261205": {
-      "claim": {
-        "expires_at": "2026-12-06T21:20:53Z",
-        "generation": "792f4a24dea24792a52eab00db7cecba",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b"
-      },
+      "claim": null,
       "needs": [
         "release-0-3-0-20261205"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Lock Theseus's own reviewer to 0.3.0"
     },
     "pr-open-bypassed-by-raw-gh-pr-create-20261101": {
