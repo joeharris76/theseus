@@ -76,10 +76,15 @@
       "title": "Stop crediting a phantom line after a trailing newline in omp 19 read results"
     },
     "omp19-reviewer-tool-roster-20261205": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-06T17:47:46Z",
+        "generation": "82065f8eae644d6189f18ce8e4d5fb92",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Keep the reviewer tool roster to read, grep and glob on omp 19"
     },
     "oracle-classify-on-gateway-host-20261025": {
