@@ -20,6 +20,14 @@
       "op": "create",
       "op_id": "5549363a859642a18cf853814cde7e2b",
       "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:33Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "d9334513640d4aa88411b80141f01f09",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
 }
