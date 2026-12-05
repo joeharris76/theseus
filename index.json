@@ -180,6 +180,13 @@
       "status": "open",
       "title": "A delayed stale-head event must not cancel the live head's review run: fix the example caller's concurrency and prove it"
     },
+    "oracle-withdrawal-cited-read-set-all-callers-20261101": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Pass the read set to every withdrawal_cited caller"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],

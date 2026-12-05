@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "Decision gate: the maintainer decides whether the parameter becomes required (callers must supply it) or whether report.py receives the read set from the plan; if report.py cannot obtain a read set at that point, the item records why and the check stays in protocol/evidence only. Decided before the edit.",
+    "Verify: every call to withdrawal_cited passes a read set, or the parameter is required and a call without one fails type checking and tests.",
+    "Verify: a test fails if a withdrawal citing a path outside the read set is accepted on any caller path, including report.effective_status for a forced review; it fails when the read-set argument is removed again.",
+    "Negative check: a withdrawal citing a path that was read, at a line that was returned, is still accepted; a withdrawal with no citation is still rejected; existing tests in tests/unit/reviewer/test_citation_paths.py and test_protocol.py keep passing without edits to their expectations.",
+    "Guardrail: no change to the verdict decision rules, retry budgets or evidence policy beyond making the existing check unskippable."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-withdrawal-cited-read-set-all-callers-20261101) on 2026-12-05. Found after BenchBox #3836, which made withdrawal_cited require the cited path to be in the reviewer's read set while only the runner passed it. At filing the other callers were report.py:349, attempts.py and protocol.contradiction under the former _project/scripts/oracle_reviewers; in Theseus origin/main 9588ca8 the remaining no-read-set call is report.py:700 (effective_status) and the protocol caller at protocol.py:790 passes the read set.",
+  "description": "evidence.withdrawal_cited(evidence_text, read=None) (src/theseus_reviewer/evidence.py:442) requires the cited path to be in the reviewer's read set only when `read` is given. protocol.py:790 passes it; report.effective_status (report.py:700) calls it with no read set, so there it only checks that some line citation exists. That is safe today only because mark_citations has already demoted unread withdrawals before report.py runs (protocol.py:897); a reordering would silently accept an uncited withdrawal. Make the read set required (or pass it from every caller) so the check cannot be skipped by omission.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/evidence.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/protocol.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/report.py",
+    "https://github.com/joeharris76/theseus/blob/main/tests/unit/reviewer/test_citation_paths.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:43Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "288844988f34407ba2f5db56f9105b2c",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
