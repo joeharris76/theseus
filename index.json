@@ -47,7 +47,7 @@
         "own-chains-drop-google-20261205"
       ],
       "priority": "medium",
-      "status": "open",
+      "status": "blocked",
       "title": "Switch Theseus's own fallback chains to GPT-6.2"
     },
     "own-omp-pin-19-20261205": {
