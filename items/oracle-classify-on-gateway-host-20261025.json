@@ -1,0 +1,29 @@
+{
+  "acceptance": [
+    "Decision gate: before any design, the owner decides whether to build this, based on a recorded 14-day measurement of how often default-classified local reviews choose a different bucket from CI's (a quarter of PRs or more favours building) or on an explicit owner ruling that runner key exposure matters; the measurement or ruling is recorded first.",
+    "Decision gate: the owner approves any new host service or endpoint before it is built; the 2026-10-26 ruling to keep the TypeSafe key in the Mac keychain and the Claude cloud environment stands until the owner changes it.",
+    "Verify: if built, CI and local classification both come from the host, review-verdict.yml and review.yml no longer pass TYPESAFE_API_KEY to runner jobs, and a local review without a key gets the same bucket as CI for the same patch (hermetic integration test using fake services, then one observed run).",
+    "Negative check: with the host unreachable, classification behaves exactly as today (key path, then classifier fallback, then unavailable bucket) and no review is skipped or downgraded silently; a test fails if the fallback is removed.",
+    "Negative check: no change to bucket semantics, gate-path forcing or the 0.60 step-down rule (docs/consumer-policy.md:61) in the same change.",
+    "Guardrail: Theseus never inspects consumer CI and fails closed (ADR 0001); classification must not trust consumer-supplied answers. Do not build a host endpoint before the decision gate is passed. Tests use fake omp, Jev and GitHub only and make no live model or paid call."
+  ],
+  "context": "Moved from BenchBox tracker (oracle-classify-on-gateway-host-20261025) on 2026-12-05. Deferred from the 2026-10-25 review job-structure proposal. Owner ruling 2026-10-26 (Q17): keep the TypeSafe key in the Mac keychain and in the Claude cloud environment instead of serving classification from the gateway host; together with 'pend without classification' and 'block until the review can run', the key must be present wherever make pr-open runs. The item stayed deferred behind a measure-or-decide gate. Its two earlier prerequisites (a single review verdict job and local pre-PR review) have landed; Theseus now has src/theseus_reviewer/local.py and the single review job in review.yml. The merge freeze noted on 2026-10-27 was lifted the same day and no longer applies. Upstream blocker recorded earlier: omp auth-gateway does not serve judge-kind models (tracked as the legacy item oracle-jev-gateway-gap, not moved with this one). The legacy BenchBox location of the classifier (_project/scripts/oracle_reviewers/jev.py) was replaced by Theseus jev.py.",
+  "description": "Review size classification (the template and bucket choice) calls TypeSafe directly. In joeharris76/theseus at origin/main (v0.2.28, 9588ca8), src/theseus_reviewer/jev.py:43-48 reads TYPESAFE_API_KEY and refuses when it is unset; .github/workflows/review-verdict.yml:54 and the reusable review.yml (lines 379-451) hand the secret to the runner jobs; src/theseus_reviewer/local.py:591 takes it from the environment or the Mac keychain. A local review without a key cannot reproduce CI's bucket choice and falls back to the policy's unavailable bucket or the OpenAI Decisions fallback (docs/consumer-policy.md:61). Serving classification from the gateway host would take the key off runners and give local and cloud reviews CI's buckets. Upstream constraint: omp auth-gateway does not serve judge-kind models, so the host would need its own endpoint. This is a deferred option, not committed work.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/jev.py",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/local.py",
+    "https://github.com/joeharris76/theseus/blob/main/docs/consumer-policy.md",
+    "https://github.com/joeharris76/theseus/blob/main/docs/gateway-host.md",
+    "https://github.com/joeharris76/theseus/blob/main/docs/decisions/0001-separation-of-concerns.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:13Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "46e902fcac174c6080042d22658188e2",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

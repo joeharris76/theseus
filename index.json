@@ -75,6 +75,13 @@
       "status": "open",
       "title": "Keep the reviewer tool roster to read, grep and glob on omp 19"
     },
+    "oracle-classify-on-gateway-host-20261025": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Serve review size classification from the gateway host so runners and authors need no TypeSafe key"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],
