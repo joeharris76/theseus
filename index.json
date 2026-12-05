@@ -1,6 +1,13 @@
 {
   "batches": {},
   "items": {
+    "catalog-check-names-removed-provider-20261205": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Make the model-catalog check say when a whole provider is gone from the omp build"
+    },
     "omp19-read-range-phantom-line-20261205": {
       "claim": null,
       "needs": [],

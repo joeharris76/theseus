@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "A unit test with a catalog lacking a whole routed provider asserts one failure line naming the provider and the remedy; a catalog lacking one model of a present provider still reports that model.",
+    "Lint, format and tests pass; the PR merges with a bot SHIP."
+  ],
+  "context": "Owner decisions 2026-12-05 (choice dialog): remove every google-antigravity model from the review chains, no replacement; stop Antigravity traffic now via the host deny-list and log out of the broker's google-antigravity account; remove it from the shared agent-execution skill tables too, leave antigravity-cli alone; omp 19 tool roster: pass --no-tools only when the pinned omp is 19.2.0 or later; read-range phantom line: fix in Theseus and file an upstream omp issue; release Theseus as 0.3.0 (owner chose the version), agent authorized to cut, publish and promote it; GPT-6.2 like for like (gpt-6.1-sol->gpt-6.2-sol, gpt-6-astra->gpt-6.2-astra, same efforts, keep gpt-6-luna), Terra stays out of the review chains until a review-eval baseline exists (OpenAI positions it away from complex coding; same Codex allowance so no fallback value; higher restriction-circumvention rate in its system card); a red bump run opens or updates one tracking issue and the catalog check names a removed provider; Theseus gets its own daily omp-pin-bump workflow; owner whole-diff review waived for these Theseus PRs: #140, the omp-19 fixes, the 0.3.0 release, the GPT-6.2 config, the tracker config, the catalog message, the bump workflow and the own pin bump. Bot SHIP, green required checks and (for workflow/policy/lock changes) an independent fresh-context agent review still apply.",
+  "description": "When omp dropped google-antigravity, the candidate check only said 'the model catalog does not list <model>' for four models, which hid the cause for three weeks. When none of a routed provider's models is in the catalog, the check should name the provider and say to remove it from the chains.\nGuardrails: never bypass a check, gate, hold or ruleset; never push to a default or protected branch; never git add -A; commit as the human identity (Joe Harris); durable artifacts carry no session or work-item labels. Keep the check red in that case; only the message changes.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-05T15:55:59Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "8e8307c98f30433b86702cfc5cf7961c",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    }
+  ]
+}
