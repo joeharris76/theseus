@@ -137,15 +137,26 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          outside_pin() {
+            awk '/^omp:/ {skip = 1; next} skip && /^[^[:space:]#]/ {skip = 0} !skip' "$1"
+          }
+          if ! cmp -s <(outside_pin .github/review.yml) <(outside_pin "$OUT_DIR/policy.yml"); then
+            echo "the prepared policy changes more than the omp pin; refusing to open it." >&2
+            exit 1
+          fi
           git checkout -b "$BRANCH"
           cp "$OUT_DIR/policy.yml" .github/review.yml
           git add .github/review.yml
           git commit -m "chore: pin omp ${VERSION}"
           AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" push origin "$BRANCH"
-          PR="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls" \
+          if ! PR="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls" \
             -f title="chore: pin omp ${VERSION}" -F body=@"$OUT_DIR/pr-body.md" \
-            -f base=main -f head="$BRANCH" --jq .number)"
+            -f base=main -f head="$BRANCH" --jq .number)"; then
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" push origin --delete "$BRANCH"
+            echo "the pull request could not be opened; removed ${BRANCH} so the next run can retry." >&2
+            exit 1
+          fi
           older="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&per_page=100" |
             jq -r --arg repo "$GITHUB_REPOSITORY" --arg version "$VERSION" '
               def release: capture("^(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)$") |
@@ -160,6 +171,7 @@ jobs:
             gh pr close "$OLD_PR" --repo "$GITHUB_REPOSITORY" \
               --comment "Superseded by #${PR}, which proposes omp ${VERSION}."
           done
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
           gh workflow run review-verdict.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f pr="$PR" -f head="$(git rev-parse HEAD)" -f reason="omp pin bump"
 
