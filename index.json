@@ -138,6 +138,13 @@
       "status": "open",
       "title": "Decide shared-credential concurrency and whether a later pending review voids a stand-in; document both"
     },
+    "oracle-signed-presubmission-verdict-20261025": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Decide whether a signed pre-submission review verdict from a trusted host should count towards review-gate"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],
