@@ -1,10 +1,11 @@
 {
   "acceptance": [
-    "Decision gate: before any code, the owner decides (via the choice dialog) whether an owner adjudication may rule on any finding open on the latest review record's head, escalated or not, and whether MAINTAIN is also allowed. Record the choice in this item.",
+    "Decision gate: before any code, the owner decides (via the choice dialog) whether an owner adjudication may rule on any finding open on the latest review record's head, escalated or not, and whether MAINTAIN is also allowed. Also decide whether the wider rule applies to findings on .review-promotion/ paths that hold a pull request under RELEASING.md's rollout rule (ruling_problem is shared by cli.py and the gate in review_check.py). Record the choice in this item.",
     "Verify: a deterministic replay of the #4674 sequence (D1 withdrawn on aad5999, D10 raised on b5eca14, owner WITHDRAW D10 on b5eca14) withdraws D10 in the next verdict without a dispute round, and the verdict cites the ruling.",
     "Negative check: an author comment, an edited comment, a non-attester, a ruling for a head other than the latest record's head, a finding id not open on that record, and a ruling on a closed or merged PR are each refused with a named reason; a Critical or High finding withdrawn this way is recorded with the owner's reason in the record.",
     "Guardrail: fail closed on any unreadable record; no author-controlled path settles a finding; no matching by text similarity; do not implement the suppression of re-raised withdrawn findings here (separate item).",
-    "Verify: merged in Theseus with a hosted SHIP and an independent review on the exact head, released; BenchBox adopts it through an ordinary lock PR."
+    "Verify: docs/consumer-policy.md (Disputing a finding) and RELEASING.md (rollout check step 3) state the new adjudication scope; a gate test shows the .review-promotion/ hold is settled exactly as the owner decided.",
+    "Verify: merged in Theseus with a hosted SHIP and an independent review on the exact head, and released; BenchBox adoption is an ordinary BenchBox lock update outside this item."
   ],
   "context": "Moved from BenchBox tracker (theseus-owner-ruling-not-carried-to-reraised-finding-20261205) on 2026-12-05. Observed on BenchBox #4674 (review-verdict run 47467287361) and on Theseus #134 (D4). BenchBox develop has locked Theseus 0.2.28 since #4674 (81f8785). Re-checked 2026-12-05: ruling_problem on origin/main still requires an escalated finding or a claimed prior. Cost of the current behavior: one extra Dispute round, 1-4 hours under an Actions backlog. The owner choice on scope (any open finding on the latest head versus escalated only; MAINTAIN allowed or not) is still open.",
   "description": "On BenchBox #4674 the owner withdrew D1 (intermediate Theseus commits trusted to the main-review-gate ruleset) on head aad5999. After the next push (b5eca14) the hosted reviewer raised the same defect as D10. The owner's 'Review adjudication: WITHDRAW D10' was refused by the plan (\"D10 is not escalated and is not a claimed prior\", review-verdict run 47467287361), so the owner had to post a Dispute and wait for another review round (1-4 hours under the Actions backlog). The same happened on Theseus #134 (D4).\n\nCurrent code on origin/main 9588ca8: `protocol.ruling_problem` (src/theseus_reviewer/protocol.py:492-509) accepts a ruling only if the finding is open on the latest record's head under a blocking decision AND (escalated OR a claimed prior, i.e. its title starts with CLAIMED_TITLE_PREFIX). docs/consumer-policy.md:365 documents that an adjudication on any other finding changes nothing.\n\nThis item covers only the adjudication path. Suppressing a finding that restates a withdrawn one is owned by theseus-withdrawn-finding-reraised-each-round-20261126; a claimed prior that stays open after withdrawal is theseus-claimed-prior-survives-withdrawal-20261118.",
@@ -19,6 +20,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "fafe85cd01b14711bfdc285e1cb113eb",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T17:12:59Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "040a52cfdd5442748cfb3c1e2fcd3c39",
       "session_id": "96083f528035407b86830a211a5b3ac6"
     }
   ]
