@@ -110,6 +110,13 @@
       "status": "open",
       "title": "Reviewer failed a PR on code it did not change, and a 'Dispute:' comment did not start a re-judgement"
     },
+    "oracle-gate-bridge-noop-runs-hold-runner-slots-20261101": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Measure whether review-gate bridge runs are still mostly no-ops that wait for a runner"
+    },
     "own-chains-drop-google-20261205": {
       "claim": null,
       "needs": [],
