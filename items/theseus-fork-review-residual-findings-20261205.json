@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "Decision gate: before changing finding 1, the owner decides whether any automatic retry may review a fork head the maintainer did not name (it changes who can spend review quota on a fork). Record the decision in this item; if the owner says no, finding 1 is closed as kept-by-design with that note.",
+    "Decision gate: each change to gate, receipt, dedup or posting code gets an independent fresh-context review of the exact final head (Theseus CONTRIBUTING.md) before merge.",
+    "Verify: Theseus unit tests cover a single `latest_state` read per fork per sweep, and an OSError during the state read on a reopened fork falling back to the fork status instead of ending the plan with an error.",
+    "Verify: if finding 1 is implemented, a test shows a fork stateless retry runs only under the maintainer's original head-bound request and that the outcome is the review of that exact head.",
+    "Verify: `uv run -- ruff check .`, `ruff format --check .` and the focused pytest suites pass; theseus-review[bot] returns SHIP on the final head; the change ships in a Theseus release.",
+    "Negative check: no non-maintainer event (author comment, workflow_dispatch not bound to the named head, sweep dispatch for a head nobody requested) triggers a review of a fork head; an unreadable state fails closed to the fork status, never to a review.",
+    "Guardrail: work in a Theseus worktree; follow Theseus CONTRIBUTING.md and RELEASING.md; no `pull_request_target` checkout of candidate code; no explanatory comments or docstrings; no agent attribution."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-fork-review-residual-findings-20261205) on 2026-12-05. Created 2026-12-05 from the independent reviews of Theseus #137 (maintainer-requested fork reviews, merged 983d04a, released in 0.2.27 and 0.2.28). The findings were P3 and optional, so #137 shipped without them. Re-checked against origin/main 9588ca8 on 2026-12-05: all three still apply. BenchBox adopts a Theseus release through an ordinary lock-promotion PR (BenchBox develop locks 0.2.28 since #4674); that adoption is routine and is not tracked here. Do not race another session's lock promotion PR in BenchBox.",
+  "description": "Independent reviews of joeharris76/theseus #137 (merged 983d04a, released in 0.2.27 and 0.2.28) left three optional P3 findings in src/theseus_reviewer/cli.py. All three are still present on origin/main at 9588ca8.\n1. A stateless retry is never run for a fork. After a base change `_state_after_base_change` returns None, the sweep dispatches with `sweep.STATELESS_RETRY_REASON`, and `_maintainer_requested` (cli.py:586-591) refuses that reason, so the run only posts the fork status and a maintainer must comment `/review <sha>` again.\n2. The sweep reads a reviewed fork's state twice per run: `github.latest_state` in the fork filter (cli.py:2556-2557) and again inside `_retry_reason` (cli.py:2286), doubling artifact listing and download calls.\n3. `_state_covers_head` (cli.py:623-627) and the plan-path `latest_state` read (cli.py:830-832) catch GitHubError, KeyError and ValueError but not OSError, so an artifact read error on a reopened fork ends the plan with an error instead of falling back to the fork status. (The sweep loop at cli.py:2584 already catches OSError.)\n\nProposed change: pass the fetched state through the sweep; catch OSError where a fallback exists; decide whether a fork stateless retry should run under the maintainer's original head-bound request. Each may instead be closed by recording why it stays.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/137",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/cli.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:03Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "8a570e864ae84315a09f320c479e603d",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
