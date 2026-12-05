@@ -1,0 +1,33 @@
+{
+  "acceptance": [
+    "Decision gate: before design, confirm on Theseus's currently pinned omp build whether its auth-gateway can serve an allow-listed API-key provider; if not, the upstream OMP change is a prerequisite and this item waits on it (record the finding here). The owner decides which providers may be opted in and that an API-key model is only ever a fallback, never primary.",
+    "Verify: gateway-clients grants an API-key provider only when the operator opts it in and the broker holds a key for it; otherwise it is excluded with a reason that names the missing key, distinct from `no logged-in broker account` (tests).",
+    "Verify: gateway-providers reports the API-key provider's routed, granted and served state and reason; subscription providers' rows and account pins are unchanged (tests).",
+    "Verify: generated reviewer HOMEs carry model metadata (context window, max output, thinking levels) for the opted-in provider's models and capacity sizing uses it (tests).",
+    "Verify (local): `theseus local-review` reviews through the local gateway client with a model on the API-key provider, including as a fallback after a subscription model is unavailable (smoke_wheel scenario against fake OMP and gateway).",
+    "Verify (cloud): the same review succeeds through the cloud gateway path with REVIEW_GATEWAY_URL and REVIEW_CLOUD_GATEWAY_TOKEN (smoke scenario).",
+    "Verify (GitHub): a hosted review attempt is served by the API-key provider through the gateway and the review status reports the model used (hosted-workflow test with a fake gateway).",
+    "Negative check: a captured `credit balance is too low` 400 and a missing key each mark the provider unavailable for the run; the review degrades and falls back, and is never failed or blocking because of it (tests with captured payloads).",
+    "Negative check: no key text (including `sk-ant-` patterns) reaches logs, captures, artifacts, review bodies or statuses (redaction test).",
+    "Verify: docs/gateway-host.md, docs/local-review.md and docs/hosted-workflows.md describe setup for each scenario, including any required OMP version.",
+    "Verify: merged to Theseus main with hosted SHIP, green required checks and independent review SHIP on the final head, recorded here.",
+    "Guardrail: never print, log or commit an API key; never read ~/.omp/agent/models.yml directly; an API-key provider is never primary and never a way to fail or block a review."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-api-key-providers-local-cloud-github-20261110) on 2026-12-05. This is the Theseus-side prerequisite for BenchBox's review-anthropic-api-fallback-provider-20261109 (BenchBox adoption; that item was merged into this one on 2026-11-11, so BenchBox adopts through a lock promotion once this ships). Verified 2026-11-11 on a pinned omp 18.16.0 broker and gateway: the gateway serves only broker-backed built-in providers and ignores custom providers from the gateway HOME's models.yml, so an upstream OMP change comes first if still true on the current pin. Related, not duplicates: review-provider-loss-resilience-20261106 (BenchBox); Theseus items own-chains-drop-google-20261205 and own-chains-gpt-6-2-20261205 change Theseus's own chains only; own-omp-pin-19-20261205 changes the omp pin, so re-check the gateway capability after it.",
+  "description": "Theseus reviews can use only providers with a broker OAuth login (subscriptions). Support OMP providers that authenticate with an API key, such as an Anthropic API account billed by credits, as reviewer models and fallbacks in all three review scenarios. At origin/main (9588ca8, v0.2.28) no API-key provider support exists: gateway-clients (src/theseus_reviewer/candidate_chain.py:313, cli.py:3044) grants only providers the broker holds a login for.\n\nAll three scenarios reach models through the OMP auth-gateway:\n- Local: `theseus local-review` with ~/.omp/review-gateway/local-client.token against http://127.0.0.1:4000 (docs/local-review.md).\n- Cloud: a cloud session (THESEUS_EPHEMERAL_CLONE=1 or REVIEW_CLOUD_GATEWAY_TOKEN) using REVIEW_GATEWAY_URL plus REVIEW_CLOUD_GATEWAY_TOKEN through the loopback proxy to the tailnet-only gateway.\n- GitHub: the hosted review workflows using the gateway (docs/hosted-workflows.md).\n\nOwner request (2026-11-09): add anthropic-api as a fallback after the subscription anthropic/... model in every Claude chain, never as primary. Prerequisite found on a pinned omp 18.16.0: the gateway serves only broker-backed built-in providers and ignores custom providers from the gateway HOME's models.yml, so an upstream OMP gateway change may be needed first; re-check on the omp version Theseus now pins before designing.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/docs/gateway-host.md",
+    "https://github.com/joeharris76/theseus/blob/main/docs/local-review.md",
+    "https://github.com/joeharris76/theseus/blob/main/docs/hosted-workflows.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:53Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "e02bf80cffcb4bd38cc09d3d3232ce29",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

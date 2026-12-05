@@ -262,6 +262,13 @@
       "status": "open",
       "title": "Theseus: resolve the three known exceptions to ADR 0001 (consumer domain text in templates, the member schema name, consumer names in general docs)"
     },
+    "theseus-api-key-providers-local-cloud-github-20261110": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Theseus: support API-key-backed OMP providers in local, cloud and GitHub-hosted reviews"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],
