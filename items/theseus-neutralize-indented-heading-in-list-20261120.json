@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: before changing code, confirm the bypass on current Theseus main by rendering the probe through `gh api markdown --method POST -f mode=gfm`. If GitHub no longer renders it as a heading, close the item as not-needed with that rendered output as evidence.",
+    "Verify: every probe is rendered through `gh api markdown` (gfm) on the neutralize output, embedded after a list item and inside `report._item`'s assembled body; cover 4-space, 8-space and tab indents, nested list and quote containers, and setext underlines under an indented line. None may render <h1>-<h6>.",
+    "Verify: regression tests in Theseus pin the escape; the change ships in a Theseus release.",
+    "Negative check: briefs without such lines render byte-for-byte as before (golden fixtures unchanged); fenced code, the reference escape and CR handling from #102 behave as before; a `#` that is not followed by a space or end of line is not escaped.",
+    "Guardrail: change only layout.neutralize's heading escape; the extra escape costs at most a visible backslash in indented code; the PR needs a hosted SHIP and an independent review of the exact head. BenchBox adopts the release through an ordinary lock PR."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-neutralize-indented-heading-in-list-20261120) on 2026-12-05. Found 2026-11-20 by independent review of Theseus PR #102 (08ed67d); the same gap exists on the prior main. Re-checked on origin/main 9588ca8 on 2026-12-05: `_HEADING` is unchanged. The BenchBox-side step is only an ordinary lock promotion once a Theseus release contains the fix; Theseus's own self-lock is likewise a routine follow-up.",
+  "description": "Found by independent review of Theseus PR #102; still present on origin/main 9588ca8. `_HEADING` in src/theseus_reviewer/layout.py:42 allows at most 3 spaces of indent, but inside a list item a `#` indented 4 or more spaces is still a heading. GitHub's renderer turns `x\\n\\n    # h\\n- a\\n\\n    # h2` into `<h1>h2</h1>`, which breaks neutralize's promise that model text cannot start a heading. Fix in the same spirit as the reference escape: escape a line-start `#` after the container prefix at any indent (a visible backslash in indented code is acceptable), and pin it with render-checked tests.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/102",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/layout.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:14Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "0166b8008bb048f182b92e18b40d99ab",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

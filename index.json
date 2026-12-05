@@ -335,6 +335,13 @@
       "status": "blocked",
       "title": "Log proven pre-existing review findings as known defects instead of blocking, except Critical (parked; store location to be re-decided)"
     },
+    "theseus-neutralize-indented-heading-in-list-20261120": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Theseus neutralize: a heading indented 4+ spaces inside a list item still renders as a heading"
+    },
     "theseus-trusted-candidate-evaluator-20261109": {
       "claim": null,
       "needs": [],
