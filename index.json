@@ -29,6 +29,15 @@
       "status": "open",
       "title": "Remove the Google Antigravity models from Theseus's own reviewer fallback chains"
     },
+    "own-reviewer-lock-0-3-0-20261205": {
+      "claim": null,
+      "needs": [
+        "release-0-3-0-20261205"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Lock Theseus's own reviewer to 0.3.0"
+    },
     "release-0-3-0-20261205": {
       "claim": null,
       "needs": [
