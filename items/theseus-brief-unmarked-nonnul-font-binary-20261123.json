@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "Decision gate: before any code, the owner (or the implementer with the owner's sign-off) decides whether the case is worth code. Search consumer history (BenchBox and Theseus pull requests) for a font that git called binary with no NUL in the first 8000 bytes. If none exists and none can be built from a real font, drop this item with that evidence recorded.",
+    "Decision gate: if kept, choose between passing the workspace (or a precomputed NUL set from the plan step) into compose_brief, and recording `binary_nul` in the plan at plan time and marking from that.",
+    "Verify: a test with an unprotected `.woff2` that has no NUL head and a binary notice shows the brief marks it with the binary mark and the note.",
+    "Negative check: a trace without a whole-file read of that font is still rejected; an unprotected font with a NUL head stays unmarked and exempt.",
+    "Verify: briefs with no binaries render byte-for-byte as before (golden fixtures unchanged) and the worst-case brief-size bound (_rendered_brief_bytes) still bounds the real brief.",
+    "Guardrail: do not change evidence.required_files, coverage.evaluate or the font-only exemption; only the brief may change.",
+    "Verify: released in a Theseus version; consumers adopt by lock promotion."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-brief-unmarked-nonnul-font-binary-20261123) on 2026-12-05. Filed 2026-11-23 from the independent review of Theseus #105 (0d438388). Re-checked 2026-12-05: cli.py _binary_required still exempts every unprotected font and compose_brief still takes no workspace. No consumer evidence of the case has been found yet; the BenchBox-side history search is part of the first decision gate.",
+  "description": "Theseus v0.2.18 (#105) marks required files that the staged diff shows only as a binary notice `[binary: read this exact path once]`. cli._binary_required (src/theseus_reviewer/cli.py:1748, origin/main 9588ca8) treats every unprotected font (is_binary_candidate) as exempt and leaves it unmarked, while evidence.required_files exempts a font only when has_nul_head is also true. An unprotected font that git reports as binary but whose first 8000 bytes hold no NUL is therefore still required, with every line read, yet carries no mark or guidance. compose_brief (cli.py:1763) has no workspace path, so it cannot run the NUL probe. The gap costs only guidance, never a wrong decision: the check fails closed. Real fonts almost always contain NUL bytes. The independent review of #105 at 0d438388 noted this and did not raise it as a finding.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/105",
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/cli.py"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:29:55Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "4ad5bc25b69a466d9a69fe5fa02a2759",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
