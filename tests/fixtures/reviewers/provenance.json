@@ -82,6 +82,11 @@
       "redaction": "pattern scan finds no token, gateway host or URL, or operator home path; no credential-shaped value present",
       "source": "captured from the pinned omp 18.13.3 build against the loopback replay chain; upstream provider turns are hand-built stubs that read a file bare, with a line range, raw, raw with a range and as part of a multi-path read, every later event is build output"
     },
+    "omp_candidate/read_lines_omp19.jsonl": {
+      "origin": "captured",
+      "redaction": "pattern scan finds no token, gateway host or URL, or operator home path; no credential-shaped value present",
+      "source": "captured from the omp 19.4.4 release build against the loopback replay chain with omp-candidate-check --capture-dir; upstream provider turns are hand-built stubs that read a file bare, with a line range, raw, raw with a range, a file with lone carriage returns and a file with a line over 768 columns (bare, ranged and raw), every later event is build output"
+    },
     "omp_candidate/roster_breach.jsonl": {
       "origin": "captured",
       "redaction": "pattern scan finds no token, gateway host or URL, or operator home path; no credential-shaped value present",

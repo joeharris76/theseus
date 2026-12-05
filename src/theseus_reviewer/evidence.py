@@ -23,6 +23,7 @@ OMP_READERS = frozenset({"read", "grep"})
 _CHUNK = r"(?:L?\d+(?:(?:-|\.\.)(?:L?\d+)?|\+L?\d+)?|-\d+)"
 _RANGES = rf"{_CHUNK}(?:,:?{_CHUNK})*"
 OMP_SELECTOR = re.compile(rf":(?:raw(?::{_RANGES})?|{_RANGES}(?::raw)?)$")
+_RAW_RANGES = re.compile(rf":raw:(?P<after>{_RANGES})$|:(?P<before>{_RANGES}):raw$")
 ARCHIVE_EXTENSIONS = (
     "tar.gz|tar.bz2|tar.xz|tar.zst|tar.z|tar|tgz|tbz2|tbz|txz|tzst|zip|jar|war|ear|apk|whl|ipa|xpi|vsix|nupkg|cbz"
     "|rar|cbr|7z|iso|cab|cpio|rpm|ar|a|lib|deb|lzh|lha|arj|asar|gz|bz2|xz|zst|z|lzma"
@@ -184,6 +185,36 @@ def _archive_container(part: str) -> str | None:
     return match.group("container")
 
 
+def _raw_request(path: str) -> tuple[tuple[int, int | None], ...] | None:
+    match = _RAW_RANGES.search(path)
+    if match is None:
+        return None
+    spans: list[tuple[int, int | None]] = []
+    for chunk in (match.group("after") or match.group("before")).replace(":", "").replace("L", "").split(","):
+        if chunk.startswith("-"):
+            return None
+        if "+" in chunk:
+            start, count = chunk.split("+")
+            spans.append((int(start), int(start) + int(count) - 1))
+        else:
+            start, dash, end = chunk.replace("..", "-").partition("-")
+            spans.append((int(start), (int(end) if end else None) if dash else int(start)))
+    return tuple(spans)
+
+
+def _within(ranges: Ranges, requested: tuple[tuple[int, int | None], ...] | None) -> Ranges:
+    if requested is None:
+        return ranges
+    return coverage.merge(
+        [
+            line
+            for low, high in ranges
+            for line in range(low, high + 1)
+            if any(start <= line and (end is None or line <= end) for start, end in requested)
+        ]
+    )
+
+
 def _omp_reads(stdout: str) -> Trace:
     calls: dict[str, tuple[str, str]] = {}
     results: dict[str, _Outcome] = {}
@@ -217,11 +248,12 @@ def _omp_reads(stdout: str) -> Trace:
             failed += 1
             continue
         reads.append(path)
+        ranges = _within(outcome.ranges, _raw_request(path))
         if outcome.spans or outcome.lines:
             elisions.append((path, outcome.spans, outcome.lines))
-        if outcome.ranges:
-            spans.append((path, outcome.ranges))
-        ledger.append((path, outcome.ranges, outcome.truncated, bool(outcome.spans or outcome.lines)))
+        if ranges:
+            spans.append((path, ranges))
+        ledger.append((path, ranges, outcome.truncated, bool(outcome.spans or outcome.lines)))
     return Trace(tuple(reads), tuple(greps), tuple(elisions), failed, tuple(spans), tuple(ledger))
 
 

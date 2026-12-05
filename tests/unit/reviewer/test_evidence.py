@@ -235,6 +235,33 @@ def test_a_read_records_its_returned_lines_in_the_ledger() -> None:
     assert run.ledger == (("pkg/a.py:10-40", ((10, 40),), True, False),)
 
 
+@pytest.mark.parametrize(
+    ("path", "credited"),
+    [
+        ("long_module.py:raw:5-9", ((5, 9),)),
+        ("long_module.py:5-9:raw", ((5, 9),)),
+        ("long_module.py:raw:5+5", ((5, 9),)),
+        ("long_module.py:raw:5,7-8", ((5, 5), (7, 8))),
+        ("long_module.py:raw:5-", ((5, 10),)),
+        ("long_module.py:raw:-6", ((5, 10),)),
+    ],
+)
+def test_a_raw_ranged_read_credits_no_line_past_the_lines_it_asked_for(path: str, credited: tuple) -> None:
+    details = {
+        "totalLines": 360,
+        "rowPrefixes": False,
+        "raw": True,
+        "displayContent": {"text": "a\nb\nc\nd\n\n", "startLine": 5, "lineNumbers": [5, 6, 7, 8, 9, 10]},
+    }
+    run = trace("omp", _events("read", path, details))
+    assert run.spans == ((path, credited),)
+
+
+def test_a_ranged_read_with_context_keeps_the_context_lines_it_shows() -> None:
+    run = trace("omp", _tool_events("read", "pkg/a.py:10-12", is_error=False, lines=(9, 15), total=90))
+    assert run.spans == (("pkg/a.py:10-12", ((9, 15),)),)
+
+
 def test_bare_read_covers_only_the_returned_300_lines(tmp_path: Path) -> None:
     long_module = "".join(f"line {number}\n" for number in range(1, 361))
     _put(tmp_path, "long_module.py", long_module)
