@@ -311,6 +311,13 @@
       "status": "open",
       "title": "Theseus infra: show the full seed command in the root-name error and add a two-repository gateway rotation test"
     },
+    "theseus-infra-tailscale-error-message-20261119": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Theseus infra: include Tailscale's error message when creating an OAuth client (or reading/saving policy, deleting a key) fails"
+    },
     "theseus-known-defects-pre-existing-20261109": {
       "claim": null,
       "needs": [],
