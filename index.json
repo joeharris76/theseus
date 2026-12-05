@@ -412,6 +412,13 @@
       "status": "blocked",
       "title": "Restore usable evidence from the scheduled Theseus review evaluation"
     },
+    "theseus-wheel-download-asset-api-fallback": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Let the Theseus installer fall back to the authenticated release-asset API when download links fail"
+    },
     "tracker-config-20261205": {
       "claim": null,
       "needs": [],

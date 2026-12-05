@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: the owner decides, before implementation, whether the fallback needs an asset id in the lock (a lock schema change) or resolves it from the release tag at install time, and which token the installer may send; the token is never sent to a non-GitHub host.",
+    "Verify: the bootstrap tries the locked URLs first, then the authenticated asset API, and verifies the locked SHA-256 on every route; a test simulates 5xx on both locked URLs and installs from the API route.",
+    "Negative check: a hash mismatch on the API route is refused; a redirect to a host outside the allowed-host policy, or to plain http, is refused; a failure on all routes fails closed with a message naming each attempted route.",
+    "Guardrail: do not weaken the checksum or allowed-host rules, do not add unauthenticated routes, do not change the lock format for existing consumers without a compatible reader; shipped through a Theseus release with hosted SHIP and an independent review.",
+    "Verify: after release, a BenchBox lock-promotion PR moves to the release containing the fallback (tracked on the BenchBox side as an ordinary lock update)."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-wheel-download-asset-api-fallback) on 2026-12-05. Owner decision 2026-11-08: tracker item only; not fixed in the release-remediation run. Evidence: the 2026-11-08 HTTP 504 outage on release download links lasted about an hour and stopped every hosted review and CI install; the asset API served the exact locked bytes throughout. BenchBox locks Theseus 0.2.28 (BenchBox #4674). Priority low unchanged. The existing Theseus items omp-pin-bump-workflow-20261205 and own-omp-pin-19-20261205 concern the omp pin, not the Theseus wheel download, so this is not a duplicate.",
+  "description": "On 2026-11-08 GitHub's release download links (github.com/joeharris76/theseus/releases/download/v0.2.4/...) returned HTTP 504 for about an hour, so every hosted review and CI Theseus install failed before review started. The release-asset API (GET /repos/joeharris76/theseus/releases/assets/<id> with Accept: application/octet-stream) returned the exact locked bytes (sha256 c0c4c201...ce49e8c) throughout. On origin/main (9588ca8) src/theseus_reviewer/bootstrap.py tries the lock's artifact.urls (and an optional mirror) but has no asset-API route. Add that route as a fallback while keeping the SHA-256 check and the allowed-host policy.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/bootstrap.py",
+    "https://github.com/joeharris76/theseus/blob/main/docs/bootstrap.md"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:35Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f7b0ec9c2b5546248330399e8c6ea21f",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}
