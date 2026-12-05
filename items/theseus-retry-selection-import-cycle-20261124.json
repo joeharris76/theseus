@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: before code changes, re-run `uv run -- python -c 'import theseus_reviewer.retry'` and the same for selection from a clean interpreter on the current main and under pytest collection of each test file alone; record the results. If nothing fails, the remaining work is the test only.",
+    "Verify: a test imports every theseus_reviewer module in a fresh subprocess and fails on any ImportError, including retry and selection.",
+    "Verify: `pytest tests/unit/reviewer/test_retry.py` and `pytest tests/unit/reviewer/test_selection.py` each pass when run alone; the full suite stays green.",
+    "Negative check: the new test fails when an import cycle is deliberately reintroduced locally (for example selection importing retry at module level), then passes after the reintroduction is removed; the reintroduction is not committed.",
+    "Guardrail: if any structural change is made, break the cycle by moving the shared type or deferring one import at its use site; do not change behaviour, public names or persisted state formats, and keep no lazy-import shims for compatibility. Merge under the CONTRIBUTING.md merge rule."
+  ],
+  "context": "Moved from BenchBox tracker (theseus-retry-selection-import-cycle-20261124) on 2026-12-05. Filed 2026-11-24 against Theseus main 139930e (and PR #108). No owner ruling recorded. Re-checked 2026-12-05 at origin/main 9588ca8 (read-only, from an archive of src): neither module fails on a clean import because capacity.py lost its promotion import in #134, so the original reproduction no longer applies; the missing guard test remains.",
+  "description": "The item was filed because collecting tests/unit/reviewer/test_retry.py or test_selection.py alone failed with ImportError: cannot import name 'PoolBlock' from partially initialized module 'theseus_reviewer.selection' (cycle retry -> selection -> capacity -> promotion -> github -> retry, at 139930e). At origin/main (9588ca8) capacity.py no longer imports promotion (changed in #134, 256a6a9), and importing theseus_reviewer.retry and theseus_reviewer.selection from a clean interpreter succeeds in a read-only check of an archive of origin/main/src. The structural edges remain: retry.py:9 imports PoolBlock from selection, and github.py:18 imports State from retry. Nothing prevents a later import from recreating the cycle: the full suite passes only because another module imports first, and no test imports each module on its own.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/108",
+    "https://github.com/joeharris76/theseus/pull/134"
+  ],
+  "sessions": [
+    {
+      "actor": "takeover-migration-theseus",
+      "at": "2026-12-05T16:30:26Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "ac593c4b574a48598aa2e580d23c81b4",
+      "session_id": "96083f528035407b86830a211a5b3ac6"
+    }
+  ]
+}

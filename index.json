@@ -377,6 +377,13 @@
       "status": "open",
       "title": "Remove the remaining 'oracle' names from Theseus: legacy marker reads, tests, eval fixtures, tools and docs"
     },
+    "theseus-retry-selection-import-cycle-20261124": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Guard against the retry/selection circular import with a fresh-interpreter import test"
+    },
     "theseus-trusted-candidate-evaluator-20261109": {
       "claim": null,
       "needs": [],
