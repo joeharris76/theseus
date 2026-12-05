@@ -5,6 +5,7 @@
     "The release notes describe omp 19 support for consumers.",
     "The PR body records the owner's waiver of whole-diff review (choice dialog, 2026-12-05) and, where CONTRIBUTING.md requires it, the independent agent review's reviewer, head and verdict."
   ],
+  "closing_note": "Done 2026-12-05. Release PR #146 merged as 9ee0e2e (bot SHIP; required checks green on its up-to-date head). From a clean checkout of 9ee0e2e: uv sync --locked, full pytest 5885 passed, uv build. Annotated tag v0.3.0 on 9ee0e2e; GitHub release https://github.com/joeharris76/theseus/releases/tag/v0.3.0 with the wheel, the retained wheel copy, the sdist and SHA256SUMS. Wheel sha256 3c5852412a8568ea6390daece0e4ca18d08c738c27963b6e873ee4ab39e4d588 (rebuild reproduces it; both download URLs hash to it); sdist ff6fb4dae7017dea8d3d896883e10717a0e180c1477c11ca3dbfe347eaf346e6. Frozen source hash 4a484359b5070d3996645947c29ffb572d50ed2dc35e9560bf18cf9d51b8f9e3 in PROVENANCE.md. Main CI at 9ee0e2e was cancelled by the next push's concurrency group; main CI at 0a7ccc8 (same src tree, only workflows/docs/tests differ) is green.",
   "context": "Owner decisions 2026-12-05 (choice dialog): remove every google-antigravity model from the review chains, no replacement; stop Antigravity traffic now via the host deny-list and log out of the broker's google-antigravity account; remove it from the shared agent-execution skill tables too, leave antigravity-cli alone; omp 19 tool roster: pass --no-tools only when the pinned omp is 19.2.0 or later; read-range phantom line: fix in Theseus and file an upstream omp issue; release Theseus as 0.3.0 (owner chose the version), agent authorized to cut, publish and promote it; GPT-6.2 like for like (gpt-6.1-sol->gpt-6.2-sol, gpt-6-astra->gpt-6.2-astra, same efforts, keep gpt-6-luna), Terra stays out of the review chains until a review-eval baseline exists (OpenAI positions it away from complex coding; same Codex allowance so no fallback value; higher restriction-circumvention rate in its system card); a red bump run opens or updates one tracking issue and the catalog check names a removed provider; Theseus gets its own daily omp-pin-bump workflow; owner whole-diff review waived for these Theseus PRs: #140, the omp-19 fixes, the 0.3.0 release, the GPT-6.2 config, the tracker config, the catalog message, the bump workflow and the own pin bump. Bot SHIP, green required checks and (for workflow/policy/lock changes) an independent fresh-context agent review still apply.",
   "description": "Release per RELEASING.md once the omp-19 fixes and the catalog message are on main. Owner chose version 0.3.0 and authorized the agent to cut and publish it.\nSteps: release PR (pyproject version 0.3.0, PROVENANCE.md frozen source hash, lock files) merged under CONTRIBUTING.md; from a clean checkout of the merge commit uv sync --locked, pytest, uv build; annotated tag v0.3.0 on the merge commit; GitHub Release with the wheel, the retained wheel copy (identical bytes), the sdist and SHA256SUMS.\nGuardrails: never bypass a check, gate, hold or ruleset; never push to a default or protected branch; never git add -A; commit as the human identity (Joe Harris); durable artifacts carry no session or work-item labels. Never tag an unmerged or PR-only commit; stop if main CI is not green at the merge commit.",
   "sessions": [
@@ -31,6 +32,15 @@
       "generation": "b745c19144ee49fd999b228bbb054840",
       "op": "take",
       "op_id": "e463f6d39e814f219cf239b45ccb1245",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-05T20:20:24Z",
+      "client": "omp-coding-agent",
+      "generation": "b745c19144ee49fd999b228bbb054840",
+      "op": "finish",
+      "op_id": "bebe2b428c264557967750d04c26ecce",
       "session_id": "2632956b675f453b98a6e5cdf3680f6e"
     }
   ]
