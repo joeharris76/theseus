@@ -5,6 +5,7 @@
     "An independent agent review of the final head is recorded; the PR merges with a bot SHIP.",
     "The PR body records the owner's waiver of whole-diff review (choice dialog, 2026-12-05) and, where CONTRIBUTING.md requires it, the independent agent review's reviewer, head and verdict."
   ],
+  "closing_note": "Done 2026-12-05. PR #145 merged as 0a7ccc8 (bot SHIP; independent agent review SHIP at a3c758e recorded on the PR). The repository now allows Actions to create pull requests (owner-approved; recorded in docs/repository-settings.md); ci.yml gained workflow_dispatch so the pin PR gets its required checks. Run evidence: dispatch 47561942231 (red, omp 19.4.4, locked 0.2.25) opened issue #147; dispatch 47565065943 (red) updated the same issue; dispatch 47570654512 (red, omp 19.4.5, locked 0.3.0) updated it again; dispatch 47600411424 (ready, locked 0.3.1) opened pin PR #152 and closed #147 with the run link.",
   "context": "Owner decisions 2026-12-05 (choice dialog): remove every google-antigravity model from the review chains, no replacement; stop Antigravity traffic now via the host deny-list and log out of the broker's google-antigravity account; remove it from the shared agent-execution skill tables too, leave antigravity-cli alone; omp 19 tool roster: pass --no-tools only when the pinned omp is 19.2.0 or later; read-range phantom line: fix in Theseus and file an upstream omp issue; release Theseus as 0.3.0 (owner chose the version), agent authorized to cut, publish and promote it; GPT-6.2 like for like (gpt-6.1-sol->gpt-6.2-sol, gpt-6-astra->gpt-6.2-astra, same efforts, keep gpt-6-luna), Terra stays out of the review chains until a review-eval baseline exists (OpenAI positions it away from complex coding; same Codex allowance so no fallback value; higher restriction-circumvention rate in its system card); a red bump run opens or updates one tracking issue and the catalog check names a removed provider; Theseus gets its own daily omp-pin-bump workflow; owner whole-diff review waived for these Theseus PRs: #140, the omp-19 fixes, the 0.3.0 release, the GPT-6.2 config, the tracker config, the catalog message, the bump workflow and the own pin bump. Bot SHIP, green required checks and (for workflow/policy/lock changes) an independent fresh-context agent review still apply.",
   "description": "Theseus's own omp pin (18.16.0) is maintained by hand and fell a month behind. Add a scheduled and dispatchable workflow, modelled on BenchBox's omp-pin-bump.yml, that runs theseus omp-bump prepare against .github/review.yml, .github/review-omp-config.yml and tests/fixtures/reviewers/omp_candidate, opens a pin PR when ready, and on red opens or updates one tracking issue (closed when a run is ready or current).\nGuardrails: never bypass a check, gate, hold or ruleset; never push to a default or protected branch; never git add -A; commit as the human identity (Joe Harris); durable artifacts carry no session or work-item labels. Least-privilege permissions per job; actions pinned to full SHAs; no secrets in the read-only prepare job; follow CONTRIBUTING.md fork and candidate boundaries. Workflow changes need an independent fresh-context agent review.",
   "sessions": [
@@ -31,6 +32,15 @@
       "generation": "66f04749bde544108ee94e82b7f4b837",
       "op": "take",
       "op_id": "2b227a37b8c0470ba1a3dd2b8bd9b4da",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-06T02:54:58Z",
+      "client": "omp-coding-agent",
+      "generation": "66f04749bde544108ee94e82b7f4b837",
+      "op": "finish",
+      "op_id": "9d00521584234484a6bcb8dbd8b8d8d7",
       "session_id": "2632956b675f453b98a6e5cdf3680f6e"
     }
   ]
