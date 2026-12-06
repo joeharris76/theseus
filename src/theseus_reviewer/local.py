@@ -51,6 +51,7 @@ KEYCHAIN_STEP = f'security add-generic-password -s {KEYCHAIN_SERVICE} -a "$USER"
 LOCAL_CLIENT = "review-local"
 CLOUD_CLIENT = "review-cloud"
 EDIT_STATE_UNAVAILABLE_OUTPUT = "edit_state_unavailable"
+EDIT_STATE_BLOCKING_OUTPUT = "edit_state_blocking"
 LOCAL_GATEWAY_URL = "http://127.0.0.1:4000"
 GATEWAY_DIRECTORY = Path(".omp") / "review-gateway"
 LOCAL_TOKEN_PATH = GATEWAY_DIRECTORY / "local-client.token"
@@ -378,7 +379,14 @@ class LocalEnvironment:
             except edits.EditStateError as exc:
                 print(f"review-verdict: error: {exc}", file=sys.stderr)
                 if isinstance(exc, edits.EditStateUnavailable):
-                    cli._output({EDIT_STATE_UNAVAILABLE_OUTPUT: " ".join(str(exc).split())[:300]})
+                    digest = protocol.patch_digest(protocol.fingerprints(file_states(self.root, base, self.head)))
+                    blocking = _hosted_blocking(self.repo, pr, policy.bot_login, digest)
+                    cli._output(
+                        {
+                            EDIT_STATE_UNAVAILABLE_OUTPUT: " ".join(str(exc).split())[:300],
+                            EDIT_STATE_BLOCKING_OUTPUT: "true" if blocking else "false",
+                        }
+                    )
                 return 2
             if found.error is not None:
                 plan.update({"decision": cli.HOLD, "decision_reason": found.error})
@@ -714,6 +722,20 @@ def _holds_blocking(previous: Mapping[str, Any] | None) -> bool:
     if previous is None:
         return False
     return any(item["severity"] in BLOCKING_SEVERITIES for item in findings.open_findings(previous))
+
+
+def _hosted_blocking(repo: str, pr: int, bot_login: str, digest: str) -> bool:
+    try:
+        reviews = github.reviews(repo, pr)
+        found = protocol.history(
+            [{**review, "last_edited_at": None, "includes_created_edit": False} for review in reviews], bot_login
+        )
+    except (github.GitHubError, edits.EditStateError, KeyError, TypeError, ValueError):
+        return True
+    if found.error is not None:
+        return True
+    same = [record for record in found.records if record["patch_digest"] == digest]
+    return bool(same) and _blocking(tuple(same[-1]["open_defects"]))
 
 
 def _blocking(found: tuple[dict[str, Any], ...]) -> bool:
@@ -1166,7 +1188,7 @@ def _planned(run: Run, previous: Mapping[str, Any] | None) -> tuple[dict[str, An
         if unreadable:
             raise Unavailable(
                 f"the review history cannot be verified here: {unreadable}",
-                availability=not _holds_blocking(previous),
+                availability=values.get(EDIT_STATE_BLOCKING_OUTPUT) == "false" and not _holds_blocking(previous),
             )
         raise Unavailable("the review plan could not be built")
     plan = _read(plan_file)

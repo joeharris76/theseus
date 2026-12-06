@@ -935,15 +935,23 @@ def _blocking_record() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("previous", "availability"),
-    [(None, True), (_blocking_record(), False)],
-    ids=["no-prior-blocking-finding", "prior-blocking-finding"],
+    ("hosted", "previous", "availability"),
+    [
+        ("false", None, True),
+        ("false", _blocking_record(), False),
+        ("true", None, False),
+        (None, None, False),
+    ],
+    ids=["nothing-blocking", "local-blocking-finding", "hosted-blocking-finding", "hosted-state-unreported"],
 )
-def test_an_unverifiable_review_history_makes_the_local_review_unavailable(
-    tmp_path: Path, previous: dict[str, Any] | None, availability: bool
+def test_an_unverifiable_review_history_is_an_outage_only_when_nothing_blocks_the_patch(
+    tmp_path: Path, hosted: str | None, previous: dict[str, Any] | None, availability: bool
 ) -> None:
     run = _run(tmp_path)
-    _prepare_failing_with(run, f"{local.EDIT_STATE_UNAVAILABLE_OUTPUT}=gh: GraphQL is not available\n")
+    lines = f"{local.EDIT_STATE_UNAVAILABLE_OUTPUT}=gh: GraphQL is not available\n"
+    if hosted is not None:
+        lines += f"{local.EDIT_STATE_BLOCKING_OUTPUT}={hosted}\n"
+    _prepare_failing_with(run, lines)
 
     with pytest.raises(local.Unavailable, match="cannot be verified here: gh: GraphQL is not available") as raised:
         local._planned(run, previous)
