@@ -24,17 +24,17 @@ retry:
   backoff_start_minutes: 60
   sweep_max_dispatches: 5
 omp:
-  version: 18.16.0
+  version: 19.4.5
   builds:
     linux-x64:
-      url: https://build.stencil.so/d/omp/20261102-194957-650f3a1/omp-linux-x64
-      sha256: 6498ed785bab00d2926e0387e0ec02362d6d45f1c3d0d1b57c1618b7f95c9264
+      url: https://build.stencil.so/d/omp/20261205-200942-0c82983/omp-linux-x64
+      sha256: 2c43c6c31b363462bd03127f29a9ae6a855d9ebb678680f076b34dfd253bb7f0
     linux-arm64:
-      url: https://build.stencil.so/d/omp/20261102-194957-650f3a1/omp-linux-arm64
-      sha256: c2be1ea85ce17c4270854b57efff2a7ea1d5a03c7557fd08721f2b9bb32698de
+      url: https://build.stencil.so/d/omp/20261205-200942-0c82983/omp-linux-arm64
+      sha256: 36a160d63a9409cc2d255355d66e120918f33db7246183e7d302312260db85dd
     darwin-arm64:
-      url: https://build.stencil.so/d/omp/20261102-194957-650f3a1/omp-darwin-arm64
-      sha256: d4a10d97488d6054d2b18198bd24f461079952c7e0fb75ba66336ca0df0cb99e
+      url: https://build.stencil.so/d/omp/20261205-200942-0c82983/omp-darwin-arm64
+      sha256: 4b3d1e655a218a5463fcb8f3edefb4a68b3373caac4882bae3798fce4503ac6d
 pools: [claude, codex]
 reviewers:
   trivial:
