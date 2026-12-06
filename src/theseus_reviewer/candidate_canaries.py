@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import commands
+from . import commands, omp_pin
 from ._vendor import yaml
 
 CONTEXT = "context"
@@ -89,6 +89,35 @@ CANARIES = (
 )
 GROUPS = tuple(dict.fromkeys(canary.group for canary in CANARIES))
 PROVIDERS = frozenset(canary.provider for canary in CANARIES)
+DISCOVERY_REMOVED_IN_19_3 = (
+    "19.3.0",
+    "omp 19.3.0 removed Gemini CLI, Copilot, Cursor, Windsurf, VS Code and Cline configuration discovery"
+    " and limited project discovery to MCP servers, skills, commands and .claude/CLAUDE.md",
+)
+RETIRED = {
+    (provider, path): DISCOVERY_REMOVED_IN_19_3
+    for provider, path in (
+        ("gemini", ".gemini/GEMINI.md"),
+        ("github", ".github/copilot-instructions.md"),
+        ("codex", ".codex/SYSTEM.md"),
+        ("gemini", ".gemini/system.md"),
+        ("claude", ".claude/SYSTEM.md"),
+        ("cursor", ".cursor/rules/canary-cursor.mdc"),
+        ("windsurf", ".windsurf/rules/canary-windsurf.md"),
+        ("cline", ".clinerules"),
+        ("github", ".github/instructions/canary-github.instructions.md"),
+        ("github", ".github/skills/canary/SKILL.md"),
+        ("cursor", ".cursor/mcp.json"),
+        ("gemini", ".gemini/settings.json"),
+        ("windsurf", ".windsurf/mcp_config.json"),
+        ("vscode", ".vscode/mcp.json"),
+    )
+}
+
+
+def retirement(canary: Canary, version: str) -> str | None:
+    since, reason = RETIRED.get((canary.provider, canary.path), ("", ""))
+    return reason if since and omp_pin.version_key(version) >= omp_pin.version_key(since) else None
 
 
 def control_name(group: str) -> str:
