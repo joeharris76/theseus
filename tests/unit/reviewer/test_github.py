@@ -552,17 +552,23 @@ def test_review_edit_states_raise_when_the_edit_state_is_unreadable(
     monkeypatch: pytest.MonkeyPatch, reply: str
 ) -> None:
     monkeypatch.setattr(github, "_gh", lambda *args, accept=None: reply)
-    with pytest.raises(edits.EditStateError):
+    with pytest.raises(edits.EditStateError) as raised:
         github.review_edit_states(["PRR_1"])
+    assert not isinstance(raised.value, edits.EditStateUnavailable)
 
 
-def test_review_edit_states_raise_when_gh_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken(*args: str, accept: str | None = None) -> str:
-        raise github.GitHubError("gh api failed")
+def test_review_edit_states_report_a_refused_request_as_unavailable_with_its_detail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused(*args: str, accept: str | None = None) -> str:
+        raise github.GitHubError(f"gh api {' '.join(args)} failed: gh: GraphQL is not available from this session")
 
-    monkeypatch.setattr(github, "_gh", broken)
-    with pytest.raises(edits.EditStateError, match="could not be read"):
+    monkeypatch.setattr(github, "_gh", refused)
+    with pytest.raises(edits.EditStateUnavailable) as raised:
         github.review_edit_states(["PRR_1"])
+    assert (
+        str(raised.value) == "the reviews' edit state could not be read: gh: GraphQL is not available from this session"
+    )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake gh is a POSIX shebang script and PATH is colon-joined")

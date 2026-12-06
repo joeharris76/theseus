@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import adjudication, capacity, cli, derived, findings, local, protocol, report, status_text
+from theseus_reviewer import adjudication, capacity, cli, derived, edits, findings, local, protocol, report, status_text
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
@@ -680,6 +680,32 @@ def test_a_local_review_still_reuses_a_hosted_full_decision(tmp_path: Path, monk
     env = _local_env(tmp_path, monkeypatch, pr="7")
     _hosted(env, monkeypatch)
     assert _local_plan(env)["decision"] != "review"
+
+
+@pytest.mark.parametrize(
+    ("error", "recorded"),
+    [
+        (edits.EditStateUnavailable("the reviews' edit state could not be read: gh: GraphQL is off"), True),
+        (edits.EditStateError("GitHub GraphQL returned no edit state"), False),
+    ],
+    ids=["request-refused", "edit-state-malformed"],
+)
+def test_a_local_plan_names_only_an_unreachable_edit_state_as_the_reason_it_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, recorded: bool
+) -> None:
+    env = _local_env(tmp_path, monkeypatch, pr="7")
+    output = tmp_path / "prepare.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+
+    def unreadable(*_args: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(cli, "_plan_history", unreadable)
+
+    assert env.plan() == 2
+    assert not (env.layout.plan / cli.PLAN_FILE).exists()
+    expected = f"{local.EDIT_STATE_UNAVAILABLE_OUTPUT}={error}\n" if recorded else ""
+    assert (output.read_text(encoding="utf-8") if output.exists() else "") == expected
 
 
 def _stored_local_record(env: local.LocalEnvironment, **over: Any) -> None:

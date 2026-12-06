@@ -207,7 +207,10 @@ def review_edit_states(node_ids: Sequence[str]) -> dict[str, tuple[Any, bool]]:
             args += ["-f", f"ids[]={node_id}"]
         try:
             payload = json.loads(_gh(*args))
-        except (GitHubError, ValueError) as exc:
+        except GitHubError as exc:
+            detail = str(exc).rpartition(" failed: ")[2]
+            raise edits.EditStateUnavailable(f"the reviews' edit state could not be read: {detail}") from exc
+        except ValueError as exc:
             raise edits.EditStateError(f"the reviews' edit state could not be read: {exc}") from exc
         states.update(edits.parse_review_edits(payload, batch))
     return states

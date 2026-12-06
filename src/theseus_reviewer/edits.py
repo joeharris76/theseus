@@ -28,6 +28,10 @@ class EditStateError(RuntimeError):
     pass
 
 
+class EditStateUnavailable(EditStateError):
+    pass
+
+
 def is_edited(last_edited_at: Any, includes_created_edit: Any) -> bool:
     return last_edited_at is not None or bool(includes_created_edit)
 

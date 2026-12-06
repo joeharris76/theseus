@@ -50,6 +50,7 @@ KEYCHAIN_SERVICE = "TYPESAFE_API_KEY"
 KEYCHAIN_STEP = f'security add-generic-password -s {KEYCHAIN_SERVICE} -a "$USER" -w'
 LOCAL_CLIENT = "review-local"
 CLOUD_CLIENT = "review-cloud"
+EDIT_STATE_UNAVAILABLE_OUTPUT = "edit_state_unavailable"
 LOCAL_GATEWAY_URL = "http://127.0.0.1:4000"
 GATEWAY_DIRECTORY = Path(".omp") / "review-gateway"
 LOCAL_TOKEN_PATH = GATEWAY_DIRECTORY / "local-client.token"
@@ -376,6 +377,8 @@ class LocalEnvironment:
                 found = cli._plan_history(self.repo, pr, policy.bot_login)
             except edits.EditStateError as exc:
                 print(f"review-verdict: error: {exc}", file=sys.stderr)
+                if isinstance(exc, edits.EditStateUnavailable):
+                    cli._output({EDIT_STATE_UNAVAILABLE_OUTPUT: " ".join(str(exc).split())[:300]})
                 return 2
             if found.error is not None:
                 plan.update({"decision": cli.HOLD, "decision_reason": found.error})
@@ -1156,9 +1159,15 @@ def _adjudicated(plan: Mapping[str, Any], previous: Mapping[str, Any] | None) ->
 
 
 def _planned(run: Run, previous: Mapping[str, Any] | None) -> tuple[dict[str, Any], Outcome | None]:
-    code, _ = run.phase("prepare")
+    code, values = run.phase("prepare")
     plan_file = run.layout.plan_file
     if code != 0 or not plan_file.is_file():
+        unreadable = values.get(EDIT_STATE_UNAVAILABLE_OUTPUT)
+        if unreadable:
+            raise Unavailable(
+                f"the review history cannot be verified here: {unreadable}",
+                availability=not _holds_blocking(previous),
+            )
         raise Unavailable("the review plan could not be built")
     plan = _read(plan_file)
     decision = plan["decision"]
