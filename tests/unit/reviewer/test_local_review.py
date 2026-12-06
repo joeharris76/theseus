@@ -916,6 +916,59 @@ def test_a_phase_runs_the_installed_package_from_the_trusted_root_with_the_trust
     assert seen["env"][local.REPOSITORY_ENV] == "o/r"
 
 
+def _prepare_failing_with(run: local.Run, output: str) -> None:
+    run.work.mkdir()
+    run.trusted_root.mkdir()
+
+    def failed(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        Path(kwargs["env"]["GITHUB_OUTPUT"]).write_text(output, encoding="utf-8")
+        return subprocess.CompletedProcess(argv, 2, "", "review-verdict: error: edit state\n")
+
+    run.runner = failed
+
+
+def _blocking_record() -> dict[str, Any]:
+    return {
+        "history": [{"cycle": 1}],
+        "findings": [{"cycle": 1, "status": "open", "severity": "High", "id": "D1"}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("hosted", "previous", "availability"),
+    [
+        ("false", None, True),
+        ("false", _blocking_record(), False),
+        ("true", None, False),
+        (None, None, False),
+    ],
+    ids=["nothing-blocking", "local-blocking-finding", "hosted-blocking-finding", "hosted-state-unreported"],
+)
+def test_an_unverifiable_review_history_is_an_outage_only_when_nothing_blocks_the_patch(
+    tmp_path: Path, hosted: str | None, previous: dict[str, Any] | None, availability: bool
+) -> None:
+    run = _run(tmp_path)
+    lines = f"{local.EDIT_STATE_UNAVAILABLE_OUTPUT}=gh: GraphQL is not available\n"
+    if hosted is not None:
+        lines += f"{local.EDIT_STATE_BLOCKING_OUTPUT}={hosted}\n"
+    _prepare_failing_with(run, lines)
+
+    with pytest.raises(local.Unavailable, match="cannot be verified here: gh: GraphQL is not available") as raised:
+        local._planned(run, previous)
+
+    assert raised.value.availability is availability
+
+
+def test_a_plan_that_fails_for_another_reason_stays_a_refusal(tmp_path: Path) -> None:
+    run = _run(tmp_path)
+    _prepare_failing_with(run, "")
+
+    with pytest.raises(local.Unavailable, match="the review plan could not be built") as raised:
+        local._planned(run, None)
+
+    assert raised.value.availability is False
+
+
 def test_the_package_entry_point_withholds_secrets_before_dispatching_local_review(tmp_path: Path) -> None:
     script = (
         "import json, os\n"

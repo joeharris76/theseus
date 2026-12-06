@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import adjudication, capacity, cli, derived, findings, local, protocol, report, status_text
+from theseus_reviewer import adjudication, capacity, cli, derived, edits, findings, local, protocol, report, status_text
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
@@ -680,6 +680,87 @@ def test_a_local_review_still_reuses_a_hosted_full_decision(tmp_path: Path, monk
     env = _local_env(tmp_path, monkeypatch, pr="7")
     _hosted(env, monkeypatch)
     assert _local_plan(env)["decision"] != "review"
+
+
+def _app_review(env: local.LocalEnvironment, record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": 1,
+        "login": f"{local.load_policy(env.policy).bot_login}[bot]",
+        "user_type": "Bot",
+        "state": "COMMENTED",
+        "body": "Decision text.\n\n" + protocol.encode_marker(record),
+        "submitted_at": "2026-10-08T10:00:00Z",
+        "commit_id": "a" * 40,
+    }
+
+
+def _patch_digest(env: local.LocalEnvironment) -> str:
+    base = _git(env.root, "merge-base", env.base_ref, env.head)
+    return protocol.patch_digest(protocol.fingerprints(local.file_states(env.root, base, env.head)))
+
+
+def _open(severity: str) -> dict[str, Any]:
+    return {"id": "D1", "severity": severity, "file": "a.py", "line": 1, "end_line": None, "title": "t"}
+
+
+def _refused_plan_output(env: local.LocalEnvironment, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    output = tmp_path / "prepare.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+
+    def unreadable(*_args: Any) -> Any:
+        raise edits.EditStateUnavailable("the reviews' edit state could not be read: gh: GraphQL is off")
+
+    monkeypatch.setattr(cli, "_plan_history", unreadable)
+    assert env.plan() == 2
+    assert not (env.layout.plan / cli.PLAN_FILE).exists()
+    return output.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("severity", "same_patch", "blocking"),
+    [("High", True, "true"), ("Critical", True, "true"), ("Medium", True, "false"), ("High", False, "false")],
+    ids=["high-on-this-patch", "critical-on-this-patch", "medium-on-this-patch", "high-on-an-earlier-patch"],
+)
+def test_a_refused_edit_state_reports_whether_a_hosted_review_of_this_patch_blocks_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, severity: str, same_patch: bool, blocking: str
+) -> None:
+    env = _local_env(tmp_path, monkeypatch, pr="7")
+    digest = _patch_digest(env) if same_patch else "e" * len(_patch_digest(env))
+    record = _marker_record(decision="SHIP_WITH_FIXES", head_sha="a" * 40, patch_digest=digest)
+    record["open_defects"] = [_open(severity)]
+    monkeypatch.setattr(local.github, "reviews", lambda *_args: [_app_review(env, record)])
+
+    assert _refused_plan_output(env, monkeypatch, tmp_path) == (
+        f"{local.EDIT_STATE_UNAVAILABLE_OUTPUT}=the reviews' edit state could not be read: gh: GraphQL is off\n"
+        f"{local.EDIT_STATE_BLOCKING_OUTPUT}={blocking}\n"
+    )
+
+
+def test_a_refused_edit_state_counts_an_unreadable_review_list_as_blocking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = _local_env(tmp_path, monkeypatch, pr="7")
+
+    def unreadable(*_args: Any) -> Any:
+        raise local.github.GitHubError("reviews unavailable")
+
+    monkeypatch.setattr(local.github, "reviews", unreadable)
+
+    assert f"{local.EDIT_STATE_BLOCKING_OUTPUT}=true\n" in _refused_plan_output(env, monkeypatch, tmp_path)
+
+
+def test_a_malformed_edit_state_records_no_outage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env = _local_env(tmp_path, monkeypatch, pr="7")
+    output = tmp_path / "prepare.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+
+    def malformed(*_args: Any) -> Any:
+        raise edits.EditStateError("GitHub GraphQL returned no edit state")
+
+    monkeypatch.setattr(cli, "_plan_history", malformed)
+
+    assert env.plan() == 2
+    assert not output.exists() or output.read_text(encoding="utf-8") == ""
 
 
 def _stored_local_record(env: local.LocalEnvironment, **over: Any) -> None:
