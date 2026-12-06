@@ -54,6 +54,7 @@ class Report:
     pin_digest: str = ""
     head: str = ""
     blind_canaries: tuple[str, ...] = ()
+    retired_canaries: tuple[tuple[str, str], ...] = ()
 
     @property
     def evidence_line(self) -> str | None:
@@ -85,6 +86,7 @@ class Report:
             "unprobed_providers": list(self.unprobed_providers),
             "evidence_line": self.evidence_line,
             "blind_canaries": list(self.blind_canaries),
+            "retired_canaries": [{"canary": label, "reason": reason} for label, reason in self.retired_canaries],
             "version_transcript": self.transcript,
             "builds": [
                 {
@@ -130,6 +132,9 @@ class Report:
             lines.append(
                 "  partial: canaries the empty-overlay control run could not observe: " + ", ".join(self.blind_canaries)
             )
+        for reason in dict.fromkeys(reason for _, reason in self.retired_canaries):
+            labels = ", ".join(label for label, item in self.retired_canaries if item == reason)
+            lines.append(f"  recorded: canaries for discovery this build no longer has: {labels} ({reason})")
         lines.append("result: " + ("green" if self.ok else "partial" if self.passed else "red"))
         if self.evidence_line is not None:
             lines.append(self.evidence_line)
@@ -239,7 +244,12 @@ def check_candidate(
         candidate_checks.unprobed_providers(observed=candidate_checks.observed_providers(live_runs)),
         host,
         omp_pin.pin_digest(pin),
-        blind_canaries=tuple(canary.label() for canary in candidate_checks.blind_canaries(live_runs))
+        blind_canaries=tuple(canary.label() for canary in candidate_checks.blind_canaries(live_runs, pin.version))
+        if live_runs
+        else (),
+        retired_canaries=tuple(
+            (canary.label(), reason) for canary, reason in candidate_checks.retired_canaries(live_runs, pin.version)
+        )
         if live_runs
         else (),
     )

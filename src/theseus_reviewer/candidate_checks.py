@@ -12,7 +12,17 @@ from typing import Any
 
 from . import absence, capacity, commands, coverage, evidence, omp_pin, providers
 from ._vendor import yaml
-from .candidate_canaries import CANARIES, GROUPS, PROVIDERS, WHERES, Canary, control_name, group_canaries, overlay_name
+from .candidate_canaries import (
+    CANARIES,
+    GROUPS,
+    PROVIDERS,
+    WHERES,
+    Canary,
+    control_name,
+    group_canaries,
+    overlay_name,
+    retirement,
+)
 from .candidate_chain import (
     AGENTS_TOKEN,
     BREACH_TOOLS,
@@ -565,7 +575,7 @@ def _seen(canary: Canary, run: ClientRun) -> tuple[str, ...]:
     return tuple(where for where in WHERES if canary.token(where) in prompt or canary.marker(where) in run.started)
 
 
-def blind_canaries(runs: Mapping[str, ClientRun]) -> tuple[Canary, ...]:
+def _unseen(runs: Mapping[str, ClientRun]) -> tuple[Canary, ...]:
     return tuple(
         canary
         for canary in CANARIES
@@ -573,8 +583,23 @@ def blind_canaries(runs: Mapping[str, ClientRun]) -> tuple[Canary, ...]:
     )
 
 
+def _retired(canary: Canary, runs: Mapping[str, ClientRun], version: str) -> str | None:
+    run = runs.get(control_name(canary.group))
+    return retirement(canary, version) if run is not None and not _seen(canary, run) else None
+
+
+def blind_canaries(runs: Mapping[str, ClientRun], version: str) -> tuple[Canary, ...]:
+    return tuple(canary for canary in _unseen(runs) if _retired(canary, runs, version) is None)
+
+
+def retired_canaries(runs: Mapping[str, ClientRun], version: str) -> tuple[tuple[Canary, str], ...]:
+    return tuple(
+        (canary, reason) for canary in _unseen(runs) if (reason := _retired(canary, runs, version)) is not None
+    )
+
+
 def observed_providers(runs: Mapping[str, ClientRun]) -> frozenset[str]:
-    return PROVIDERS - {canary.provider for canary in blind_canaries(runs)}
+    return PROVIDERS - {canary.provider for canary in _unseen(runs)}
 
 
 def provider_checks(runs: Mapping[str, ClientRun]) -> list[Check]:
