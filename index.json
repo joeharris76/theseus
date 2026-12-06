@@ -51,14 +51,19 @@
       "title": "Let a local-review rebuttal carry to a new head when the disputed finding's file and lines are unchanged"
     },
     "omp-pin-bump-workflow-20261205": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-07T02:54:56Z",
+        "generation": "66f04749bde544108ee94e82b7f4b837",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b"
+      },
       "needs": [
         "omp19-reviewer-tool-roster-20261205",
         "omp19-read-range-phantom-line-20261205",
         "catalog-check-names-removed-provider-20261205"
       ],
       "priority": "medium",
-      "status": "open",
+      "status": "active",
       "title": "Add a daily omp pin bump workflow to Theseus that opens an issue when a candidate goes red"
     },
     "omp-role-keyed-fallback-chains-ignored-20261022": {
