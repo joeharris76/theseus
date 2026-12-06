@@ -202,13 +202,18 @@
       "title": "Remove the Google Antigravity models from Theseus's own reviewer fallback chains"
     },
     "own-chains-gpt-6-2-20261205": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-07T15:54:46Z",
+        "generation": "5d266c0f750746c0a6cf55faa95c9863",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b"
+      },
       "needs": [
         "own-omp-pin-19-20261205",
         "own-chains-drop-google-20261205"
       ],
       "priority": "medium",
-      "status": "blocked",
+      "status": "active",
       "title": "Switch Theseus's own fallback chains to GPT-6.2"
     },
     "own-omp-pin-19-20261205": {
