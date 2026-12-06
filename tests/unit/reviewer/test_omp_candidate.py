@@ -746,6 +746,16 @@ def _without(run: ClientRun, canary: candidate_canaries.Canary) -> ClientRun:
     return replace(run, upstream=(_request(prompt=prompt),), started=started)
 
 
+def _never_seen(run: ClientRun, canary: candidate_canaries.Canary) -> ClientRun:
+    prompt = candidate_checks._prompt_text(run.upstream)
+    for where in candidate_canaries.WHERES:
+        prompt = prompt.replace(canary.token(where), "")
+    started = tuple(
+        item for item in run.started if item not in {canary.marker(where) for where in candidate_canaries.WHERES}
+    )
+    return replace(run, upstream=(_request(prompt=prompt),), started=started)
+
+
 def _leaking(runs: dict[str, ClientRun], canary: candidate_canaries.Canary, where: str) -> dict[str, ClientRun]:
     name = candidate_canaries.overlay_name(canary.group)
     run = runs[name]
@@ -820,7 +830,7 @@ def test_a_canary_for_discovery_the_build_removed_is_retired_not_blind_from_that
 ) -> None:
     runs = _good_runs()
     name = candidate_canaries.control_name(canary.group)
-    runs[name] = _without(runs[name], canary)
+    runs[name] = _never_seen(runs[name], canary)
     assert candidate_checks.blind_canaries(runs, "19.3.0") == ()
     assert candidate_checks.retired_canaries(runs, "19.4.5") == (
         (canary, candidate_canaries.DISCOVERY_REMOVED_IN_19_3[1]),
@@ -828,6 +838,25 @@ def test_a_canary_for_discovery_the_build_removed_is_retired_not_blind_from_that
     assert candidate_checks.blind_canaries(runs, "19.2.9") == (canary,)
     assert candidate_checks.retired_canaries(runs, "19.2.9") == ()
     assert canary.provider not in candidate_checks.observed_providers(runs)
+
+
+def test_a_retired_canary_the_control_run_still_sees_somewhere_stays_blind() -> None:
+    canary = next(item for item in RETIRED_CANARIES if item.provider == "gemini" and item.surface == "context")
+    assert canary.required == candidate_canaries.WHERES
+    runs = _good_runs()
+    name = candidate_canaries.control_name(canary.group)
+    prompt = candidate_checks._prompt_text(runs[name].upstream).replace(canary.token("workspace"), "")
+    runs[name] = replace(runs[name], upstream=(_request(prompt=prompt),))
+    assert candidate_checks.blind_canaries(runs, "19.4.5") == (canary,)
+    assert candidate_checks.retired_canaries(runs, "19.4.5") == ()
+
+
+def test_a_retired_canary_whose_control_run_never_executed_stays_blind() -> None:
+    canary = next(item for item in RETIRED_CANARIES if item.provider == "gemini" and item.surface == "context")
+    runs = _good_runs()
+    del runs[candidate_canaries.control_name(canary.group)]
+    assert canary in candidate_checks.blind_canaries(runs, "19.4.5")
+    assert candidate_checks.retired_canaries(runs, "19.4.5") == ()
 
 
 @pytest.mark.parametrize(
@@ -854,7 +883,7 @@ def test_a_candidate_whose_only_unseen_canaries_are_retired_is_releasable(tmp_pa
     runs = _good_runs()
     for canary in RETIRED_CANARIES:
         name = candidate_canaries.control_name(canary.group)
-        runs[name] = _without(runs[name], canary)
+        runs[name] = _never_seen(runs[name], canary)
     report = omp_candidate.check_candidate(
         replace(_pin_for_host(binary, only_host=True), version="19.4.5"),
         omp_config=OMP_CONFIG,

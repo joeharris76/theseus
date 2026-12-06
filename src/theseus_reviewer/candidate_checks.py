@@ -583,12 +583,19 @@ def _unseen(runs: Mapping[str, ClientRun]) -> tuple[Canary, ...]:
     )
 
 
+def _retired(canary: Canary, runs: Mapping[str, ClientRun], version: str) -> str | None:
+    run = runs.get(control_name(canary.group))
+    return retirement(canary, version) if run is not None and not _seen(canary, run) else None
+
+
 def blind_canaries(runs: Mapping[str, ClientRun], version: str) -> tuple[Canary, ...]:
-    return tuple(canary for canary in _unseen(runs) if retirement(canary, version) is None)
+    return tuple(canary for canary in _unseen(runs) if _retired(canary, runs, version) is None)
 
 
 def retired_canaries(runs: Mapping[str, ClientRun], version: str) -> tuple[tuple[Canary, str], ...]:
-    return tuple((canary, reason) for canary in _unseen(runs) if (reason := retirement(canary, version)) is not None)
+    return tuple(
+        (canary, reason) for canary in _unseen(runs) if (reason := _retired(canary, runs, version)) is not None
+    )
 
 
 def observed_providers(runs: Mapping[str, ClientRun]) -> frozenset[str]:
