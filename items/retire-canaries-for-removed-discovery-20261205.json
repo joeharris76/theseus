@@ -6,6 +6,7 @@
     "theseus omp-candidate-check on omp 19.4.5 (darwin-arm64) ends releasable with every retired canary named in the report; on 18.20.0 the result is unchanged.",
     "PR merges with a bot SHIP and green required checks."
   ],
+  "closing_note": "Done 2026-12-05. PR #149 merged as a7ed411 (bot SHIP after fixing review finding D1: a listed canary seen in any required location, or with no control run, stays blind; thread resolved). candidate_canaries.RETIRED lists the 14 canaries whose discovery omp 19.3.0 removed, with version and changelog reason; the report records them as retired and they do not block releasable on 19.3.0+. Evidence: omp 19.4.5 darwin-arm64 with Theseus config/fixtures -> no failing check, blind [], 14 retired; omp 18.20.0 unchanged; tests for retired on 19.3.0+, blind on 19.2.9, unlisted still blocks, partial sighting and missing control stay blind, releasable report; full suite 5919 passed before the review fix.",
   "context": "Owner decision 2026-12-05 (choice dialog): canaries whose discovery omp removed are kept in a recorded list in Theseus, each with the omp version that removed it (19.3.0) and the changelog reason; such a canary that the empty-overlay control run cannot observe is reported as retired, not blind, and does not block; any other blind canary still blocks; release as 0.3.1. BenchBox promotes 0.3.1 directly (0.3.0 promotion held).",
   "description": "omp 19.3.0 removed Gemini CLI, Copilot, Cursor, Windsurf, VS Code and Cline configuration discovery and limited project discovery to MCP servers, skills, commands and .claude/CLAUDE.md. The empty-overlay control run on omp 19.4.5 therefore cannot observe 14 canaries, and Report.releasable refuses every candidate at or above 19.3.0 even though all checks pass. Owner decision 2026-12-05 (choice dialog): canaries whose discovery omp removed are kept in a recorded list in Theseus, each with the omp version that removed it (19.3.0) and the changelog reason; such a canary that the empty-overlay control run cannot observe is reported as retired, not blind, and does not block; any other blind canary still blocks; release as 0.3.1. BenchBox promotes 0.3.1 directly (0.3.0 promotion held).\nGuardrails: never bypass a check, gate, hold or ruleset; never git add -A; commit as Joe Harris; no session labels in durable artifacts. Owner whole-diff review waived for this PR (owner decision 2026-12-05); bot SHIP and required checks still apply. Do not weaken the blocking for any canary not on the recorded list.",
   "sessions": [
@@ -24,6 +25,15 @@
       "generation": "8808095875c647ba9d48ab0fa1f5ba7b",
       "op": "take",
       "op_id": "a35c5759cfa7440b815341be0b2c9818",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-06T01:15:00Z",
+      "client": "omp-coding-agent",
+      "generation": "8808095875c647ba9d48ab0fa1f5ba7b",
+      "op": "finish",
+      "op_id": "ebdb3ecf410c4bb480bc71b70618fdf3",
       "session_id": "2632956b675f453b98a6e5cdf3680f6e"
     }
   ]
