@@ -3,6 +3,7 @@
     "Tag v0.3.1 on the release PR's merge commit; main CI green on an equal src tree.",
     "Both wheel URLs hash to SHA256SUMS; rebuild reproduces the wheel hash."
   ],
+  "closing_note": "Done 2026-12-05. Release PR #150 merged as 5990212 (bot SHIP). From a clean checkout: uv sync --locked, full pytest 5921 passed, uv build. Main CI at 5990212 green. Annotated tag v0.3.1; release https://github.com/joeharris76/theseus/releases/tag/v0.3.1 with wheel, retained copy, sdist, SHA256SUMS. Wheel sha256 3ec17834d71f49630d5a5154df8ca717c48ae23ef2ac7ea51573891fdcfd5930 (rebuild reproduces; both URLs verified); sdist 62bebc493ba24567b6a3d84ce0ec226cfd9bfcfd647fd677559297fa15ecad1e; frozen source hash 55d7f6120f71a4ce613b08ce1d03df61eec8506e5cacb1530d8b1ed3a3cd7f19.",
   "context": "Owner decision 2026-12-05 (choice dialog): canaries whose discovery omp removed are kept in a recorded list in Theseus, each with the omp version that removed it (19.3.0) and the changelog reason; such a canary that the empty-overlay control run cannot observe is reported as retired, not blind, and does not block; any other blind canary still blocks; release as 0.3.1. BenchBox promotes 0.3.1 directly (0.3.0 promotion held).",
   "description": "Release per RELEASING.md after retire-canaries-for-removed-discovery merges: release PR (version 0.3.1, PROVENANCE frozen hash, uv.lock), clean-checkout pytest and uv build, annotated tag v0.3.1, GitHub release with wheel, retained copy, sdist, SHA256SUMS; verify both URLs. Owner authorized the agent to cut and publish.\nGuardrails: never bypass a check, gate, hold or ruleset; never git add -A; commit as Joe Harris; no session labels in durable artifacts. Owner whole-diff review waived for this PR (owner decision 2026-12-05); bot SHIP and required checks still apply.",
   "sessions": [
@@ -21,6 +22,15 @@
       "generation": "110b018644e84b16b86d3fb83ef611d8",
       "op": "take",
       "op_id": "35f3c64bdfcd4eaeb18eab6c0e0986d3",
+      "session_id": "2632956b675f453b98a6e5cdf3680f6e"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:e945a85e6da40ccea350fe2b",
+      "at": "2026-12-06T02:17:48Z",
+      "client": "omp-coding-agent",
+      "generation": "110b018644e84b16b86d3fb83ef611d8",
+      "op": "finish",
+      "op_id": "e17eeae709a8485b88149d81ea03b26b",
       "session_id": "2632956b675f453b98a6e5cdf3680f6e"
     }
   ]
