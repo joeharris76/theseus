@@ -25,7 +25,9 @@ GATE_ROOT_ENV = "THESEUS_GATE_ROOT"
 
 
 class GitHubError(RuntimeError):
-    pass
+    def __init__(self, message: str, body: bytes = b"") -> None:
+        super().__init__(message)
+        self.body = body
 
 
 def _run_api(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
@@ -41,7 +43,7 @@ def _gh_bytes(*args: str, accept: str | None = None) -> bytes:
             return result.stdout
         detail = result.stderr.decode("utf-8", errors="replace").strip()[:500]
         if not delays or not transient_reads.gh_failure_is_transient(detail):
-            raise GitHubError(f"gh api {' '.join(args)} failed: {detail}")
+            raise GitHubError(f"gh api {' '.join(args)} failed: {detail}", result.stdout)
         transient_reads.sleep(delays.pop(0))
 
 
@@ -208,12 +210,22 @@ def review_edit_states(node_ids: Sequence[str]) -> dict[str, tuple[Any, bool]]:
         try:
             payload = json.loads(_gh(*args))
         except GitHubError as exc:
-            detail = str(exc).rpartition(" failed: ")[2]
+            detail = str(exc).partition(" failed: ")[2]
+            if _graphql_response(exc.body):
+                raise edits.EditStateError(f"the reviews' edit state could not be read: {detail}") from exc
             raise edits.EditStateUnavailable(f"the reviews' edit state could not be read: {detail}") from exc
         except ValueError as exc:
             raise edits.EditStateError(f"the reviews' edit state could not be read: {exc}") from exc
         states.update(edits.parse_review_edits(payload, batch))
     return states
+
+
+def _graphql_response(body: bytes) -> bool:
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(payload, Mapping) and ("data" in payload or "errors" in payload)
 
 
 def state_artifact_name(pr: int) -> str:

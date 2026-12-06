@@ -557,18 +557,30 @@ def test_review_edit_states_raise_when_the_edit_state_is_unreadable(
     assert not isinstance(raised.value, edits.EditStateUnavailable)
 
 
+def _gh_exits_1(monkeypatch: pytest.MonkeyPatch, stdout: str, stderr: str) -> None:
+    def run(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(argv, 1, stdout.encode(), stderr.encode())
+
+    monkeypatch.setattr(github, "_run_api", run)
+
+
 def test_review_edit_states_report_a_refused_request_as_unavailable_with_its_detail(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def refused(*args: str, accept: str | None = None) -> str:
-        raise github.GitHubError(f"gh api {' '.join(args)} failed: gh: GraphQL is not available from this session")
-
-    monkeypatch.setattr(github, "_gh", refused)
+    _gh_exits_1(monkeypatch, "", "gh: GraphQL is not available from this session")
     with pytest.raises(edits.EditStateUnavailable) as raised:
         github.review_edit_states(["PRR_1"])
     assert (
         str(raised.value) == "the reviews' edit state could not be read: gh: GraphQL is not available from this session"
     )
+
+
+def test_review_edit_states_keep_a_graphql_error_response_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = json.dumps({"data": {"nodes": [None]}, "errors": [{"type": "NOT_FOUND", "message": "Could not resolve"}]})
+    _gh_exits_1(monkeypatch, body, "gh: Could not resolve to a node with the global id of 'PRR_1'")
+    with pytest.raises(edits.EditStateError) as raised:
+        github.review_edit_states(["PRR_1"])
+    assert not isinstance(raised.value, edits.EditStateUnavailable)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake gh is a POSIX shebang script and PATH is colon-joined")
