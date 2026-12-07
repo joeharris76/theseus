@@ -294,7 +294,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "blocked",
+      "status": "open",
       "title": "Review large passive payloads without exposing bulk bytes to models"
     },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
