@@ -274,6 +274,15 @@
       "status": "done",
       "title": "Release Theseus 0.3.1 with retired-canary handling"
     },
+    "release-passive-payload-review": {
+      "claim": null,
+      "needs": [
+        "review-large-passive-payloads"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Publish the reviewed Theseus release with bounded passive-data review"
+    },
     "retire-canaries-for-removed-discovery-20261205": {
       "claim": null,
       "needs": [],

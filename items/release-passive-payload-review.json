@@ -1,0 +1,24 @@
+{
+  "acceptance": [
+    "Exact vetted main commit, approved version/provenance, green applicable CI, all official release checks, built assets and recorded hashes; both wheel URLs downloaded and equal checksum.",
+    "Document source/workflow commit, source/delta method, wheel URLs/hashes and promotion prerequisite to BenchBox-dev/BenchBox theseus-promote-validated-proof.",
+    "Once replacement is merged, close #157 as superseded with a link, preserving its branch and decisions. Do not hide the earlier verdicts or reset counters."
+  ],
+  "context": "Owner approved a scheduled append-only BenchBox core pilot; isolated synthetic-only private GitHub proof and smallest proven additive consumer protection if required; reviewed Theseus GitHub release and BenchBox-only promotion, scope off until genuine scheduled proof; separate whole-diff review waived for the new Theseus implementation/release preparation only. Keep independent exact-head review, bot SHIP, and all required checks. Leave Datagen and the Theseus self-lock unchanged. #157 stays draft and is closed as superseded only after the distinct replacement lands.",
+  "description": "Follow RELEASING.md: version and frozen source hash in a reviewed PR (may be implementation PR); only gated main commit, clean reproducible wheel and sdist, checksum list, two identical wheel asset URLs. Publish GitHub Release for BenchBox core, no self-lock or Datagen edits. Do not reuse any artifact, branch or approval from #157. No weakening or bypass of status/review/hold rules; no new secrets; no stand-in as a verifier; no global strict-mode or merge queue; no change to manual producer trust. Exact evidence, not a green lookalike or a same-head assumption. Use the repository worktree, identity, PR and gate runbooks; report final verified head and merge.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/157",
+    "RELEASING.md",
+    "PROVENANCE.md"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1",
+      "at": "2026-12-07T18:36:55Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f0ba3992468c4b49ac7c3040f9157967",
+      "session_id": "1f49715ae1574e5d896b72857a55a8b3"
+    }
+  ]
+}
