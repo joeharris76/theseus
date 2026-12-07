@@ -45,6 +45,7 @@ from .review_check import (
 
 GATE_CONTEXT = "review-gate"
 PENDING_DESCRIPTION = status_text.GATE_EVALUATING
+SHARED_HEAD = "Open PRs share this head; push a distinct head for each"
 PULL_READ_ATTEMPTS = 3
 PULL_READ_BACKOFF_SECONDS = 2
 HEAD_SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
@@ -230,6 +231,13 @@ def check_serialized_caller(repo: str, callee: str, *, allow_non_cancelling: boo
         raise CheckError(f"cannot verify the serialized caller workflow: {exc}") from exc
 
 
+def _shares_head(token: str, repo: str, pr: int, head: str) -> bool:
+    return any(
+        other["number"] != pr and other.get("state") == "open" and other["head"]["sha"] == head
+        for other in fetch_open_pulls(token, repo)
+    )
+
+
 def owns_snapshot(pull: Mapping[str, Any], head: str, base: str, commit: str) -> bool:
     return (
         pull.get("state") == "open"
@@ -255,11 +263,8 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
         )
     try:
         if config.serialized_head is not None:
-            if any(
-                other["number"] != pr and other.get("state") == "open" and other["head"]["sha"] == head_sha
-                for other in fetch_open_pulls(token, repo)
-            ):
-                return head_sha, WAITING, "Open PRs share this head; push a distinct head for each"
+            if _shares_head(token, repo, pr, head_sha):
+                return head_sha, WAITING, SHARED_HEAD
         else:
             rivals = _rival_bases(token, repo, pr, base, head_sha)
             if rivals:
@@ -505,6 +510,18 @@ def post_gate(args: argparse.Namespace, token: str, config: GateConfig) -> int:
     if (latest_sha, latest_status, latest_message) != (head_sha, status, message):
         print(latest_message)
         head_sha, status, message = latest_sha, latest_status, latest_message
+    if config.serialized_head is not None:
+        try:
+            if status == PASS and _shares_head(token, args.repo, args.pr, head_sha):
+                status, message = WAITING, SHARED_HEAD
+            pull, _, _ = read_pull(args.repo, args.pr, token)
+            if head_sha != config.serialized_head or not owns_snapshot(
+                pull, config.serialized_head, config.trusted_base, config.policy_commit or ""
+            ):
+                print(f"review-gate: #{args.pr} no longer owns the queued head and policy; nothing is posted")
+                return PASS
+        except (PullReadFailed, CheckError, KeyError, TypeError, ValueError) as exc:
+            return _read_failed(args, token, exc, head_sha)
     try:
         post_status(token, args.repo, head_sha, status, message)
     except CheckError as exc:

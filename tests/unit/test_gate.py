@@ -1024,9 +1024,21 @@ def test_pending_is_not_posted_when_the_flag_is_absent(monkeypatch: pytest.Monke
     assert events == [("final", HEAD)]
 
 
-@pytest.mark.parametrize("rival_base", ["develop", "feature", None])
-def test_serialized_gate_holds_for_same_base_gated_and_unlisted_cross_base_rivals(
-    monkeypatch: pytest.MonkeyPatch, rival_base: str | None
+@pytest.mark.parametrize(
+    ("rival_base", "late_change"),
+    [
+        ("develop", None),
+        ("feature", None),
+        (None, None),
+        (None, "rival"),
+        (None, "head"),
+        (None, "closed"),
+        (None, "base"),
+        (None, "policy"),
+    ],
+)
+def test_serialized_gate_rechecks_head_ownership_and_rivals_at_the_final_write_boundary(
+    monkeypatch: pytest.MonkeyPatch, rival_base: str | None, late_change: str | None
 ) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", "token")
     pull = {
@@ -1046,13 +1058,34 @@ def test_serialized_gate_holds_for_same_base_gated_and_unlisted_cross_base_rival
     monkeypatch.setattr(gate, "fetch_statuses", lambda *_: [])
     monkeypatch.setattr(gate, "fetch_base_change_date", lambda *_: None)
     monkeypatch.setattr(gate, "fetch_comments", lambda *_: [])
-    monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [])
+    evaluations = 0
+
+    def reviews(*_args: Any) -> list[Any]:
+        nonlocal evaluations
+        evaluations += 1
+        if evaluations == 2:
+            if late_change == "rival":
+                others.append({**pull, "number": 10})
+            elif late_change == "head":
+                pull["head"] = {"sha": OTHER_HEAD}
+            elif late_change == "closed":
+                pull["state"] = "closed"
+            elif late_change == "base":
+                pull["base"] = {"ref": "feature", "sha": OTHER_HEAD}
+            elif late_change == "policy":
+                pull["base"] = {"ref": "develop", "sha": HEAD}
+        return []
+
+    monkeypatch.setattr(gate, "fetch_reviews", reviews)
     monkeypatch.setattr(gate, "annotate_receipt", lambda *_: None)
     monkeypatch.setattr(gate, "fetch_bump_refusals", lambda *_, **__: [])
     monkeypatch.setattr(gate, "fetch_promotion_refusals", lambda *_, **__: (False, []))
     posts = _record_posts(monkeypatch)
-    expected = gate.WAITING if rival_base else gate.PASS
+    expected = gate.WAITING if rival_base or late_change == "rival" else gate.PASS
     assert gate.main([*BASE_ARGS, "--serialized-head", HEAD, "--policy-commit", OTHER_HEAD]) == expected
+    if late_change not in (None, "rival"):
+        assert not posts
+        return
     [(sha, state, reason)] = posts
     assert (sha, state) == (HEAD, expected)
     if expected == gate.WAITING:

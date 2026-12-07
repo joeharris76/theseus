@@ -274,7 +274,7 @@ Validated verdicts require the serialized gate. Set `serialize_gate_by_head: tru
 
 Each hosted writer checks its direct caller at the revision that started the run and refuses an unsafe concurrency configuration before posting.
 
-One job at a time may write for a head SHA. GitHub queues up to 100 pending jobs per head in arrival-to-lock order, not event order. The model run holds no writer lock. A short publication job checks the redacted result from the same run attempt against the current open pull request and trusted base commit, then makes `review-gate` pending before publishing the verdict. If the subsequent dispatch fails, the previous pass stays invalidated. Dispatch success means queued, not approved; the required context is still `review-gate`.
+One job at a time may write for a head SHA. GitHub queues up to 100 pending jobs per head in arrival-to-lock order, not event order. The model run holds no writer lock. A short publication job checks the exact redacted result uploaded by the review job against the current open pull request and trusted base commit; rerunning only the publisher still uses that artifact. The publisher makes `review-gate` pending before writing the verdict. If it refuses a stale proof or the subsequent dispatch fails, the previous pass stays invalidated. Dispatch success means queued, not approved; the required context is still `review-gate`.
 
 The standalone writer reads the live policy base only after obtaining the head lock and refuses to write against a moved or closed pull request or a stale policy snapshot. If multiple open pull requests share a head, including rivals targeting a different, unlisted base, the gate cannot authorize one independently of the others. Push a distinct head for each pull request.
 

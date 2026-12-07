@@ -298,13 +298,25 @@ def test_publish_posts_status_comment_review_then_the_gate_and_never_dispatches_
         assert "skip=" not in written and "state_recorded" not in written
 
 
-@pytest.mark.parametrize("problem", [None, "dispatch", "invalidation", "stale-base", "tampered", "review"])
+@pytest.mark.parametrize(
+    "problem", [None, "dispatch", "invalidation", "stale-base", "stale-proof", "tampered", "review"]
+)
 def test_serialized_publisher_validates_the_handoff_and_invalidates_before_any_verdict_write(
     problem: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outputs: Path, sink: RecordingSink
 ) -> None:
     base = "b" * 40
     producer = _environment(tmp_path)
-    _plan(producer.layout, repo=REPO, base_sha=base, base_ref="develop", diff_inline="private prompt")
+    scope = {}
+    if problem == "stale-proof":
+        scope["derived"] = {
+            "kind": "validated",
+            "entry": "seed",
+            "digest": "d" * 64,
+            "paths": ["rows.json"],
+            "proof": {"run": 1},
+        }
+        monkeypatch.setattr(driver.validated, "revalidate", lambda *_: "verifier receipt expired")
+    _plan(producer.layout, repo=REPO, base_sha=base, base_ref="develop", diff_inline="private prompt", **scope)
     _final(producer.layout.final, comment=True, review=True)
     _write(producer.layout.final / "status.json", {"state": "failure", "context": "review-verdict"})
     _write(producer.layout.final / "summary.json", {"body": "private summary"})
@@ -350,6 +362,10 @@ def test_serialized_publisher_validates_the_handoff_and_invalidates_before_any_v
     result = driver.publish(publisher, argparse.Namespace())
     if problem in ("invalidation", "stale-base", "tampered"):
         assert result == 1 and sink.calls == []
+    elif problem == "stale-proof":
+        assert result == 1
+        assert sink.calls == [("gate_pending", REPO, HEAD)]
+        assert "skip=true" in outputs.read_text()
     elif problem == "review":
         assert result == 1
         assert [kind for kind, _, _ in sink.calls] == ["gate_pending", "status", "comment"]

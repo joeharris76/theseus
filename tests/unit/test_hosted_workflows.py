@@ -949,8 +949,15 @@ def test_only_opted_in_gate_writers_share_a_non_cancelling_head_queue() -> None:
     dispatched = step_named(review, "publish", "Dispatch the gate for the published verdict")
     assert "steps.publish.outcome == 'success'" in dispatched["if"]
     staged = step_named(review, "review", "Stage the redacted verdict for the serialized publisher")
-    received = step_named(review, "publish", "Download the finalized verdict from this run attempt")
-    assert staged["with"]["name"] == received["with"]["name"] == "review-publication-${{ github.run_attempt }}"
+    received = step_named(review, "publish", "Download the exact finalized verdict from the review job")
+    assert review["jobs"]["review"]["outputs"]["publication_artifact"] == (
+        f"${{{{ steps.{staged['id']}.outputs.artifact-id }}}}"
+    )
+    assert received["with"]["artifact-ids"] == "${{ needs.review.outputs.publication_artifact }}"
+    assert received["with"]["github-token"] == "${{ github.token }}"
+    assert received["with"]["run-id"] == "${{ github.run_id }}" and "name" not in received["with"]
+    assert index_of(review, "publish", dispatched["name"]) < index_of(review, "publish", "Record the retry attempt")
+    assert index_of(review, "publish", dispatched["name"]) < index_of(review, "publish", "Upload the retry state")
     assert staged["with"]["path"] == "${{ runner.temp }}/review-publication.json"
 
 

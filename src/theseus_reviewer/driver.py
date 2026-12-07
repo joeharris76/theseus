@@ -665,6 +665,7 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
     if code != 0 or skip:
         return code
     held = derived.record_of(plan) if plan.get("decision") in (cli.REVIEW, cli.CARRY, cli.REPOST) else None
+    refusal = None
     if held is not None and "proof" in held:
         with github.read_as(os.environ.get("JOB_TOKEN")):
             refusal = validated.revalidate(
@@ -675,10 +676,6 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
                 plan["head_sha"],
                 plan["base_ref"],
             )
-        if refusal is not None:
-            cli._summary(f"review-verdict: validated additions proof refused: {refusal}; nothing is posted")
-            cli._output({"skip": "true"})
-            return 1
     try:
         if serialized:
             pull = github.get_json(f"repos/{env.repo}/pulls/{plan['pr']}")
@@ -686,6 +683,10 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
                 raise github.GitHubError("the live pull request does not match the finalized head and policy")
             # Invalidate an older pass under the same lock before any verdict write.
             gate.post_pending(os.environ["GH_TOKEN"], env.repo, plan["head_sha"])
+        if refusal is not None:
+            cli._summary(f"review-verdict: validated additions proof refused: {refusal}; no verdict is posted")
+            cli._output({"skip": "true"})
+            return 1
         _post(env, sink, plan, serialized=serialized)
     except (github.GitHubError, gate.CheckError, KeyError, ValueError, TypeError) as exc:
         print(f"review-verdict: error: {exc}", file=sys.stderr)
