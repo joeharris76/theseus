@@ -3,15 +3,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import tempfile
-from collections.abc import Callable, Mapping, Sequence
+import zipfile
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from io import BytesIO
 from typing import Any
 from urllib.parse import quote
 
 from . import github
-from .derived import ValidatedEntry
+from .derived import ValidatedEntry, proof_identity
 
 RECEIPT_MAX_BYTES = 200_000
 RUNS_SEEN = 30
@@ -37,8 +37,9 @@ class Subject:
 class Api:
     get_json: Callable[[str], Any] = github.get_json
     on_base: Callable[[str, str, str], bool] = github.on_base
-    download: Callable[[str, str, str, str], None] = github.download_state_artifact
+    download: Callable[[str], bytes] = github._gh_bytes
     head_pulls: Callable[[str, dict[str, Any]], list[github.HeadPull]] = github.head_pulls
+    merge_base: Callable[[str, str, str], str | None] = github.merge_base
 
 
 def added_digest(paths: Sequence[str]) -> str:
@@ -58,9 +59,15 @@ def _repo_identity(value: Any, repo: str, repo_id: Any) -> bool:
 
 
 def _attached_refusal(run: Mapping[str, Any], subject: Subject) -> str | None:
-    pulls = [pull for pull in run.get("pull_requests") or [] if isinstance(pull, Mapping)]
-    if not pulls:
-        return "run has no attached pull request"
+    raw = run.get("pull_requests")
+    if raw == []:
+        repo_id = (run.get("repository") or {}).get("id")
+        if not all(_repo_identity(run.get(key), subject.repo, repo_id) for key in ("repository", "head_repository")):
+            return "unattached run repositories disagree"
+        return None  # Some pull_request_target runs omit their attachment; the timeline must identify the PR.
+    if not isinstance(raw, list) or not all(isinstance(pull, Mapping) for pull in raw):
+        return "run has malformed pull request attachments"
+    pulls = raw
     if any((pull.get("base") or {}).get("ref") != subject.base_ref for pull in pulls):
         return "attached to a pull request with another base branch"
     mine = [pull for pull in pulls if pull.get("number") == subject.pr and not isinstance(pull.get("number"), bool)]
@@ -130,17 +137,32 @@ def _timeline_refusal(run: Mapping[str, Any], subject: Subject, api: Api) -> str
     opened = [pull for pull in pulls if pull.created_at <= started]
     if not any(pull.number == subject.pr for pull in opened):
         return "pull request was not open when the run started"
+    if run.get("pull_requests") == [] and len(opened) != 1:
+        return "unattached run does not identify a unique pull request"
     for pull in opened:
         if pull.base_ref != subject.base_ref or (pull.base_changed_at is not None and pull.base_changed_at >= started):
             return "pull request base changed or differs since the run started"
     return None
 
 
-def _read_receipt(directory: Path, name: str) -> Any:
-    path = directory / name
-    if not path.is_file() or path.is_symlink() or path.stat().st_size > RECEIPT_MAX_BYTES:
-        raise ValueError("receipt file missing or too large")
-    return json.loads(path.read_text(encoding="utf-8"))
+def _read_receipt(blob: bytes, name: str) -> bytes:
+    with zipfile.ZipFile(BytesIO(blob)) as archive:
+        entries = archive.infolist()
+        if len(entries) != 1 or entries[0].filename != name or entries[0].file_size > RECEIPT_MAX_BYTES:
+            raise ValueError("expected exactly one receipt file of bounded size")
+        return archive.read(entries[0])
+
+
+def _assert_current(subject: Subject, api: Api) -> None:
+    pull = api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")
+    head, base = pull["head"], pull["base"]
+    if (head["sha"], head["ref"]) != (subject.head, subject.head_ref):
+        raise ValueError("the head moved while the receipt was read")
+    if (base["sha"], base["ref"]) != (subject.base_sha, subject.base_ref):
+        raise ValueError("the base moved while the receipt was read")
+    repo_id = (base.get("repo") or {}).get("id")
+    if not all(_repo_identity(side.get("repo"), subject.repo, repo_id) for side in (head, base)):
+        raise ValueError("the live pull request is not from this repository")
 
 
 def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> dict[str, Any] | str:
@@ -153,8 +175,7 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
             f"repos/{subject.repo}/actions/workflows/{workflow}/runs"
             f"?event={TRUSTED_EVENT}&status=success&branch={branch}&per_page={RUNS_SEEN}"
         )
-        if api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")["head"]["sha"] != subject.head:
-            return "the head moved while the receipt was read"
+        _assert_current(subject, api)
         runs = [run for run in (listing.get("workflow_runs") or [])[:RUNS_SEEN] if isinstance(run, dict)]
         refusals: list[str] = []
         for run in runs:
@@ -164,15 +185,16 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
             if refusal is None:
                 refusal = _timeline_refusal(run, subject, api)
             if refusal is None:
-                refusal = _artifact_refusal(entry, subject, run, api)
-            if isinstance(refusal, dict):
-                return refusal
+                proof = _artifact_refusal(entry, subject, run, api)
+                if isinstance(proof, dict):
+                    _assert_current(subject, api)
+                return proof
             if refusal is not None:
                 refusals.append(f"run {run.get('id')}: {refusal}")
         if not runs:
             return f"no successful {TRUSTED_EVENT} run of {verifier.workflow} for branch {subject.head_ref}"
         return "; ".join(refusals[:3])
-    except (github.GitHubError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
         return f"the receipt could not be read: {exc}"
 
 
@@ -183,20 +205,68 @@ def _artifact_refusal(
     listing = api.get_json(
         f"repos/{subject.repo}/actions/runs/{run['id']}/artifacts?name={quote(name, safe='')}&per_page=100"
     )
-    artifacts = [
-        item
-        for item in listing.get("artifacts") or []
-        if isinstance(item, dict)
-        and item.get("name") == name
-        and item.get("expired") is False
-        and (item.get("workflow_run") or {}).get("id") == run["id"]
-    ]
-    if len(artifacts) != 1:
+    artifacts = [item for item in listing.get("artifacts") or [] if isinstance(item, dict) and item.get("name") == name]
+    if (
+        listing.get("total_count", len(artifacts)) != 1
+        or len(artifacts) != 1
+        or artifacts[0].get("expired") is not False
+        or (artifacts[0].get("workflow_run") or {}).get("id") != run["id"]
+    ):
         return "no single unexpired receipt artifact"
-    with tempfile.TemporaryDirectory(prefix="validated-receipt-") as scratch:
-        api.download(subject.repo, str(run["id"]), name, scratch)
-        receipt = _read_receipt(Path(scratch), entry.verifier.receipt)
+    artifact_id = artifacts[0].get("id")
+    attempt = run.get("run_attempt")
+    if type(artifact_id) is not int or artifact_id < 1 or type(attempt) is not int or attempt < 1:
+        return "the receipt has no exact artifact and run-attempt identity"
+    raw = _read_receipt(
+        api.download(f"repos/{subject.repo}/actions/artifacts/{artifact_id}/zip"), entry.verifier.receipt
+    )
+    receipt = json.loads(raw)
     refusal = _receipt_refusal(receipt, subject)
     if refusal is not None:
         return refusal
-    return {"run": int(run["id"]), "validator_sha": receipt["validator_sha"], "producer_sha": receipt["producer_sha"]}
+    return {
+        "run": run["id"],
+        "attempt": attempt,
+        "artifact": artifact_id,
+        "base": subject.base_sha,
+        "validator_sha": receipt["validator_sha"],
+        "producer_sha": receipt["producer_sha"],
+        "receipt_sha256": hashlib.sha256(raw).hexdigest(),
+    }
+
+
+def revalidate(
+    recorded: Mapping[str, Any],
+    entries: Iterable[ValidatedEntry],
+    repo: str,
+    pr: int,
+    head: str,
+    base_ref: str,
+    *,
+    api: Api | None = None,
+) -> str | None:
+    expected = recorded.get("proof")
+    if not expected:
+        return "the review has no bound verifier proof"
+    entry = next(
+        (entry for entry in entries if entry.name == recorded["entry"] and entry.digest() == recorded["digest"]),
+        None,
+    )
+    if entry is None:
+        return "the validated additions policy entry changed"
+    api = api or Api()
+    try:
+        pull = api.get_json(f"repos/{repo}/pulls/{pr}")
+        if pull["head"]["sha"] != head or pull["base"]["ref"] != base_ref:
+            return "the reviewed head or base branch changed"
+        base = pull["base"]["sha"]
+        merge_base = api.merge_base(repo, base, head)
+        if merge_base is None:
+            return "the current merge base could not be read"
+        subject = Subject(repo, pr, head, pull["head"]["ref"], base, base_ref, merge_base, tuple(recorded["paths"]))
+    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return f"the current verifier subject could not be read: {exc}"
+    proof = prove(entry, subject, api)
+    if isinstance(proof, str):
+        return proof
+    return None if proof_identity(proof) == expected else "the verifier proof changed"

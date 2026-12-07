@@ -6,7 +6,9 @@ import re
 import shlex
 import subprocess
 import tempfile
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +24,7 @@ STATE_FILE = "state.json"
 WAITING_EXIT = 3
 GATE_COMMAND_ENV = "THESEUS_GATE_COMMAND"
 GATE_ROOT_ENV = "THESEUS_GATE_ROOT"
+_READ_TOKEN: ContextVar[str | None] = ContextVar("github_read_token", default=None)
 
 
 class GitHubError(RuntimeError):
@@ -30,8 +33,18 @@ class GitHubError(RuntimeError):
         self.body = body
 
 
+@contextmanager
+def read_as(token: str | None) -> Iterator[None]:
+    previous = _READ_TOKEN.set(token)
+    try:
+        yield
+    finally:
+        _READ_TOKEN.reset(previous)
+
+
 def _run_api(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(argv, capture_output=True, check=False)
+    token = _READ_TOKEN.get()
+    return subprocess.run(argv, capture_output=True, check=False, env=None if token is None else _token_env(token))
 
 
 def _gh_bytes(*args: str, accept: str | None = None) -> bytes:

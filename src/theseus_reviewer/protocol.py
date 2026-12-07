@@ -16,12 +16,19 @@ from typing import Any
 
 from . import adjudication, legacy, promotion
 from .coverage import Returned
-from .derived import DERIVED_NAME, DERIVED_PATHS_MAX, data_anchored, norm_path, required_paths
+from .derived import DERIVED_NAME, DERIVED_PATHS_MAX, data_anchored, norm_path, required_paths, review_binding
 from .edits import EditStateError, is_edited
 from .evidence import withdrawal_cited
 from .gitmodes import ABSENT_MODE
 from .policy import SEVERITIES
-from .status_text import DO_NOT_SHIP_LABEL, EDITED_REASON, OPEN_FINDINGS_LABEL, REFUSED_LABEL, SHIP_LABEL
+from .status_text import (
+    DO_NOT_SHIP_LABEL,
+    EDITED_REASON,
+    OPEN_FINDINGS_LABEL,
+    REFUSED_LABEL,
+    SHIP_LABEL,
+    VALIDATED_NOTE,
+)
 from .verdict import (
     COMPLETE,
     DEMOTED_DISPOSITION,
@@ -172,6 +179,7 @@ class History:
     error: str | None = None
     submitted: list[datetime | None] = field(default_factory=list)
     ids: list[int | None] = field(default_factory=list)
+    legacy_validated: bool = False
 
     @property
     def latest(self) -> dict[str, Any] | None:
@@ -295,7 +303,8 @@ def _valid_defect(item: Any) -> bool:
 def _valid_derived(value: Any) -> bool:
     return (
         isinstance(value, dict)
-        and set(value) == {"entry", "digest", "paths"}
+        and set(value) - {"proof"} == {"entry", "digest", "paths"}
+        and ("proof" not in value or isinstance(value["proof"], str) and re.fullmatch(r"[0-9a-f]{64}", value["proof"]))
         and isinstance(value["entry"], str)
         and DERIVED_NAME.fullmatch(value["entry"]) is not None
         and isinstance(value["digest"], str)
@@ -436,14 +445,18 @@ def history(reviews: Iterable[Mapping[str, Any]], bot_login: str) -> History:
             return History([], EDITED_REASON)
     found = History()
     for review in sorted(own, key=lambda item: (str(item.get("submitted_at") or ""), int(item.get("id") or 0))):
+        body = review.get("body") or ""
         try:
-            record = decode_marker(review.get("body") or "")
+            record = decode_marker(body)
         except MarkerError as exc:
             return History([], str(exc))
         if record is not None:
             found.records.append(record)
             found.submitted.append(_review_time(review.get("submitted_at")))
             found.ids.append(review.get("id"))
+            found.legacy_validated = (
+                "proof" not in (record.get("derived") or {}) and VALIDATED_NOTE in body.splitlines()
+            )
     return found
 
 
@@ -596,7 +609,8 @@ def plan_round(
 ) -> Round:
     latest = found.latest
     recorded = latest.get("derived") if latest is not None else None
-    derived_bound = recorded is not None and recorded["digest"] != derived_digest
+    derived_bound = recorded is not None and review_binding(recorded) != derived_digest
+    validated_changed = found.legacy_validated or (derived_bound and recorded is not None and "proof" in recorded)
     if strike_count >= max_do_not_ship:
         if latest is not None and latest["kind"] == REFUSAL and latest["head_sha"] == head_sha:
             return Round(SKIP, f"this head already has the refusal after {strike_count} DO NOT SHIP decisions")
@@ -604,6 +618,11 @@ def plan_round(
         return Round(REFUSAL, f"{strike_count} DO NOT SHIP decisions on this pull request", cycle, 0, latest)
     if latest is None:
         return Round(FIRST, "first review of this pull request")
+    if validated_changed and latest["decision"] != REFUSED:
+        reason = "the validated additions proof changed or is unavailable; a fresh review is required"
+        if latest.get("open_defects") and latest["decision"] != DO_NOT_SHIP and latest["base_ref"] == base_ref:
+            return Round(FOLLOW_UP, reason, latest["cycle"], latest["round"] + 1, latest, frozenset(paths))
+        return Round(FIRST, reason, latest["cycle"] + 1, 1, latest)
     if latest["head_sha"] == head_sha:
         if force and latest["decision"] in (SHIP, SHIP_WITH_FIXES):
             return _forced_round(

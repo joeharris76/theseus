@@ -487,11 +487,23 @@ def data_anchored(file: str, title: str, paths: Iterable[str], summary: str) -> 
     return False
 
 
+def proof_identity(proof: Mapping[str, Any]) -> str:
+    canonical = json.dumps(dict(proof), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def review_binding(record: Mapping[str, Any]) -> str:
+    return f"{record['digest']}:{record['proof']}" if "proof" in record else record["digest"]
+
+
 def record_of(plan: Mapping[str, Any]) -> dict[str, Any] | None:
     held = plan.get("derived")
     if not isinstance(held, Mapping):
         return None
-    return {"entry": held["entry"], "digest": held["digest"], "paths": list(held["paths"])}
+    recorded = {"entry": held["entry"], "digest": held["digest"], "paths": list(held["paths"])}
+    if held.get("kind") == VALIDATED_KIND:
+        recorded["proof"] = proof_identity(held["proof"])
+    return recorded
 
 
 def recorded_plan(entries: Iterable[DerivedEntry], recorded: Mapping[str, Any] | None) -> dict[str, Any] | None:

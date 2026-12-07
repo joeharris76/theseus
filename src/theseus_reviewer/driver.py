@@ -19,6 +19,7 @@ from . import (
     cli,
     commands,
     dashboard,
+    derived,
     github,
     isolation,
     minimize,
@@ -26,6 +27,7 @@ from . import (
     protocol,
     providers,
     unavailable,
+    validated,
 )
 from ._vendor import yaml
 from .policy import Consumer, PolicyError, load_policy
@@ -580,6 +582,21 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
         cli._output({"skip": "true" if skip else "false"})
     if code != 0 or skip:
         return code
+    held = derived.record_of(plan) if plan.get("decision") in (cli.REVIEW, cli.CARRY, cli.REPOST) else None
+    if held is not None and "proof" in held:
+        with github.read_as(os.environ.get("JOB_TOKEN")):
+            refusal = validated.revalidate(
+                held,
+                load_policy(env.policy).evidence.validated_additions,
+                env.repo,
+                int(plan["pr"]),
+                plan["head_sha"],
+                plan["base_ref"],
+            )
+        if refusal is not None:
+            cli._summary(f"review-verdict: validated additions proof refused: {refusal}; nothing is posted")
+            cli._output({"skip": "true"})
+            return 1
     try:
         _post(env, sink, plan)
     except github.GitHubError as exc:

@@ -166,21 +166,43 @@ def _receipt_backed_success(
     head_sha: str,
     base_time: datetime | None,
     bot_login: str,
-) -> bool:
+    validate_proof: Callable[[dict[str, Any]], str | None] | None,
+) -> tuple[bool, str | None]:
     candidates = _receipt_candidates(reviews, head_sha, base_time, bot_login)
     for status in reversed(verdicts):
         if status["state"] != "success":
-            return False
+            return False, None
         if strip_run_suffix(status.get("description")) == EXEMPT_SUCCESS_DESCRIPTION:
             continue
         status_uuid = _status_run_uuid(status)
         own = [
             receipt for receipt in candidates if status_uuid is not None and _receipt_run_uuid(receipt) == status_uuid
         ]
+        scoped_status = status_text.VALIDATED_NOTE in (status.get("description") or "")
+        if scoped_status and not own:
+            return False, "the validated status has no matching review"
         latest = max(own, key=lambda review: (_parse_time(review["submitted_at"]), review.get("id") or 0), default=None)
         if latest is not None:
-            return _receipt_agrees(latest, head_sha, status_uuid)
-    return False
+            if not _receipt_agrees(latest, head_sha, status_uuid):
+                return False, None
+            from .protocol import decode_marker
+
+            body = latest.get("body") or ""
+            record = decode_marker(body)
+            assert record is not None
+            if (
+                "proof" in (record.get("derived") or {})
+                or status_text.VALIDATED_NOTE in body.splitlines()
+                or scoped_status
+            ):
+                if len(own) != 1:
+                    return False, "the validated status matches multiple reviews"
+                if not (record.get("derived") or {}).get("proof") or validate_proof is None:
+                    return False, "the review has no current bound verifier proof"
+                refusal = validate_proof(record)
+                return refusal is None, refusal
+            return True, None
+    return False, None
 
 
 def _verdict_statuses(
@@ -300,6 +322,7 @@ def decide(
     bump_refusals: Iterable[str] = (),
     promotion_refusals: Iterable[str] = (),
     is_promotion: bool = False,
+    validate_proof: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> tuple[int, str]:
     refused = list(bump_refusals)
     if refused:
@@ -349,9 +372,14 @@ def decide(
             if standin is None:
                 return WAITING, status_text.GATE_EXEMPT_STALE
         else:
-            if _receipt_backed_success(verdicts, reviews, head_sha, base_time, binding.bot_login):
+            accepted, proof_refusal = _receipt_backed_success(
+                verdicts, reviews, head_sha, base_time, binding.bot_login, validate_proof
+            )
+            if accepted:
                 return PASS, status_text.GATE_PASS_VERDICT
             if standin is None:
+                if proof_refusal is not None:
+                    return WAITING, status_text.gate_refusals("validated additions proof refused", [proof_refusal])
                 return WAITING, status_text.GATE_UNMATCHED_SUCCESS
     assert standin is not None
     return PASS, status_text.gate_pass_standin(standin.get("login"))

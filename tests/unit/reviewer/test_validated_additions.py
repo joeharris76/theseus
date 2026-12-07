@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import argparse
 import copy
 import json
+import zipfile
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from theseus_reviewer import cli, derived, github, protocol, status_text, validated
+from theseus_reviewer import cli, derived, driver, github, protocol, retry, review_check, status_text, validated
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
@@ -18,6 +21,8 @@ from theseus_reviewer.render import VALIDATED_FILES_HEADER
 
 from .conftest import POLICY_PATH
 from .test_attempts import _v
+from .test_cli_plan import _env
+from .test_driver import _environment
 from .test_rounds import _final, _protocol_plan, _record
 
 pytestmark = [pytest.mark.unit, pytest.mark.fast]
@@ -200,7 +205,15 @@ class Scenario:
         self.diff = "".join(_diff(item.path, added=item.status == "added") for item in self.files)
 
 
-PROOF = {"run": 99, "validator_sha": BASE, "producer_sha": MERGE_BASE}
+PROOF = {
+    "run": 99,
+    "attempt": 1,
+    "artifact": 100,
+    "base": BASE,
+    "validator_sha": BASE,
+    "producer_sha": MERGE_BASE,
+    "receipt_sha256": "d" * 64,
+}
 
 
 def _plan(
@@ -254,7 +267,12 @@ def test_a_proven_change_is_planned_as_validated_with_the_metadata_diffs_in_revi
         for path in REVIEWED:
             assert f"new metadata for {path}" in text
         assert BUNDLE_A not in text and BUNDLE_B not in text and '"data"' not in text
-    assert derived.record_of(plan) == {"entry": "seed-corpus", "digest": entry.digest(), "paths": [BUNDLE_A, BUNDLE_B]}
+    assert derived.record_of(plan) == {
+        "entry": "seed-corpus",
+        "digest": entry.digest(),
+        "paths": [BUNDLE_A, BUNDLE_B],
+        "proof": derived.proof_identity(PROOF),
+    }
 
 
 def test_without_a_proof_the_change_is_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -467,7 +485,12 @@ def test_status_and_verdict_say_validated_not_reproduced(policy: Policy, tmp_pat
     expected = "validated, not reproduced · added data not read"
     assert final.description == f"SHIP · no open findings · {expected}"
     assert final.review is not None and f"\n{expected}\n" in final.review["body"]
-    assert _record(final)["derived"] == {"entry": "seed-corpus", "digest": entry.digest(), "paths": [BUNDLE_A]}
+    assert _record(final)["derived"] == {
+        "entry": "seed-corpus",
+        "digest": entry.digest(),
+        "paths": [BUNDLE_A],
+        "proof": derived.proof_identity(PROOF),
+    }
 
 
 def test_a_finding_on_a_reviewed_metadata_file_stays_there(policy: Policy, tmp_path: Path) -> None:
@@ -516,6 +539,7 @@ class Github:
     def __init__(self, **over: Any) -> None:
         self.run: dict[str, Any] = {
             "id": 99,
+            "run_attempt": 1,
             "status": "completed",
             "conclusion": "success",
             "path": WORKFLOW,
@@ -540,11 +564,14 @@ class Github:
             github.HeadPull(7, datetime(2026, 12, 1, 9, 0, tzinfo=UTC), "develop", None),
         ]
         self.artifact: dict[str, Any] = {
+            "id": 100,
             "name": f"verified-seed-{HEAD}",
             "expired": False,
             "workflow_run": {"id": 99},
         }
         self.live_head = HEAD
+        self.live_base = BASE
+        self.duplicate_artifact = False
         self.on_base = True
         self.runs: list[dict[str, Any]] | None = None
         for key, value in over.items():
@@ -554,17 +581,28 @@ class Github:
         if "/runs?" in path:
             return {"workflow_runs": [self.run] if self.runs is None else self.runs}
         if path.endswith("/pulls/7"):
-            return {"head": {"sha": self.live_head}}
+            return _attached(
+                head={**_attached()["head"], "sha": self.live_head},
+                base={**_attached()["base"], "sha": self.live_base},
+            )
         if "/artifacts?" in path:
-            return {"artifacts": [self.artifact]}
+            return {"artifacts": [self.artifact] * (2 if self.duplicate_artifact else 1)}
         raise AssertionError(path)
 
-    def download(self, repo: str, run: str, name: str, directory: str) -> None:
-        (Path(directory) / "seed-receipt.json").write_text(json.dumps(self.receipt), encoding="utf-8")
+    def download(self, path: str) -> bytes:
+        assert path == f"repos/{REPO}/actions/artifacts/{self.artifact['id']}/zip"
+        output = BytesIO()
+        with zipfile.ZipFile(output, "w") as archive:
+            archive.writestr("seed-receipt.json", json.dumps(self.receipt))
+        return output.getvalue()
 
     def api(self) -> validated.Api:
         return validated.Api(
-            self.get_json, lambda repo, sha, base: self.on_base, self.download, lambda repo, run: self.pulls
+            self.get_json,
+            lambda repo, sha, base: self.on_base,
+            self.download,
+            lambda repo, run: self.pulls,
+            lambda repo, base, head: MERGE_BASE,
         )
 
 
@@ -588,7 +626,15 @@ def _prove(fake: Github, **subject: Any) -> Any:
 
 
 def test_an_exact_receipt_from_the_trusted_run_is_a_proof() -> None:
-    assert _prove(Github()) == {"run": 99, "validator_sha": BASE, "producer_sha": MERGE_BASE}
+    fake = Github()
+    proof = _prove(fake)
+    assert isinstance(proof, dict)
+    assert {key: value for key, value in proof.items() if key != "receipt_sha256"} == {
+        key: value for key, value in PROOF.items() if key != "receipt_sha256"
+    }
+    assert _prove(fake) == proof
+    fake.artifact["id"] += 1
+    assert _prove(fake) != proof
 
 
 def test_the_run_head_is_the_pull_request_head_and_the_attached_base_is_separate() -> None:
@@ -629,7 +675,7 @@ def _nested(*path: str, value: Any) -> dict[str, Any]:
         ({"run": {"head_branch": "other"}}, "head branch"),
         ({"run": {"head_sha": BASE}}, "run head commit"),
         ({"run": {"head_sha": "d" * 40}}, "run head commit"),
-        ({"run": {"pull_requests": []}}, "no attached pull request"),
+        ({"run": {"pull_requests": None}}, "malformed pull request attachments"),
         ({"run": {"pull_requests": [_attached(number=8)]}}, "exactly this pull request"),
         ({"run": {"pull_requests": [_attached(), _attached()]}}, "exactly this pull request"),
         ({"run": {"pull_requests": [_attached(number=True)]}}, "exactly this pull request"),
@@ -657,6 +703,7 @@ def _nested(*path: str, value: Any) -> dict[str, Any]:
         ({"artifact": {"expired": True}}, "no single unexpired"),
         ({"artifact": {"name": "verified-seed-other"}}, "no single unexpired"),
         ({"artifact": {"workflow_run": {"id": 5}}}, "no single unexpired"),
+        ({"duplicate_artifact": True}, "no single unexpired"),
         ({"receipt": {"head": "d" * 40}}, "current head"),
         ({"receipt": {"base": "d" * 40}}, "receipt base"),
         ({"receipt": {"validator_sha": "d" * 40}}, "validator_sha"),
@@ -666,6 +713,7 @@ def _nested(*path: str, value: Any) -> dict[str, Any]:
         ({"receipt": {"pr_number": True}}, "pull request"),
         ({"receipt": {"pr_number": "7"}}, "pull request"),
         ({"live_head": "d" * 40}, "head moved"),
+        ({"live_base": "d" * 40}, "base moved"),
         ({"runs": []}, "no successful"),
         ({"receipt": {"added_sha256": "0" * 64}}, "added files"),
         ({"receipt": {"base": "d" * 40, "validator_sha": "d" * 40}}, "current base"),
@@ -701,7 +749,7 @@ def test_a_receipt_missing_a_key_is_refused() -> None:
 
 def test_an_unreadable_receipt_is_refused_not_raised() -> None:
     fake = Github()
-    fake.download = lambda repo, run, name, directory: None  # type: ignore[method-assign]
+    fake.download = lambda path: b""  # type: ignore[method-assign]
     assert "could not be read" in _prove(fake)
 
 
@@ -728,3 +776,172 @@ def test_a_newer_run_for_an_older_head_is_skipped() -> None:
 def test_the_artifact_name_is_bound_to_the_head() -> None:
     fake = Github(artifact={"name": f"verified-seed-{BASE}"})
     assert isinstance(_prove(fake, head=HEAD), str)
+
+
+def test_unattached_run_needs_an_unambiguous_timeline() -> None:
+    fake = Github(run={"pull_requests": []})
+    assert isinstance(_prove(fake), dict)
+    fake.pulls.append(github.HeadPull(8, fake.pulls[0].created_at, "develop", None))
+    assert "unique pull request" in _prove(fake)
+
+
+def _scope_record(fake: Github) -> dict[str, Any]:
+    (entry,) = _policy().evidence.validated_additions
+    return {
+        "entry": entry.name,
+        "digest": entry.digest(),
+        "paths": [BUNDLE_A, BUNDLE_B],
+        "proof": derived.proof_identity(_prove(fake)),
+    }
+
+
+@pytest.mark.parametrize("replacement", ["current", "base", "expired", "unavailable", "new-artifact", "ambiguous"])
+def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_review_can(replacement: str) -> None:
+    fake = Github()
+    policy = _policy()
+    record = {
+        "v": protocol.MARKER_VERSION,
+        "cycle": 1,
+        "round": 1,
+        "kind": protocol.FIRST,
+        "decision": protocol.SHIP,
+        "head_sha": HEAD,
+        "base_ref": "develop",
+        "reviewer": "large",
+        "tier": "large",
+        "strikes_after": 0,
+        "open_defects": [],
+        "next_id": 1,
+        "patch_digest": "d" * 32,
+        "carried": False,
+        "summary": "",
+        "run_uuid": "1" * 32,
+        "derived": _scope_record(fake),
+    }
+    if replacement == "base":
+        fake.live_base = "d" * 40
+    elif replacement == "expired":
+        fake.artifact["expired"] = True
+    elif replacement == "unavailable":
+        fake.runs = []
+    elif replacement == "new-artifact":
+        fake.artifact["id"] += 1
+    elif replacement == "ambiguous":
+        fake.duplicate_artifact = True
+
+    def check(current: dict[str, Any], note: str) -> int:
+        bot = {"login": f"{policy.bot_login}[bot]", "user_type": "Bot"}
+        now = "2026-12-01T11:00:00Z"
+        status = {
+            **bot,
+            "context": "review-verdict",
+            "state": "success",
+            "created_at": now,
+            "description": status_text.with_run_suffix(f"SHIP{note}", current["run_uuid"]),
+        }
+        review = {
+            **bot,
+            "commit_id": HEAD,
+            "state": "COMMENTED",
+            "submitted_at": now,
+            "last_edited_at": None,
+            "includes_created_edit": False,
+            "body": f"### review-verdict: success for `{HEAD}`\n\n{protocol.encode_marker(current)}",
+        }
+        return review_check.decide(
+            HEAD,
+            [BUNDLE_A],
+            [status],
+            lambda _: True,
+            binding=policy.binding(),
+            reviews=[review],
+            validate_proof=lambda current: validated.revalidate(
+                current["derived"], policy.evidence.validated_additions, REPO, 7, HEAD, "develop", api=fake.api()
+            ),
+        )[0]
+
+    assert check(record, f" · {status_text.VALIDATED_NOTE}") == (
+        review_check.PASS if replacement == "current" else review_check.WAITING
+    )
+    legacy = {**record, "derived": {key: value for key, value in record["derived"].items() if key != "proof"}}
+    assert check(legacy, f" · {status_text.VALIDATED_NOTE}") == review_check.WAITING
+    full = {key: value for key, value in record.items() if key != "derived"}
+    assert check({**full, "cycle": 2, "run_uuid": "2" * 32}, "") == review_check.PASS
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_ready_for_review_replaces_a_stale_same_head_scope(
+    available: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = _policy()
+    record = {
+        "decision": protocol.SHIP,
+        "head_sha": HEAD,
+        "base_ref": "develop",
+        "cycle": 1,
+        "round": 1,
+        "derived": _scope_record(Github()),
+    }
+    current_base = "d" * 40
+    fresh = Github(
+        live_base=current_base,
+        run={"pull_requests": []},
+        receipt={"base": current_base, "validator_sha": current_base},
+        artifact={"id": 101},
+    )
+    if not available:
+        fresh.runs = []
+    scenario = Scenario()
+    _env(monkeypatch, tmp_path, "pull_request_target", {"action": "ready_for_review"}, "refs/heads/develop")
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setattr(cli, "load_policy", lambda _: policy)
+    monkeypatch.setattr(cli, "load_matchers", lambda *_: load_matchers(policy.consumer, POLICY_PATH.parents[1]))
+    monkeypatch.setattr(cli, "_initial_scope_stop", lambda *_: ({item.path for item in scenario.files}, False))
+    monkeypatch.setattr(cli, "_plan_history", lambda *_: protocol.History([record]))
+    monkeypatch.setattr(cli, "_base_changed_at", lambda *_: (None, False))
+    monkeypatch.setattr(cli, "_file_states", lambda *_: scenario.states)
+    monkeypatch.setattr(cli.gitdiff, "build", lambda *_: cli.gitdiff.BuiltDiff(scenario.diff, frozenset()))
+    monkeypatch.setattr(cli.gitdiff, "verify_paths", lambda *_: None)
+    monkeypatch.setattr(github, "merge_base", lambda *_: MERGE_BASE)
+    monkeypatch.setattr(github, "latest_state", lambda *_: retry.State(7, HEAD, retry.SUCCESS, datetime.now(UTC)))
+    monkeypatch.setattr(github, "get_json", lambda path: {**fresh.get_json(path), "state": "open"})
+    monkeypatch.setattr(
+        github,
+        "get_paginated",
+        lambda path: [
+            {"filename": item.path, "status": item.status, "additions": 1, "deletions": 0} for item in scenario.files
+        ],
+    )
+    prove = validated.prove
+    monkeypatch.setattr(validated, "prove", lambda entry, subject: prove(entry, subject, fresh.api()))
+
+    out = tmp_path / "plan"
+    assert cli.command_plan(argparse.Namespace(policy=str(POLICY_PATH), pr="7", out=str(out))) == 0
+    plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
+    assert plan["decision"] == cli.REVIEW and plan["protocol"]["cycle"] == 2
+    if available:
+        assert plan["derived"]["proof"]["base"] == current_base
+        assert set(plan["evidence_files"]) == set(REVIEWED)
+    else:
+        assert "derived" not in plan
+        assert {BUNDLE_A, BUNDLE_B} <= set(plan["evidence_files"])
+
+
+@pytest.mark.parametrize("decision", [cli.REVIEW, cli.CARRY, cli.REPOST])
+def test_publish_refuses_expired_proof_for_every_scoped_result(
+    decision: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy, fake = _policy(), Github()
+    env = _environment(tmp_path)
+    plan = _plan(Scenario(), policy, env.layout.plan, monkeypatch, prove=lambda entry, paths: _prove(fake))
+    plan["decision"] = decision
+    env.layout.plan_file.write_text(json.dumps(plan), encoding="utf-8")
+    fake.artifact["expired"] = True
+    monkeypatch.setattr(driver, "load_policy", lambda _: policy)
+    monkeypatch.setattr(cli, "guard_decision", lambda _: (0, False))
+    revalidate = validated.revalidate
+    monkeypatch.setattr(validated, "revalidate", lambda *args: revalidate(*args, api=fake.api()))
+    posted: list[str] = []
+    monkeypatch.setattr(driver, "_post", lambda *_: posted.append(decision))
+    assert driver.publish(env, argparse.Namespace()) == 1
+    assert posted == []

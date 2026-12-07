@@ -677,6 +677,11 @@ def _plan_repost(
     if status is None or status.get("state") != edits.expected_state(previous["decision"]):
         plan.update({"decision": HOLD, "decision_reason": _status_mismatch(previous)})
         return _finish_plan(out_dir, plan)
+    if status_text.VALIDATED_NOTE in (status.get("description") or "") and not (
+        (previous.get("derived") or {}).get("proof")
+    ):
+        plan.update({"decision": HOLD, "decision_reason": "the validated additions review has no bound proof"})
+        return _finish_plan(out_dir, plan)
     plan["run_uuid"] = previous["run_uuid"]
     plan["repost"] = {
         "state": status["state"],
@@ -849,8 +854,16 @@ def command_plan(args: argparse.Namespace) -> int:
         reset_at=reset_at,
     )
     deferred: retry.RerunDecision | None = None
+    reconsider_proof = (
+        event_name == "pull_request_target"
+        and action in ("reopened", "ready_for_review")
+        and bool(policy.evidence.validated_additions)
+        and previous is not None
+        and previous.head_sha == plan["head_sha"]
+        and previous.outcome in retry.DECISIVE
+    )
     if not rerun.allowed:
-        if not rerun.exemptible:
+        if not rerun.exemptible and not reconsider_proof:
             plan["decision_reason"] = rerun.reason
             return _refused_marked(_finish_plan(out_dir, plan), marked, plan)
         deferred = rerun
@@ -1114,7 +1127,14 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     scoped = (
         list(inputs.files) if eligible is not None else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
     )
-    derived_digest = eligible.entry.digest() if eligible is not None else None
+    binding = derived.record_of(plan)
+    derived_digest = derived.review_binding(binding) if binding is not None else None
+    replacing_proof = (
+        (found_latest := inputs.found.latest) is not None
+        and found_latest["head_sha"] == plan["head_sha"]
+        and (inputs.found.legacy_validated or "proof" in (recorded or {}))
+        and (recorded is None or derived.review_binding(recorded) != derived_digest)
+    )
     found = inputs.found
     strike_count = max(protocol.strikes(found.records), inputs.previous_strikes)
     step = _protocol_round(
@@ -1144,11 +1164,19 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.disputes,
         derived_digest=derived_digest,
     )
-    settled = _settled_round(out_dir, plan, policy, step, found, inputs.deferred, inputs.marked)
+    if step.kind in (protocol.CARRY, protocol.REPOST) and isinstance(eligible, derived.ValidatedEligible):
+        if not ((step.previous or {}).get("derived") or {}).get("proof"):
+            plan.pop("derived")
+    settled = _settled_round(
+        out_dir, plan, policy, step, found, None if replacing_proof else inputs.deferred, inputs.marked
+    )
     if settled is not None:
         return settled
     reason = inputs.reason_suffix
-    if inputs.deferred is not None:
+    if replacing_proof:
+        reason = None
+        plan["manual"] = False
+    elif inputs.deferred is not None:
         reason = "dispute re-review exempt from the retry budget"
         plan["manual"] = False
     plan["open_findings"], plan["open_counts"], plan["disputes"] = {}, {}, []

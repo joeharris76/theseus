@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import bases, status_text
+from . import bases, github, status_text, validated
 from ._vendor import yaml
 from .matchers import Matchers, load_matchers
 from .policy import Binding, Consumer, Policy, PromotionRules, load_policy, parse_policy
@@ -254,6 +254,19 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             rules=promo_policy,
             comments=comments,
         )
+
+        def validate_proof(record: dict[str, Any]) -> str | None:
+            if record.get("base_ref") != base:
+                return "the reviewed base branch changed"
+            if len(items) != pull["changed_files"] or set(record["derived"]["paths"]) != {
+                item["filename"] for item in items if item.get("status") == "added"
+            }:
+                return "the reviewed additions do not match the current pull request"
+            with github.read_as(os.environ.get("JOB_TOKEN") or token):
+                return validated.revalidate(
+                    record["derived"], config.policy.evidence.validated_additions, repo, pr, head_sha, base
+                )
+
         status, message = decide(
             head_sha,
             files,
@@ -266,6 +279,7 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             bump_refusals=bump,
             promotion_refusals=promo,
             is_promotion=is_promotion,
+            validate_proof=validate_proof,
         )
     except Exception as exc:
         raise EvaluationFailed(head_sha, exc) from exc
