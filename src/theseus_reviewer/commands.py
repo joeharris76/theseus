@@ -129,7 +129,7 @@ def build_omp(
     *,
     selector: str,
     effort: str,
-    workspace: Path,
+    workspace: Path | None,
     scratch: Path,
     prompt: str,
     binary: Path | None = None,
@@ -147,15 +147,14 @@ def build_omp(
         str(omp),
         "--cwd",
         str(review_cwd),
-        "--add-dir",
-        str(workspace),
+        *(("--add-dir", str(workspace)) if workspace is not None else ()),
         "--print",
         "--mode",
         "json",
         "--model",
         selector,
         *thinking,
-        *read_tools_args(omp_version or _binary_version(str(omp))),
+        *(read_tools_args(omp_version or _binary_version(str(omp))) if workspace is not None else ("--no-tools",)),
         "--no-extensions",
         "--no-lsp",
         "--no-skills",
@@ -170,7 +169,7 @@ def build_omp(
     return Invocation(argv, review_cwd, None, omp_env(), write_prompt(scratch, prompt))
 
 
-def build(reviewer: Reviewer, workspace: Path, prompt: str, scratch: Path, omp_version: str) -> Invocation:
+def build(reviewer: Reviewer, workspace: Path | None, prompt: str, scratch: Path, omp_version: str) -> Invocation:
     if reviewer.harness == "omp":
         return build_omp(
             selector=reviewer.model,

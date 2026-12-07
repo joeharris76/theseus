@@ -83,6 +83,7 @@ class Scenario:
     prompt: str = PROMPT
     rewrite_role: bool = False
     relaxed: bool = False
+    with_workspace: bool = True
 
 
 @dataclass(frozen=True)
@@ -162,7 +163,7 @@ SCENARIOS = (
     Scenario("quota-terminal", _quota_script, chains=False),
     Scenario("upstream-auth", _auth_script),
     Scenario("bad-token", _review_script, valid_token=False),
-    Scenario("prompt-transport", _probe_script, prompt=TRANSPORT_PROMPT),
+    Scenario("prompt-transport", _probe_script, prompt=TRANSPORT_PROMPT, with_workspace=False),
     Scenario("rewritten-role", _probe_script, rewrite_role=True),
 )
 
@@ -420,7 +421,7 @@ class LoopbackChain:
         invocation = commands.build_omp(
             selector=ROLE_SELECTOR,
             effort="",
-            workspace=self.workspace,
+            workspace=self.workspace if scenario.with_workspace else None,
             scratch=scratch,
             prompt=scenario.prompt,
             binary=self.binary,

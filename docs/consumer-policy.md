@@ -76,7 +76,7 @@ brief:
 
 The optional top-level `infra:` section describes the consumer's review infrastructure for `theseus infra` ([infra.md](infra.md)). The policy parser accepts it and nothing else reads it: the gate, verdict, plan and policy trust behave identically with or without it.
 
-Other top-level keys outside the reviewer policy schema are refused, naming the key. `brief_max_bytes` is no longer a policy key: the brief size bound is fixed at 400000 bytes inside the package (an inline brief is further limited to 100000 bytes), and a policy that still sets it is refused. The brief reaches omp on standard input, so no operating-system argument limit applies; the review capacity below, not the bound, decides which reviewers can hold it.
+Other top-level keys outside the reviewer policy schema are refused, naming the key. `brief_max_bytes` is no longer a policy key: the brief size bound is fixed at 400000 bytes inside the package (an ordinary inline brief is further limited to 100000 bytes), and a policy that still sets it is refused. The brief reaches omp on standard input, so no operating-system argument limit applies; the review capacity below, not the bound, decides which reviewers can hold it.
 
 All `consumer` paths are repository-relative and are read relative to the trusted checkout root (`--root` for the gate, the working directory for `plan`, the trusted root for local review). Absolute paths, `..`, empty or backslash segments are refused.
 
@@ -252,6 +252,7 @@ A pull request is planned as validated additions only when every one of these ho
 When the change is validated:
 
 - the `reviewed` files are the required reads, protected, with their real diffs from the trusted `git diff -M` of this head, in `diff.patch` and the inline brief. Only the added data hunks are removed from every reviewer-facing diff; the data files stay listed as changed files, under a heading that says they are validated, not reproduced and not to be opened. A finding on a `reviewed` file stays on that file; a finding on an added file keeps that file, counts, and is posted in the review body; any other finding is counted and posted on the first `reviewed` file;
+- the entire metadata diff must fit the 400000-byte brief bound and the selected reviewer's capacity. The reviewer has no tools or repository workspace in this mode. If the complete diff does not fit, the review stays pending rather than falling back to file-list mode;
 - capacity and classifier inputs leave the added files out, and the since-last-review patch drops their hunks;
 - the brief says the added files were validated by a trusted consumer check for this head and were not reproduced or read, and asks the reviewer to block on a concrete defect in a metadata diff or an inconsistency between the metadata and the changed-file list;
 - the verdict body says `validated, not reproduced · added data not read`, and the status description always ends in it; when it does not fit, trailing segments are dropped in the same order as for derived paths, never the wording;

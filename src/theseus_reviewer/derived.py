@@ -267,6 +267,10 @@ def required_paths(held: Mapping[str, Any]) -> list[str]:
     return list(held.get("required") or [held["summary"]])
 
 
+def inline_only(plan: Mapping[str, Any]) -> bool:
+    return (plan.get("derived") or {}).get("kind") == VALIDATED_KIND
+
+
 def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -> tuple[ValidatedEntry, ...]:
     if not isinstance(raw, list):
         raise DerivedError("evidence validated_additions must be a list")

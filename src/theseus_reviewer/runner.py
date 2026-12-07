@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any
 
-from . import absence, coverage, credentials, evidence, omp_pin, processes, protocol, redaction_check
+from . import absence, coverage, credentials, derived, evidence, omp_pin, processes, protocol, redaction_check
 from .brief import create_exclusive
 from .commands import Invocation, build
 from .diff import STAGED_DIFF_NAME
@@ -262,6 +262,9 @@ def review(
         return ReviewOutcome(None, absence.Absence(absence.ERROR, "the workspace is not at the reviewed head"), "")
     if not prompt:
         return ReviewOutcome(None, absence.Absence(absence.INVALID, "the brief is empty or truncated"), "")
+    inline_only = derived.inline_only(plan)
+    if inline_only and plan.get("brief_mode") != evidence.INLINE:
+        return ReviewOutcome(None, absence.Absence(absence.INVALID, "the complete metadata diff must fit inline"), "")
     omp_version = str(plan.get("omp_version") or "")
     try:
         omp_pin.verified_binary(str(plan.get("omp_sha256") or ""))
@@ -270,7 +273,7 @@ def review(
     except omp_pin.PinError as exc:
         return ReviewOutcome(None, absence.Absence(absence.ERROR, str(exc)), "")
     scratch.mkdir(parents=True, exist_ok=True)
-    invocation = build(reviewer, workspace, prompt, scratch, omp_version)
+    invocation = build(reviewer, None if inline_only else workspace, prompt, scratch, omp_version)
     staged_before = _digest(workspace / STAGED_DIFF_NAME)
     try:
         result = execute(invocation, reviewer.timeout_minutes * 60)

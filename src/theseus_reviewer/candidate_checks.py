@@ -546,6 +546,8 @@ def transport_checks(run: ClientRun) -> list[Check]:
         failures.append("the command line carries the prompt")
     if len(TRANSPORT_PROMPT.encode("utf-8")) <= ARGV_PROMPT_LIMIT:
         failures.append("the transport probe no longer exceeds the command-line limit")
+    if any(_tool_names(request) for request in run.upstream):
+        failures.append("an inline-only review exposed tools to the model")
     return [_check("live-prompt-transport", (14,), failures)]
 
 

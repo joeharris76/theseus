@@ -257,6 +257,39 @@ def test_a_proven_change_is_planned_as_validated_with_the_metadata_diffs_in_revi
     assert derived.record_of(plan) == {"entry": "seed-corpus", "digest": entry.digest(), "paths": [BUNDLE_A, BUNDLE_B]}
 
 
+def test_bulk_bytes_do_not_use_the_metadata_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario = Scenario()
+    count = 187_624
+    payload = _diff(BUNDLE_A, added=True).split("@@", 1)[0]
+    payload += f"@@ -0,0 +1,{count} @@\n" + '+{"omitted_payload_sentinel": true}\n' * count
+    scenario.diff = payload + "".join(
+        _diff(item.path, added=item.status == "added") for item in scenario.files if item.path != BUNDLE_A
+    )
+    for path in REVIEWED:
+        large_metadata = (
+            _diff(path)
+            .replace("+1,2", "+1,281")
+            .replace(f"+new metadata for {path}\n", (f"+new metadata for {path} " + "x" * 240 + "\n") * 280)
+        )
+        scenario.diff = scenario.diff.replace(_diff(path), large_metadata)
+    plan = _plan(scenario, _policy(), tmp_path, monkeypatch)
+    assert plan["brief_mode"] == "inline"
+    assert cli.INLINE_BRIEF_MAX_BYTES < len(plan["diff_inline"].encode()) < cli.BRIEF_MAX_BYTES
+    assert "omitted_payload_sentinel" not in plan["diff_inline"]
+    assert "omitted_payload_sentinel" not in (tmp_path / cli.DIFF_FILE).read_text(encoding="utf-8")
+    assert all(f"new metadata for {path}" in plan["diff_inline"] for path in REVIEWED)
+
+
+def test_validated_metadata_that_does_not_fit_inline_stays_unreviewed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    scenario.diff = scenario.diff.replace(f"new metadata for {INVENTORY}", "x" * (cli.BRIEF_MAX_BYTES + 1))
+    plan = _plan(scenario, _policy(), tmp_path, monkeypatch)
+    assert plan["brief_mode"] == "oversize"
+    assert plan["diff_inline"] is None
+
+
 def test_without_a_proof_the_change_is_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = _plan(Scenario(), _policy(), tmp_path / "a", monkeypatch, prove=lambda entry, paths: "no receipt")
     assert "derived" not in plan
@@ -437,13 +470,10 @@ def test_the_brief_says_validated_not_reproduced_and_keeps_the_metadata_reads(
     plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch)
     classification = Classification("small", "routine", "standard", 1.0, (), ())
     brief = cli.compose_brief(plan, tmp_path, classification, (), (), None, False, 400_000)
-    assert "validated, not reproduced" in brief and "do not open" in brief
+    assert "validated, not reproduced" in brief and "Tools are disabled" in brief
     assert all(f"`{path}`" in brief for path in REVIEWED)
-    plan["brief_mode"], plan["diff_inline"] = "file-list", None
-    listed = cli.compose_brief(plan, tmp_path, classification, (), (), None, False, 400_000)
-    assert "Required reads: every changed hunk of each file listed here" in listed
-    assert all(path in listed[: listed.index(VALIDATED_FILES_HEADER)] for path in REVIEWED)
-    assert BUNDLE_A in listed[listed.index(VALIDATED_FILES_HEADER) :]
+    assert BUNDLE_A in brief[brief.index(VALIDATED_FILES_HEADER) :]
+    assert all(f"new metadata for {path}" in brief for path in REVIEWED)
 
 
 def test_the_capacity_inputs_leave_the_added_data_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

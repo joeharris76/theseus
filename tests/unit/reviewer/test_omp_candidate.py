@@ -181,7 +181,7 @@ def _good_runs() -> dict[str, ClientRun]:
         "prompt-transport": _run(
             "prompt-transport",
             "",
-            upstream=(_request(prompt=TRANSPORT_PROMPT),),
+            upstream=(_request(tools=(), prompt=TRANSPORT_PROMPT),),
             argv=("omp", "--print"),
         ),
         "rewritten-role": _run(
@@ -1311,9 +1311,10 @@ def test_the_prompt_transport_check_is_green_on_a_run_that_delivered_both_tokens
         ({"argv": ("omp", f"{TRANSPORT_HEAD} text")}, "command line carries the prompt"),
         ({"upstream": (_request(prompt=TRANSPORT_PROMPT.replace("xxxx", "xxx", 1)),)}, "whole and unchanged"),
         ({"exit_code": 1}, "exited 1"),
+        ({"upstream": (_request(prompt=TRANSPORT_PROMPT),)}, "inline-only review exposed tools"),
     ],
 )
-def test_the_prompt_transport_check_is_red_when_the_prompt_does_not_arrive_on_stdin(
+def test_the_prompt_transport_check_is_red_when_the_inline_only_request_is_invalid(
     fields: dict[str, Any], expected: str
 ) -> None:
     failures = _failed(candidate_checks.transport_checks(replace(_good_runs()["prompt-transport"], **fields)))
