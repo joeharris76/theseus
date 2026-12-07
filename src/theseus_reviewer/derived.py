@@ -267,7 +267,7 @@ def required_paths(held: Mapping[str, Any]) -> list[str]:
     return list(held.get("required") or [held["summary"]])
 
 
-def inline_only(plan: Mapping[str, Any]) -> bool:
+def is_validated_plan(plan: Mapping[str, Any]) -> bool:
     return (plan.get("derived") or {}).get("kind") == VALIDATED_KIND
 
 

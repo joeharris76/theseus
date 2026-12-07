@@ -13,10 +13,21 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any
 
-from . import absence, coverage, credentials, derived, evidence, omp_pin, processes, protocol, redaction_check
+from . import (
+    absence,
+    coverage,
+    credentials,
+    derived,
+    evidence,
+    omp_pin,
+    processes,
+    projection,
+    protocol,
+    redaction_check,
+)
 from .brief import create_exclusive
 from .commands import Invocation, build
-from .diff import STAGED_DIFF_NAME
+from .diff import SINCE_STAGED_NAME, STAGED_DIFF_NAME
 from .policy import Reviewer
 from .verdict import (
     INCOMPLETE,
@@ -262,9 +273,6 @@ def review(
         return ReviewOutcome(None, absence.Absence(absence.ERROR, "the workspace is not at the reviewed head"), "")
     if not prompt:
         return ReviewOutcome(None, absence.Absence(absence.INVALID, "the brief is empty or truncated"), "")
-    inline_only = derived.inline_only(plan)
-    if inline_only and plan.get("brief_mode") != evidence.INLINE:
-        return ReviewOutcome(None, absence.Absence(absence.INVALID, "the complete metadata diff must fit inline"), "")
     omp_version = str(plan.get("omp_version") or "")
     try:
         omp_pin.verified_binary(str(plan.get("omp_sha256") or ""))
@@ -273,13 +281,32 @@ def review(
     except omp_pin.PinError as exc:
         return ReviewOutcome(None, absence.Absence(absence.ERROR, str(exc)), "")
     scratch.mkdir(parents=True, exist_ok=True)
-    invocation = build(reviewer, None if inline_only else workspace, prompt, scratch, omp_version)
-    staged_before = _digest(workspace / STAGED_DIFF_NAME)
     try:
-        result = execute(invocation, reviewer.timeout_minutes * 60)
-    finally:
-        if invocation.stdin_path is not None:
-            invocation.stdin_path.unlink(missing_ok=True)
+        scoped = derived.is_validated_plan(plan)
+        if scoped:
+            artifacts = {
+                name: workspace.resolve() / name
+                for name in (STAGED_DIFF_NAME, SINCE_STAGED_NAME)
+                if (workspace / name).is_file()
+            }
+            context = projection.review_view(
+                workspace, head=head_sha, omitted_paths=plan["derived"]["paths"], artifacts=artifacts
+            )
+        else:
+            context = nullcontext()
+        with context as view:
+            if view is not None:
+                invocation = build(reviewer, None, prompt, scratch, omp_version, context_view=view)
+            else:
+                invocation = build(reviewer, workspace, prompt, scratch, omp_version)
+            staged_before = _digest(workspace / STAGED_DIFF_NAME)
+            try:
+                result = execute(invocation, reviewer.timeout_minutes * 60)
+            finally:
+                if invocation.stdin_path is not None:
+                    invocation.stdin_path.unlink(missing_ok=True)
+    except projection.ProjectionError as exc:
+        return ReviewOutcome(None, absence.Absence(absence.ERROR, str(exc)), "")
     outcome = _judge(
         reviewer,
         invocation,

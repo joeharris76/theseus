@@ -1890,11 +1890,10 @@ def _assemble_prompt(
         if staged is None and source.is_file() and source.read_text(encoding="utf-8").strip():
             raise DiffNotStagedError(DIFF_NOT_STAGED_DETAIL)
     since_staged = bool(
-        not derived.inline_only(plan)
-        and plan.get("since_review")
+        plan.get("since_review")
         and runner.stage_pull_request_diff(plan_dir / SINCE_DIFF_FILE, workspace, SINCE_STAGED_NAME) is not None
     )
-    cap = _inline_limit(plan) if plan["brief_mode"] == "inline" else BRIEF_MAX_BYTES
+    cap = INLINE_BRIEF_MAX_BYTES if plan["brief_mode"] == "inline" else BRIEF_MAX_BYTES
     return compose_brief(plan, plan_dir, classification, unread, unseen, staged, since_staged, cap)
 
 
@@ -1919,7 +1918,7 @@ def _rendered_brief_bytes(plan: Mapping[str, Any], plan_dir: Path, *, marked: bo
                 unread,
                 (),
                 WORST_CASE_DIFF_PATH,
-                not derived.inline_only(plan) and bool(plan.get("since_review")),
+                bool(plan.get("since_review")),
                 BRIEF_MAX_BYTES,
                 worst_case_retry=marked,
             )
@@ -1929,21 +1928,15 @@ def _rendered_brief_bytes(plan: Mapping[str, Any], plan_dir: Path, *, marked: bo
     return size
 
 
-def _inline_limit(plan: Mapping[str, Any]) -> int:
-    return BRIEF_MAX_BYTES if derived.inline_only(plan) else INLINE_BRIEF_MAX_BYTES
-
-
 def _choose_brief_mode(
     plan: Mapping[str, Any], plan_dir: Path, diff_text: str | None, *, inline_eligible: bool
 ) -> tuple[str, int]:
     priority_rows = min(SLOT_MAX_BYTES["file_priority"], PRIORITY_ROW_BYTES * len(plan.get("reviewed_files", ())))
-    if inline_eligible:
+    if inline_eligible and not derived.is_validated_plan(plan):
         inline = {**plan, "brief_mode": "inline", "diff_inline": diff_text}
         rendered = _rendered_brief_bytes(inline, plan_dir, marked=False)
-        if rendered is not None and rendered + SLOT_MAX_BYTES["file_priority"] <= _inline_limit(plan):
+        if rendered is not None and rendered + SLOT_MAX_BYTES["file_priority"] <= INLINE_BRIEF_MAX_BYTES:
             return "inline", rendered + priority_rows
-    if derived.inline_only(plan):
-        return "oversize", 0
     file_list = {**plan, "brief_mode": "file-list", "diff_inline": None}
     worst = _rendered_brief_bytes(file_list, plan_dir, marked=True)
     typical = _rendered_brief_bytes(file_list, plan_dir, marked=False)

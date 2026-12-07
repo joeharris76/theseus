@@ -72,16 +72,16 @@ def _envelope(payload: object) -> str:
     )
 
 
-def _reads(*paths: str) -> str:
+def _reads(*paths: str, tool: str = "read") -> str:
     lines = []
     for index, path in enumerate(paths):
-        call = {"type": "toolCall", "id": f"r{index}", "name": "read", "arguments": {"path": path}}
+        call = {"type": "toolCall", "id": f"r{index}", "name": tool, "arguments": {"path": path}}
         lines.append(json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [call]}}))
         shown = {"totalLines": 1, "displayContent": {"text": "x", "startLine": 1, "lineNumbers": [1]}}
         result = {
             "role": "toolResult",
             "toolCallId": f"r{index}",
-            "toolName": "read",
+            "toolName": tool,
             "isError": False,
             "details": shown,
         }
@@ -115,6 +115,7 @@ def _review(
     protected_files: tuple[str, ...] | None = None,
     diff_inline: str | None = None,
     stage_diff: bool = True,
+    omitted: tuple[str, ...] = (),
 ):
     if brief_mode != "inline" and required and stage_diff:
         _stage_added(tmp_path, workspace, required)
@@ -126,6 +127,7 @@ def _review(
         "binary_files": list(binary_files),
         **({} if protected_files is None else {"evidence_protected_files": list(protected_files)}),
         "max_defects": 10,
+        **({"derived": {"kind": "validated", "paths": list(omitted), "summary": required[0]}} if omitted else {}),
         "protocol": rules or {},
         "omp_version": "18.20.0",
         "omp_sha256": omp_pin.sha256_of(Path(os.environ[omp_pin.BINARY_ENV]))
@@ -141,6 +143,33 @@ def _review(
         now=NOW,
         plan=plan,
     )
+
+
+@skip_on_windows
+@pytest.mark.parametrize("files_examined, ships", [(["a.txt"], True), ([], False)])
+def test_projected_review_requires_read_and_disposition(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files_examined: list[str], ships: bool
+) -> None:
+    workspace, head = _workspace(tmp_path, {"bulk.json": b"omitted\n", "source.py": b"relevant context\n"})
+    stdout = "\n".join(
+        [_reads("a.txt", tool="review_context"), _envelope(json.dumps({**VERDICT, "files_examined": files_examined}))]
+    )
+    _fake_omp(
+        tmp_path,
+        monkeypatch,
+        "import os\nfrom pathlib import Path\n"
+        "view = Path(os.environ['THESEUS_REVIEW_VIEW'])\n"
+        "assert (view / 'source.py').read_text() == 'relevant context\\n'\n"
+        "assert not (view / 'bulk.json').exists() and not (view / '.git').exists()\n"
+        f"print({stdout!r})",
+    )
+    outcome = _review(
+        policy, tmp_path, workspace, head, brief_mode="file-list", required=("a.txt",), omitted=("bulk.json",)
+    )
+    if ships:
+        assert outcome.verdict is not None and outcome.verdict["decision"] == "SHIP"
+    else:
+        assert outcome.missing is not None and "did not examine a.txt" in outcome.missing.detail
 
 
 def _omp_says(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, reads: tuple[str, ...] = (), **over: object) -> None:

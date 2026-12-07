@@ -19,7 +19,8 @@ _LINE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
 
 
 TRACED = ("omp",)
-OMP_READERS = frozenset({"read", "grep"})
+CONTEXT_TOOL = "review_context"
+OMP_READERS = frozenset({"read", "grep", CONTEXT_TOOL})
 _CHUNK = r"(?:L?\d+(?:(?:-|\.\.)(?:L?\d+)?|\+L?\d+)?|-\d+)"
 _RANGES = rf"{_CHUNK}(?:,:?{_CHUNK})*"
 OMP_SELECTOR = re.compile(rf":(?:raw(?::{_RANGES})?|{_RANGES}(?::raw)?)$")
@@ -169,7 +170,7 @@ def _outcome(message: dict) -> _Outcome:
     found = message.get("isError") is False
     if found and message.get("toolName") == "grep":
         found = not text.strip().startswith(OMP_NO_MATCHES)
-    ranges = _returned_ranges(details) if found and message.get("toolName") == "read" else ()
+    ranges = _returned_ranges(details) if found and message.get("toolName") in {"read", CONTEXT_TOOL} else ()
     truncation = details.get("truncation") if isinstance(details, dict) else None
     truncated = isinstance(truncation, dict) and truncation.get("truncated") is True
     return _Outcome(found, text, spans, lines, ranges, truncated)
@@ -243,6 +244,8 @@ def _omp_reads(stdout: str) -> Trace:
             continue
         if name == "grep":
             greps.append(path)
+            continue
+        if name == CONTEXT_TOOL and not outcome.ranges:
             continue
         if _archive_container(path) is not None and outcome.text.lstrip().startswith(BINARY_ARCHIVE_ENTRY):
             failed += 1

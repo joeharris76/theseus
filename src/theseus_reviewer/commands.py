@@ -135,11 +135,15 @@ def build_omp(
     binary: Path | None = None,
     overlay_text: str = OMP_OVERLAY_TEXT,
     omp_version: str | None = None,
+    context_view: Path | None = None,
 ) -> Invocation:
     if effort and effort not in OMP_THINKING_LEVELS:
         raise ValueError(f"unknown OMP thinking level {effort!r}")
     review_cwd = scratch / "omp-cwd"
     review_cwd.mkdir(parents=True, exist_ok=True)
+    scoped = context_view is not None
+    if scoped:
+        overlay_text += "dev:\n  autoqa: false\ngoal:\n  enabled: false\n"
     overlay = write_overlay(scratch, overlay_text)
     thinking: tuple[str, ...] = ("--thinking", effort) if effort else ()
     omp = binary if binary is not None else omp_pin.required_binary()
@@ -154,8 +158,24 @@ def build_omp(
         "--model",
         selector,
         *thinking,
-        *(read_tools_args(omp_version or _binary_version(str(omp))) if workspace is not None else ("--no-tools",)),
-        "--no-extensions",
+        *(
+            (
+                "--tools",
+                "",
+                "--no-context-files",
+                "--trusted-extension",
+                str(Path(__file__).with_name("review-context.mjs")),
+            )
+            if scoped
+            else (
+                *(
+                    read_tools_args(omp_version or _binary_version(str(omp)))
+                    if workspace is not None
+                    else ("--no-tools",)
+                ),
+                "--no-extensions",
+            )
+        ),
         "--no-lsp",
         "--no-skills",
         "--no-rules",
@@ -166,10 +186,21 @@ def build_omp(
         "--config",
         str(overlay),
     )
-    return Invocation(argv, review_cwd, None, omp_env(), write_prompt(scratch, prompt))
+    env = omp_env()
+    if context_view is not None:
+        env["THESEUS_REVIEW_VIEW"] = str(context_view)
+    return Invocation(argv, review_cwd, None, env, write_prompt(scratch, prompt))
 
 
-def build(reviewer: Reviewer, workspace: Path | None, prompt: str, scratch: Path, omp_version: str) -> Invocation:
+def build(
+    reviewer: Reviewer,
+    workspace: Path | None,
+    prompt: str,
+    scratch: Path,
+    omp_version: str,
+    *,
+    context_view: Path | None = None,
+) -> Invocation:
     if reviewer.harness == "omp":
         return build_omp(
             selector=reviewer.model,
@@ -178,5 +209,6 @@ def build(reviewer: Reviewer, workspace: Path | None, prompt: str, scratch: Path
             scratch=scratch,
             prompt=prompt,
             omp_version=omp_version,
+            context_view=context_view,
         )
     raise ValueError(f"unknown harness {reviewer.harness!r}")
