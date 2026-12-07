@@ -5,7 +5,7 @@
     "Protocol cases retain finding IDs and open defects, unchanged-patch disputes, escalation, strike/backoff and supported old/full/derived/malformed marker behavior. Scope record does not claim validation succeeded. Existing no-opt-in callers still work.",
     "Pass focused parser/planner/evidence/tool/local tests and both hosted integration paths (ordinary SHIP and scoped-review-with-failing-data-protection) plus normal required checks. Fresh independent exact-head SHIP and hosted SHIP; record only the narrowly authorized whole-diff waiver."
   ],
-  "context": "Owner approved a scheduled append-only BenchBox core pilot; isolated synthetic-only private GitHub proof and smallest proven additive consumer protection if required; reviewed Theseus GitHub release and BenchBox-only promotion, scope off until genuine scheduled proof; separate whole-diff review waived for the new Theseus implementation/release preparation only. Keep independent exact-head review, bot SHIP, and all required checks. Leave Datagen and the Theseus self-lock unchanged. #157 stays draft and is closed as superseded only after the distinct replacement lands. BenchBox external subject-proof gate: theseus-bind-validated-review-proof.",
+  "context": "Owner approved a scheduled append-only BenchBox core pilot; isolated synthetic-only private GitHub proof and smallest proven additive consumer protection if required; reviewed Theseus GitHub release and BenchBox-only promotion, scope off until genuine scheduled proof; separate whole-diff review waived for the new Theseus implementation/release preparation only. Keep independent exact-head review, bot SHIP, and all required checks. Leave Datagen and the Theseus self-lock unchanged. #157 stays draft and is closed as superseded only after the distinct replacement lands. BenchBox external subject-proof gate: theseus-bind-validated-review-proof.\n\n\nTODO quality review: explicit cross-store gate. Unblock only when BenchBox core theseus-bind-validated-review-proof is done with independently checkable hosted proof and a supported subject contract. Local tracker needs are not cross-store edges.",
   "description": "Keep large text objects in normal PRs. Extend existing derived eligibility, evidence and patch projection rather than layering a new proof protocol. Default deny: trusted base declares allowed regular additive payload roles; validate complete change and mode inventory, exclude code/config/control/readers/protected paths, and keep exact metadata and all remaining active paths in ordinary review. Do not allow a candidate that changes its own rule, verifier, generator or reader to use the scoped lane. Use one trusted snapshot, bounded metadata, and the same projection in local pre-PR and hosted review; no payload via diffs, filesystem/search or Git. Distinguish model coverage from required consumer byte verification. Preserve existing derived_paths, validated history, and v1 marker semantics; do not ship serialization, retry exceptions or proof fields from #157. Start from main, not its draft. External contract gate: BenchBox-dev/BenchBox theseus-bind-validated-review-proof supplies verified subject semantics before eligible mode can clear; if pending keep activation dark. No weakening or bypass of status/review/hold rules; no new secrets; no stand-in as a verifier; no global strict-mode or merge queue; no change to manual producer trust. Exact evidence, not a green lookalike or a same-head assumption. Use the repository worktree, identity, PR and gate runbooks; report final verified head and merge.",
   "links": [
     "https://github.com/joeharris76/theseus/pull/157",
@@ -21,6 +21,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "cc56da93ce32424183c100abfbd4c480",
+      "session_id": "1f49715ae1574e5d896b72857a55a8b3"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1",
+      "at": "2026-12-07T18:38:00Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "b975c5f271a34b4aa7f234a8759624bb",
       "session_id": "1f49715ae1574e5d896b72857a55a8b3"
     }
   ]
