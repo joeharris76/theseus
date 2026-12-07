@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import cli, derived, driver, github, protocol, retry, review_check, status_text, validated
+from theseus_reviewer import cli, derived, driver, gate, github, protocol, retry, review_check, status_text, validated
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
@@ -670,6 +670,7 @@ def _nested(*path: str, value: Any) -> dict[str, Any]:
         ({"run": {"path": ".github/workflows/other.yml"}}, "not the verifier workflow"),
         ({"run": {"event": "pull_request"}}, "not a pull_request_target"),
         ({"run": {"event": "workflow_dispatch"}}, "not a pull_request_target"),
+        ({"run": {"run_attempt": 2}}, "not the first verifier attempt"),
         ({"run": {"repository": {"full_name": "evil/repo"}}}, "not from this repository"),
         ({"run": {"head_repository": {"full_name": "fork/repo"}}}, "same-repository"),
         ({"run": {"head_branch": "other"}}, "head branch"),
@@ -785,6 +786,25 @@ def test_unattached_run_needs_an_unambiguous_timeline() -> None:
     assert "unique pull request" in _prove(fake)
 
 
+@pytest.mark.parametrize("change", ["run", "artifact", "attempt"])
+def test_proof_refuses_replacement_during_download(change: str) -> None:
+    fake = Github()
+    download = fake.download
+
+    def replacing_download(path: str) -> bytes:
+        receipt = download(path)
+        if change == "run":
+            fake.runs = [{**fake.run, "id": 101}, fake.run]
+        elif change == "artifact":
+            fake.artifact["id"] += 1
+        else:
+            fake.run["run_attempt"] += 1
+        return receipt
+
+    fake.download = replacing_download  # type: ignore[method-assign]
+    assert "changed while the receipt was read" in _prove(fake)
+
+
 def _scope_record(fake: Github) -> dict[str, Any]:
     (entry,) = _policy().evidence.validated_additions
     return {
@@ -796,7 +816,9 @@ def _scope_record(fake: Github) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("replacement", ["current", "base", "expired", "unavailable", "new-artifact", "ambiguous"])
-def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_review_can(replacement: str) -> None:
+def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_review_can(
+    replacement: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake = Github()
     policy = _policy()
     record = {
@@ -829,7 +851,9 @@ def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_
     elif replacement == "ambiguous":
         fake.duplicate_artifact = True
 
-    def check(current: dict[str, Any], note: str) -> int:
+    def check(
+        current: dict[str, Any], note: str, *, later_unowned: bool = False, in_notes: bool = False, post: bool = False
+    ) -> int:
         bot = {"login": f"{policy.bot_login}[bot]", "user_type": "Bot"}
         now = "2026-12-01T11:00:00Z"
         status = {
@@ -839,6 +863,11 @@ def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_
             "created_at": now,
             "description": status_text.with_run_suffix(f"SHIP{note}", current["run_uuid"]),
         }
+        body = f"### review-verdict: success for `{HEAD}`\n\n"
+        if note:
+            body += f"{status_text.VALIDATED_NOTE}\n\n"
+        if in_notes:
+            body += f"Reviewer notes:\n\n{status_text.VALIDATED_NOTE}\n\n"
         review = {
             **bot,
             "commit_id": HEAD,
@@ -846,12 +875,63 @@ def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_
             "submitted_at": now,
             "last_edited_at": None,
             "includes_created_edit": False,
-            "body": f"### review-verdict: success for `{HEAD}`\n\n{protocol.encode_marker(current)}",
+            "body": body + protocol.encode_marker(current),
         }
+        statuses = [status]
+        if later_unowned:
+            statuses.append(
+                {
+                    **status,
+                    "created_at": "2026-12-01T11:01:00Z",
+                    "description": status_text.with_run_suffix(f"SHIP · {status_text.VALIDATED_NOTE}", "3" * 32),
+                }
+            )
+        if post:
+            config = gate.GateConfig(
+                policy, ".github/review.yml", load_matchers(policy.consumer, POLICY_PATH.parents[1]), "develop"
+            )
+            pull = {**fake.get_json(f"repos/{REPO}/pulls/7"), "changed_files": 2}
+            posted: list[tuple[int, str]] = []
+            replies: list[str | None] = []
+            revalidate = validated.revalidate
+
+            def expire_after_check(*args: Any) -> str | None:
+                refusal = revalidate(*args, api=fake.api())
+                replies.append(refusal)
+                fake.artifact["expired"] = True
+                return refusal
+
+            with monkeypatch.context() as patch:
+                patch.setattr(validated, "revalidate", expire_after_check)
+                patch.setattr(gate, "fetch_pull", lambda *_: pull)
+                patch.setattr(gate, "fetch_head_pulls", lambda *_: [])
+                patch.setattr(
+                    gate,
+                    "fetch_files",
+                    lambda *_: [{"filename": path, "status": "added"} for path in (BUNDLE_A, BUNDLE_B)],
+                )
+                patch.setattr(gate, "path_matcher", lambda *_: lambda _: True)
+                patch.setattr(gate, "fetch_statuses", lambda *_: statuses)
+                patch.setattr(gate, "fetch_base_change_date", lambda *_: None)
+                patch.setattr(gate, "fetch_comments", lambda *_: [])
+                patch.setattr(gate, "fetch_reviews", lambda *_: [review])
+                patch.setattr(gate, "annotate_receipt", lambda *_: None)
+                patch.setattr(gate, "fetch_bump_refusals", lambda *_, **__: [])
+                patch.setattr(gate, "fetch_promotion_refusals", lambda *_, **__: (False, []))
+                patch.setattr(
+                    gate, "post_status", lambda token, repo, head, state, message: posted.append((state, message))
+                )
+                code = gate.post_gate(
+                    argparse.Namespace(repo=REPO, pr=7, no_post=False, pending_first=False), "app", config
+                )
+            [(state, message)] = posted
+            assert replies == [None, "no single unexpired receipt artifact"]
+            assert state == review_check.WAITING and "unexpired" in message
+            return code
         return review_check.decide(
             HEAD,
             [BUNDLE_A],
-            [status],
+            statuses,
             lambda _: True,
             binding=policy.binding(),
             reviews=[review],
@@ -867,11 +947,26 @@ def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_
     assert check(legacy, f" · {status_text.VALIDATED_NOTE}") == review_check.WAITING
     full = {key: value for key, value in record.items() if key != "derived"}
     assert check({**full, "cycle": 2, "run_uuid": "2" * 32}, "") == review_check.PASS
+    assert check(full, "", in_notes=True, later_unowned=True) == review_check.PASS
+    assert check(legacy, "", in_notes=True) == review_check.PASS
+    if replacement == "current":
+        assert check(record, f" · {status_text.VALIDATED_NOTE}", post=True) == review_check.WAITING
 
 
-@pytest.mark.parametrize("available", [True, False])
-def test_ready_for_review_replaces_a_stale_same_head_scope(
-    available: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("prior", "available", "trigger", "expected"),
+    [
+        ("success", True, "ready_for_review", "scoped"),
+        ("oversize", True, "ready_for_review", "scoped"),
+        ("oversize", True, "reopened", "scoped"),
+        ("oversize", False, "ready_for_review", "skip"),
+        ("success", False, "ready_for_review", "skip"),
+        ("full", True, "ready_for_review", "skip"),
+        ("success", False, "/review", "full"),
+    ],
+)
+def test_same_head_retry_requires_a_fresh_proof_to_override_an_automatic_refusal(
+    prior: str, available: bool, trigger: str, expected: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     policy = _policy()
     record = {
@@ -882,6 +977,9 @@ def test_ready_for_review_replaces_a_stale_same_head_scope(
         "round": 1,
         "derived": _scope_record(Github()),
     }
+    if prior == "full":
+        del record["derived"]
+        monkeypatch.setattr(cli, "_dispute_step", lambda *_args, **_kwargs: pytest.fail("ordinary retry was reopened"))
     current_base = "d" * 40
     fresh = Github(
         live_base=current_base,
@@ -892,7 +990,11 @@ def test_ready_for_review_replaces_a_stale_same_head_scope(
     if not available:
         fresh.runs = []
     scenario = Scenario()
-    _env(monkeypatch, tmp_path, "pull_request_target", {"action": "ready_for_review"}, "refs/heads/develop")
+    if trigger == "/review":
+        event = {"action": "created", "issue": {"number": 7, "pull_request": {}}, "comment": {"body": "/review"}}
+        _env(monkeypatch, tmp_path, "issue_comment", event, "refs/heads/develop")
+    else:
+        _env(monkeypatch, tmp_path, "pull_request_target", {"action": trigger}, "refs/heads/develop")
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
     monkeypatch.setattr(cli, "load_policy", lambda _: policy)
     monkeypatch.setattr(cli, "load_matchers", lambda *_: load_matchers(policy.consumer, POLICY_PATH.parents[1]))
@@ -903,7 +1005,17 @@ def test_ready_for_review_replaces_a_stale_same_head_scope(
     monkeypatch.setattr(cli.gitdiff, "build", lambda *_: cli.gitdiff.BuiltDiff(scenario.diff, frozenset()))
     monkeypatch.setattr(cli.gitdiff, "verify_paths", lambda *_: None)
     monkeypatch.setattr(github, "merge_base", lambda *_: MERGE_BASE)
-    monkeypatch.setattr(github, "latest_state", lambda *_: retry.State(7, HEAD, retry.SUCCESS, datetime.now(UTC)))
+    monkeypatch.setattr(
+        github,
+        "latest_state",
+        lambda *_: retry.State(
+            7,
+            HEAD,
+            retry.PENDING if prior == "oversize" else retry.SUCCESS,
+            datetime(2026, 12, 1, tzinfo=UTC),
+            pending_cause=retry.OVERSIZE if prior == "oversize" else None,
+        ),
+    )
     monkeypatch.setattr(github, "get_json", lambda path: {**fresh.get_json(path), "state": "open"})
     monkeypatch.setattr(
         github,
@@ -918,13 +1030,16 @@ def test_ready_for_review_replaces_a_stale_same_head_scope(
     out = tmp_path / "plan"
     assert cli.command_plan(argparse.Namespace(policy=str(POLICY_PATH), pr="7", out=str(out))) == 0
     plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
-    assert plan["decision"] == cli.REVIEW and plan["protocol"]["cycle"] == 2
-    if available:
-        assert plan["derived"]["proof"]["base"] == current_base
-        assert set(plan["evidence_files"]) == set(REVIEWED)
+    if expected == "skip":
+        assert plan["decision"] == cli.SKIP and "derived" not in plan
     else:
-        assert "derived" not in plan
-        assert {BUNDLE_A, BUNDLE_B} <= set(plan["evidence_files"])
+        assert plan["decision"] == cli.REVIEW and plan["protocol"]["cycle"] == 2
+        if expected == "scoped":
+            assert plan["derived"]["proof"]["base"] == current_base
+            assert set(plan["evidence_files"]) == set(REVIEWED)
+        else:
+            assert "derived" not in plan
+            assert {BUNDLE_A, BUNDLE_B} <= set(plan["evidence_files"])
 
 
 @pytest.mark.parametrize("decision", [cli.REVIEW, cli.CARRY, cli.REPOST])

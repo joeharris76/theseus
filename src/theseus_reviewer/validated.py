@@ -93,6 +93,9 @@ def _run_refusal(run: Mapping[str, Any], entry: ValidatedEntry, subject: Subject
     repo = subject.repo.casefold()
     if run.get("conclusion") != "success" or run.get("status") != "completed":
         return "not a successful completed run"
+    # GitHub attaches artifacts to a run ID shared across attempts, not to the successful attempt.
+    if type(run.get("run_attempt")) is not int or run["run_attempt"] != 1:
+        return "not the first verifier attempt; start a new verifier run"
     if _text(run.get("path")).split("@", 1)[0] != entry.verifier.workflow:
         return "not the verifier workflow"
     if run.get("event") != TRUSTED_EVENT:
@@ -165,42 +168,53 @@ def _assert_current(subject: Subject, api: Api) -> None:
         raise ValueError("the live pull request is not from this repository")
 
 
-def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> dict[str, Any] | str:
-    api = api or Api()
+def _select_run(entry: ValidatedEntry, subject: Subject, api: Api) -> dict[str, Any] | str:
     verifier = entry.verifier
     workflow = quote(verifier.workflow.rsplit("/", 1)[-1], safe="")
     branch = quote(subject.head_ref, safe="")
+    listing = api.get_json(
+        f"repos/{subject.repo}/actions/workflows/{workflow}/runs"
+        f"?event={TRUSTED_EVENT}&status=success&branch={branch}&per_page={RUNS_SEEN}"
+    )
+    runs = [run for run in (listing.get("workflow_runs") or [])[:RUNS_SEEN] if isinstance(run, dict)]
+    refusals: list[str] = []
+    for run in runs:
+        refusal = _run_refusal(run, entry, subject)
+        if refusal is None and not api.on_base(subject.repo, subject.base_sha, subject.base_ref):
+            refusal = "the pull request base is not on the base branch"
+        if refusal is None:
+            refusal = _timeline_refusal(run, subject, api)
+        if refusal is None:
+            return run
+        refusals.append(f"run {run.get('id')}: {refusal}")
+    if not runs:
+        return f"no successful {TRUSTED_EVENT} run of {verifier.workflow} for branch {subject.head_ref}"
+    return "; ".join(refusals[:3])
+
+
+def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> dict[str, Any] | str:
+    api = api or Api()
     try:
-        listing = api.get_json(
-            f"repos/{subject.repo}/actions/workflows/{workflow}/runs"
-            f"?event={TRUSTED_EVENT}&status=success&branch={branch}&per_page={RUNS_SEEN}"
-        )
         _assert_current(subject, api)
-        runs = [run for run in (listing.get("workflow_runs") or [])[:RUNS_SEEN] if isinstance(run, dict)]
-        refusals: list[str] = []
-        for run in runs:
-            refusal = _run_refusal(run, entry, subject)
-            if refusal is None and not api.on_base(subject.repo, subject.base_sha, subject.base_ref):
-                refusal = "the pull request base is not on the base branch"
-            if refusal is None:
-                refusal = _timeline_refusal(run, subject, api)
-            if refusal is None:
-                proof = _artifact_refusal(entry, subject, run, api)
-                if isinstance(proof, dict):
-                    _assert_current(subject, api)
-                return proof
-            if refusal is not None:
-                refusals.append(f"run {run.get('id')}: {refusal}")
-        if not runs:
-            return f"no successful {TRUSTED_EVENT} run of {verifier.workflow} for branch {subject.head_ref}"
-        return "; ".join(refusals[:3])
+        run = _select_run(entry, subject, api)
+        if isinstance(run, str):
+            return run
+        proof = _artifact_refusal(entry, subject, run, api)
+        if isinstance(proof, str):
+            return proof
+        # The receipt download can race a newer successful verifier run or an artifact replacement.
+        current = _select_run(entry, subject, api)
+        if isinstance(current, str) or current["id"] != run["id"]:
+            return "the selected verifier run changed while the receipt was read"
+        if _artifact_id(entry, subject, current, api) != proof["artifact"]:
+            return "the selected verifier artifact changed while the receipt was read"
+        _assert_current(subject, api)
+        return proof
     except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as exc:
         return f"the receipt could not be read: {exc}"
 
 
-def _artifact_refusal(
-    entry: ValidatedEntry, subject: Subject, run: Mapping[str, Any], api: Api
-) -> str | dict[str, Any]:
+def _artifact_id(entry: ValidatedEntry, subject: Subject, run: Mapping[str, Any], api: Api) -> int | str:
     name = entry.verifier.artifact_name(subject.head)
     listing = api.get_json(
         f"repos/{subject.repo}/actions/runs/{run['id']}/artifacts?name={quote(name, safe='')}&per_page=100"
@@ -214,9 +228,17 @@ def _artifact_refusal(
     ):
         return "no single unexpired receipt artifact"
     artifact_id = artifacts[0].get("id")
-    attempt = run.get("run_attempt")
-    if type(artifact_id) is not int or artifact_id < 1 or type(attempt) is not int or attempt < 1:
-        return "the receipt has no exact artifact and run-attempt identity"
+    if type(artifact_id) is not int or artifact_id < 1:
+        return "the receipt has no exact artifact identity"
+    return artifact_id
+
+
+def _artifact_refusal(
+    entry: ValidatedEntry, subject: Subject, run: Mapping[str, Any], api: Api
+) -> str | dict[str, Any]:
+    artifact_id = _artifact_id(entry, subject, run, api)
+    if isinstance(artifact_id, str):
+        return artifact_id
     raw = _read_receipt(
         api.download(f"repos/{subject.repo}/actions/artifacts/{artifact_id}/zip"), entry.verifier.receipt
     )
@@ -226,7 +248,7 @@ def _artifact_refusal(
         return refusal
     return {
         "run": run["id"],
-        "attempt": attempt,
+        "attempt": run["run_attempt"],
         "artifact": artifact_id,
         "base": subject.base_sha,
         "validator_sha": receipt["validator_sha"],

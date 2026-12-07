@@ -677,11 +677,6 @@ def _plan_repost(
     if status is None or status.get("state") != edits.expected_state(previous["decision"]):
         plan.update({"decision": HOLD, "decision_reason": _status_mismatch(previous)})
         return _finish_plan(out_dir, plan)
-    if status_text.VALIDATED_NOTE in (status.get("description") or "") and not (
-        (previous.get("derived") or {}).get("proof")
-    ):
-        plan.update({"decision": HOLD, "decision_reason": "the validated additions review has no bound proof"})
-        return _finish_plan(out_dir, plan)
     plan["run_uuid"] = previous["run_uuid"]
     plan["repost"] = {
         "state": status["state"],
@@ -860,21 +855,31 @@ def command_plan(args: argparse.Namespace) -> int:
         and bool(policy.evidence.validated_additions)
         and previous is not None
         and previous.head_sha == plan["head_sha"]
-        and previous.outcome in retry.DECISIVE
     )
     if not rerun.allowed:
         if not rerun.exemptible and not reconsider_proof:
             plan["decision_reason"] = rerun.reason
             return _refused_marked(_finish_plan(out_dir, plan), marked, plan)
         deferred = rerun
+    requires_fresh_proof = deferred is not None and not deferred.exemptible
     in_scope = in_scope_initial
     plan["manual"] = manual
     plan["previous_state"] = previous.to_json() if previous else None
     try:
         found = _plan_history(repo, pr, policy.bot_login)
     except edits.EditStateError as exc:
-        print(f"review-verdict: error: {exc}", file=sys.stderr)
-        return 2
+        if not requires_fresh_proof:
+            print(f"review-verdict: error: {exc}", file=sys.stderr)
+            return 2
+        found = protocol.History([], str(exc))
+    if requires_fresh_proof and (
+        found.error is not None
+        or found.latest is None
+        or found.latest["head_sha"] != plan["head_sha"]
+        or "proof" not in (found.latest.get("derived") or {})
+    ):
+        plan["decision_reason"] = rerun.reason
+        return _finish_plan(out_dir, plan)
     if found.error is not None:
         plan.update({"decision": HOLD, "decision_reason": found.error})
         return _finish_plan(out_dir, plan)
@@ -1130,11 +1135,17 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     binding = derived.record_of(plan)
     derived_digest = derived.review_binding(binding) if binding is not None else None
     replacing_proof = (
-        (found_latest := inputs.found.latest) is not None
+        isinstance(eligible, derived.ValidatedEligible)
+        and (found_latest := inputs.found.latest) is not None
         and found_latest["head_sha"] == plan["head_sha"]
-        and (inputs.found.legacy_validated or "proof" in (recorded or {}))
-        and (recorded is None or derived.review_binding(recorded) != derived_digest)
+        and recorded is not None
+        and "proof" in recorded
+        and derived.review_binding(recorded) != derived_digest
     )
+    if inputs.deferred is not None and not inputs.deferred.exemptible and not replacing_proof:
+        plan.pop("derived", None)
+        plan["decision_reason"] = inputs.deferred.reason
+        return _finish_plan(out_dir, plan)
     found = inputs.found
     strike_count = max(protocol.strikes(found.records), inputs.previous_strikes)
     step = _protocol_round(

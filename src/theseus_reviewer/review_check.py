@@ -178,23 +178,16 @@ def _receipt_backed_success(
         own = [
             receipt for receipt in candidates if status_uuid is not None and _receipt_run_uuid(receipt) == status_uuid
         ]
-        scoped_status = status_text.VALIDATED_NOTE in (status.get("description") or "")
-        if scoped_status and not own:
-            return False, "the validated status has no matching review"
         latest = max(own, key=lambda review: (_parse_time(review["submitted_at"]), review.get("id") or 0), default=None)
         if latest is not None:
             if not _receipt_agrees(latest, head_sha, status_uuid):
                 return False, None
-            from .protocol import decode_marker
+            from .protocol import decode_marker, legacy_validated_review
 
             body = latest.get("body") or ""
             record = decode_marker(body)
             assert record is not None
-            if (
-                "proof" in (record.get("derived") or {})
-                or status_text.VALIDATED_NOTE in body.splitlines()
-                or scoped_status
-            ):
+            if "proof" in (record.get("derived") or {}) or legacy_validated_review(record, body):
                 if len(own) != 1:
                     return False, "the validated status matches multiple reviews"
                 if not (record.get("derived") or {}).get("proof") or validate_proof is None:

@@ -436,6 +436,14 @@ def is_app_review(review: Mapping[str, Any], bot_login: str) -> bool:
     )
 
 
+def legacy_validated_review(record: Mapping[str, Any], body: str) -> bool:
+    derived_record = record.get("derived")
+    if not derived_record or "proof" in derived_record:
+        return False
+    heading = body.split("\n", 3)
+    return len(heading) == 4 and heading[0].startswith("### ") and heading[1:3] == ["", VALIDATED_NOTE]
+
+
 def history(reviews: Iterable[Mapping[str, Any]], bot_login: str) -> History:
     own = [review for review in reviews if is_app_review(review, bot_login)]
     for review in own:
@@ -454,9 +462,7 @@ def history(reviews: Iterable[Mapping[str, Any]], bot_login: str) -> History:
             found.records.append(record)
             found.submitted.append(_review_time(review.get("submitted_at")))
             found.ids.append(review.get("id"))
-            found.legacy_validated = (
-                "proof" not in (record.get("derived") or {}) and VALIDATED_NOTE in body.splitlines()
-            )
+            found.legacy_validated = legacy_validated_review(record, body)
     return found
 
 
