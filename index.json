@@ -291,10 +291,15 @@
       "title": "Report canaries for discovery omp removed as retired instead of blind"
     },
     "review-large-passive-payloads": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-08T22:30:32Z",
+        "generation": "858248d804dc44e5bcd6d5f26828aaec",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Review large passive payloads without exposing bulk bytes to models"
     },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
