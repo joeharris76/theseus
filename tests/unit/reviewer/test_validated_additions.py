@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import argparse
 import copy
 import json
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -451,15 +453,85 @@ def test_a_plain_derived_entry_wins_before_a_proof_is_asked(tmp_path: Path, monk
     assert plan["derived"]["entry"] == "inventory" and "kind" not in plan["derived"]
 
 
+@pytest.mark.parametrize("template", ("standard", "deep", "gate"))
 def test_the_brief_says_validated_not_reproduced_and_keeps_the_metadata_reads(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    template: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch)
+    plan.update(scope="changed", unchanged_files=["unchanged.txt"])
+    diff_file = tmp_path / cli.DIFF_FILE
+    wide = f"+new metadata for {INVENTORY}" + "x" * 900
+    diff = diff_file.read_text(encoding="utf-8").replace(f"+new metadata for {INVENTORY}", wide)
+    diff_file.write_text(diff, encoding="utf-8")
+    line = diff.splitlines().index(wide) + 1
+    classification = Classification("small", "routine", template, 1.0, (), ())
+    brief = cli.compose_brief(
+        plan,
+        tmp_path,
+        classification,
+        [INVENTORY],
+        [(INVENTORY, cli.STAGED_DIFF_NAME, line, line)],
+        tmp_path / cli.STAGED_DIFF_NAME,
+        True,
+        400_000,
+    )
+    trusted, data = brief.split("-BEGIN CHANGE DATA\n", 1)
+    assert "validated, not reproduced" in trusted and "`review_context`" in trusted
+    assert "Never open them." in trusted and "files listed as identical since review" in trusted
+    assert f"`{cli.STAGED_DIFF_NAME}`" in trusted and f"`{cli.SINCE_STAGED_NAME}`" in trusted
+    assert '"start":1,"end":200' in trusted and f"{cli.STAGED_DIFF_NAME} lines {line}" in data
+    assert str(tmp_path) not in brief and ":raw" not in brief and "working directory" not in data
+    assert "read-only checkout" not in trusted
+    assert "Never open them." not in data and all(f"`{path}`" in data for path in REVIEWED)
+    assert BUNDLE_A in data[data.index(VALIDATED_FILES_HEADER) :]
+
+
+@pytest.mark.parametrize("collision", (False, True))
+def test_review_only_offers_patches_staged_by_this_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collision: bool
+) -> None:
+    plan_dir = tmp_path / "plan"
+    policy = _policy()
+    plan = _plan(Scenario(), policy, plan_dir, monkeypatch)
+    reviewer = next(iter(policy.reviewers.values()))
+    plan.update(since_review=True, chain=[reviewer.to_json()])
+    (plan_dir / cli.PLAN_FILE).write_text(json.dumps(plan), encoding="utf-8")
+    delta = (plan_dir / cli.DIFF_FILE).read_bytes()
+    (plan_dir / cli.SINCE_DIFF_FILE).write_bytes(delta)
     classification = Classification("small", "routine", "standard", 1.0, (), ())
-    brief = cli.compose_brief(plan, tmp_path, classification, (), (), None, False, 400_000)
-    assert "validated, not reproduced" in brief and "`review_context`" in brief
-    assert all(f"`{path}`" in brief for path in REVIEWED)
-    assert BUNDLE_A in brief[brief.index(VALIDATED_FILES_HEADER) :]
+    classification_file = plan_dir / cli.CLASSIFICATION_FILE
+    classification_file.write_text(json.dumps(classification.to_json()), encoding="utf-8")
+    workspace = tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", "--template=", str(workspace)], check=True)
+    current = workspace / cli.STAGED_DIFF_NAME
+    since = workspace / cli.SINCE_STAGED_NAME
+    if collision:
+        since.write_bytes(b"not a staged patch")
+
+    def review(_reviewer: Any, *, artifacts: dict[str, Path], prompt: str, **_kwargs: Any) -> cli.runner.ReviewOutcome:
+        assert current.read_bytes() == delta
+        if collision:
+            assert cli.SINCE_STAGED_NAME not in prompt and "patch since the last reviewed head is unavailable" in prompt
+            assert artifacts == {cli.STAGED_DIFF_NAME: current}
+            assert since.read_bytes() == b"not a staged patch"
+        else:
+            assert f"`{cli.SINCE_STAGED_NAME}`" in prompt and since.read_bytes() == delta
+            assert artifacts == {cli.STAGED_DIFF_NAME: current, cli.SINCE_STAGED_NAME: since}
+        return cli.runner.ReviewOutcome(None, cli.Absence(cli.ERROR, "offline review"), "")
+
+    monkeypatch.setattr(cli.runner, "review", review)
+    monkeypatch.setenv("GITHUB_RUN_ID", "1")
+    args = argparse.Namespace(
+        plan=str(plan_dir / cli.PLAN_FILE),
+        reviewer=reviewer.name,
+        harness=reviewer.harness,
+        classification=str(classification_file),
+        workspace=str(workspace),
+        out_dir=str(tmp_path / "out"),
+        scratch=str(tmp_path / "scratch"),
+        slot=1,
+    )
+    assert cli.command_review(args) == 0
 
 
 def test_the_capacity_inputs_leave_the_added_data_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

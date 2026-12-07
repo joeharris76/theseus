@@ -137,9 +137,11 @@ def cut_lines(text: str) -> tuple[int, ...]:
     )
 
 
-def block_hints(evidence_files: Iterable[str], request_text: str, paths: Iterable[str]) -> dict[str, str]:
+def block_hints(
+    evidence_files: Iterable[str], request_text: str, paths: Iterable[str], *, column_limited: bool = True
+) -> dict[str, str]:
     found = build_targets(evidence_files, request_text, STAGED_DIFF_NAME)
-    cut = {STAGED_DIFF_NAME: cut_lines(request_text)}
+    cut = cut_lines(request_text) if column_limited else ()
     hints: dict[str, str] = {}
     for path in paths:
         target = found.get(path)
@@ -148,7 +150,7 @@ def block_hints(evidence_files: Iterable[str], request_text: str, paths: Iterabl
         if target.opaque:
             hints[path] = "(read the whole file)"
         elif target.hunks and target.diff is not None:
-            marks = cut[target.diff]
+            marks = cut
             plain: list[str] = []
             raw: list[str] = []
             for hunk in target.hunks[:_HINT_SPANS]:
@@ -167,9 +169,11 @@ def block_hints(evidence_files: Iterable[str], request_text: str, paths: Iterabl
     return hints
 
 
-def unseen_hints(unseen: Iterable[Sequence[Any]], texts: Mapping[str, str]) -> dict[str, str]:
+def unseen_hints(
+    unseen: Iterable[Sequence[Any]], texts: Mapping[str, str], *, column_limited: bool = True
+) -> dict[str, str]:
     """Name the hunks an earlier attempt left unseen, per file, so a retry reads exactly those."""
-    cut = {name: cut_lines(text) for name, text in texts.items()}
+    cut = {name: cut_lines(text) if column_limited else () for name, text in texts.items()}
     by_path: dict[str, list[tuple[str, int, int]]] = {}
     for path, source, start, end in unseen:
         by_path.setdefault(path, []).append((source, start, end))

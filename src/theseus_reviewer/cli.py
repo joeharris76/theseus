@@ -107,6 +107,8 @@ from .render import (
     STEP_BACK_RULE,
     TEMPLATES,
     UNOPENED_PR,
+    VALIDATED_DELTA_RULE,
+    VALIDATED_SCOPE_RULE,
     OversizeError,
     derived_block,
     dispute_listing,
@@ -1735,13 +1737,22 @@ def _retry_hints(
     marked: Sequence[str],
     unseen: Sequence[Sequence[Any]],
     worst_case: bool = False,
+    *,
+    validated: bool = False,
+    since_staged: bool = False,
 ) -> dict[str, str]:
     request_text = diff_file.read_bytes().decode("utf-8") if diff_file.is_file() else ""
-    hints = coverage.block_hints(evidence_files, request_text, evidence_files)
+    hints = coverage.block_hints(evidence_files, request_text, marked, column_limited=not validated)
     if worst_case:
         bounds = coverage.retry_hint_bounds(evidence_files, request_text)
         return {path: "x" * max(bounds.get(path, 0), len(hints.get(path, "").encode("utf-8"))) for path in marked}
-    named = coverage.unseen_hints([item for item in unseen if item[0] in set(marked)], {STAGED_DIFF_NAME: request_text})
+    marked_paths = set(marked)
+    spans = (
+        item
+        for item in unseen
+        if item[0] in marked_paths and (not validated or since_staged or item[1] != SINCE_STAGED_NAME)
+    )
+    named = coverage.unseen_hints(spans, {STAGED_DIFF_NAME: request_text}, column_limited=not validated)
     opaque = binary_files(request_text)
     return {**{path: hint for path, hint in hints.items() if path not in opaque}, **named}
 
@@ -1790,7 +1801,19 @@ def compose_brief(
     attested = plan.get("derived") or {}
     is_validated = attested.get("kind") == derived.VALIDATED_KIND
     unread_data = set(attested.get("paths", ()))
-    hints = _retry_hints(diff_file, evidence_files, marked, unseen, worst_case_retry) if marked else {}
+    hints = (
+        _retry_hints(
+            diff_file,
+            evidence_files,
+            marked,
+            unseen,
+            worst_case_retry,
+            validated=is_validated,
+            since_staged=since_staged,
+        )
+        if marked
+        else {}
+    )
     files_block = (
         f"Changed files:\n{file_list_block(reviewed, evidence_files, marked, hints, binary, attested.get('paths', ()), is_validated)}"
         if file_list
@@ -1799,7 +1822,7 @@ def compose_brief(
     if attested:
         inline_data = [item for item in reviewed if item.path in unread_data] if not file_list else []
         files_block += (
-            validated_block(attested["entry"], derived.required_paths(attested), file_listing(inline_data))
+            validated_block(derived.required_paths(attested))
             if is_validated
             else derived_block(attested["attested_by"], attested["summary"], file_listing(inline_data))
         )
@@ -1807,8 +1830,12 @@ def compose_brief(
         unchanged = "\n".join(plan.get("unchanged_files", []))
         files_block += (
             f"\nOther files this pull request changes, reviewed at that head and identical since:\n{unchanged}\n"
-            "Review the first list, and how its changes affect the files in the second list; read those in the"
-            " working directory.\n"
+            + (
+                ""
+                if is_validated
+                else "Review the first list, and how its changes affect the files in the second list; read those in the"
+                " working directory.\n"
+            )
         )
     untracked = "\n".join(plan.get("untracked_files", []))
     if untracked:
@@ -1846,7 +1873,18 @@ def compose_brief(
         prior_rule += " " + STEP_BACK_RULE.format(rounds=int(plan["protocol"].get("finding_rounds") or 0))
     if plan["protocol"].get("pre_existing") == "advisory":
         prior_rule += " " + ADVISORY_RULE
-    if since_staged:
+    if is_validated:
+        prior_rule += " " + VALIDATED_SCOPE_RULE
+        if plan.get("scope") == "changed":
+            prior_rule += (
+                " Review the first file list and how its changes affect the files listed as identical since review;"
+                " read those files with `review_context`."
+            )
+        if since_staged:
+            prior_rule += " " + VALIDATED_DELTA_RULE
+        elif plan.get("since_review"):
+            prior_rule += " The patch since the last reviewed head is unavailable; use the current review patch."
+    elif since_staged:
         prior_rule += " " + DELTA_RULE.format(name=SINCE_STAGED_NAME)
     brief_rules = plan.get("brief_rules") or {}
     if extra := finding_rules(
@@ -1872,6 +1910,7 @@ def compose_brief(
         diff_text=diff_text,
         diff_path=diff_path,
         max_bytes=max_bytes,
+        validated=is_validated,
     )
 
 
@@ -1882,6 +1921,7 @@ def _assemble_prompt(
     workspace: Path,
     unread: Sequence[str] = (),
     unseen: Sequence[Sequence[Any]] = (),
+    artifacts: dict[str, Path] | None = None,
 ) -> str:
     staged = None
     if not plan.get("diff_inline"):
@@ -1889,12 +1929,18 @@ def _assemble_prompt(
         staged = runner.stage_pull_request_diff(source, workspace)
         if staged is None and source.is_file() and source.read_text(encoding="utf-8").strip():
             raise DiffNotStagedError(DIFF_NOT_STAGED_DETAIL)
-    since_staged = bool(
-        plan.get("since_review")
-        and runner.stage_pull_request_diff(plan_dir / SINCE_DIFF_FILE, workspace, SINCE_STAGED_NAME) is not None
+    since = (
+        runner.stage_pull_request_diff(plan_dir / SINCE_DIFF_FILE, workspace, SINCE_STAGED_NAME)
+        if plan.get("since_review")
+        else None
     )
+    if artifacts is not None:
+        if staged is not None:
+            artifacts[STAGED_DIFF_NAME] = staged
+        if since is not None:
+            artifacts[SINCE_STAGED_NAME] = since
     cap = INLINE_BRIEF_MAX_BYTES if plan["brief_mode"] == "inline" else BRIEF_MAX_BYTES
-    return compose_brief(plan, plan_dir, classification, unread, unseen, staged, since_staged, cap)
+    return compose_brief(plan, plan_dir, classification, unread, unseen, staged, since is not None, cap)
 
 
 def _rendered_brief_bytes(plan: Mapping[str, Any], plan_dir: Path, *, marked: bool) -> int | None:
@@ -1956,11 +2002,14 @@ def command_review(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError) as exc:
         raise SystemExit(f"review-verdict: classification unreadable: {exc}") from exc
     workspace = Path(args.workspace)
+    artifacts: dict[str, Path] = {}
     try:
         attempts = attempt_files.load(Path(args.out_dir), plan, os.environ["GITHUB_RUN_ID"]).attempts
         unread = selection.retry_unread(attempts, reviewer.name, args.slot)
         unseen = selection.retry_unseen(attempts, reviewer.name, args.slot)
-        prompt: str | None = _assemble_prompt(plan, plan_path.parent, classification, workspace, unread, unseen)
+        prompt: str | None = _assemble_prompt(
+            plan, plan_path.parent, classification, workspace, unread, unseen, artifacts=artifacts
+        )
     except DiffNotStagedError as exc:
         prompt = None
         outcome = runner.ReviewOutcome(None, Absence(ERROR, str(exc)), str(exc))
@@ -1975,6 +2024,7 @@ def command_review(args: argparse.Namespace) -> int:
             scratch=Path(args.scratch),
             now=_now(),
             plan=plan,
+            artifacts=artifacts,
         )
     artifact = attempt_files.build_artifact(
         run_id=os.environ["GITHUB_RUN_ID"],
