@@ -129,7 +129,7 @@ def _review(
         "max_defects": 10,
         **({"derived": {"kind": "validated", "paths": list(omitted), "summary": required[0]}} if omitted else {}),
         "protocol": rules or {},
-        "omp_version": "18.20.0",
+        "omp_version": "19.4.6" if omitted else "18.20.0",
         "omp_sha256": omp_pin.sha256_of(Path(os.environ[omp_pin.BINARY_ENV]))
         if os.environ.get(omp_pin.BINARY_ENV)
         else "",
@@ -146,30 +146,35 @@ def _review(
 
 
 @skip_on_windows
-@pytest.mark.parametrize("files_examined, ships", [(["a.txt"], True), ([], False)])
+@pytest.mark.parametrize(
+    ("path", "files_examined", "failure"),
+    [("a.txt", ["a.txt"], ""), ("a.txt", [], "did not examine a.txt"), (" a.txt", ["a.txt"], "were not seen")],
+)
 def test_projected_review_requires_read_and_disposition(
-    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files_examined: list[str], ships: bool
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, files_examined: list[str], failure: str
 ) -> None:
-    workspace, head = _workspace(tmp_path, {"bulk.json": b"omitted\n", "source.py": b"relevant context\n"})
+    workspace, head = _workspace(
+        tmp_path, {"bulk.json": b"omitted\n", "source.py": b"relevant context\n", " a.txt": b"a different file\n"}
+    )
     stdout = "\n".join(
-        [_reads("a.txt", tool="review_context"), _envelope(json.dumps({**VERDICT, "files_examined": files_examined}))]
+        [_reads(path, tool="review_context"), _envelope(json.dumps({**VERDICT, "files_examined": files_examined}))]
     )
     _fake_omp(
         tmp_path,
         monkeypatch,
-        "import os\nfrom pathlib import Path\n"
-        "view = Path(os.environ['THESEUS_REVIEW_VIEW'])\n"
-        "assert (view / 'source.py').read_text() == 'relevant context\\n'\n"
-        "assert not (view / 'bulk.json').exists() and not (view / '.git').exists()\n"
+        "import os, json\nfrom pathlib import Path\n"
+        "index = json.loads(Path(os.environ['THESEUS_REVIEW_VIEW']).read_text())\n"
+        "assert 'source.py' in index['files']\n"
+        "assert 'bulk.json' not in index['files'] and '.git' not in index['files']\n"
         f"print({stdout!r})",
     )
     outcome = _review(
         policy, tmp_path, workspace, head, brief_mode="file-list", required=("a.txt",), omitted=("bulk.json",)
     )
-    if ships:
-        assert outcome.verdict is not None and outcome.verdict["decision"] == "SHIP"
+    if failure:
+        assert outcome.missing is not None and failure in outcome.missing.detail
     else:
-        assert outcome.missing is not None and "did not examine a.txt" in outcome.missing.detail
+        assert outcome.verdict is not None and outcome.verdict["decision"] == "SHIP"
 
 
 def _omp_says(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, reads: tuple[str, ...] = (), **over: object) -> None:

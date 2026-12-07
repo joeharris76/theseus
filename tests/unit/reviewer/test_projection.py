@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from theseus_reviewer.projection import ProjectionError, review_view
+from theseus_reviewer.projection import ProjectionError, write_review_index
 
 pytestmark = [pytest.mark.unit, pytest.mark.fast]
 
@@ -56,23 +57,21 @@ def test_projects_only_reviewed_regular_blobs_and_named_artifacts(
     (raw / "staged-only").write_bytes(b"not at reviewed HEAD")
     _git(raw, "add", "staged-only")
     (raw / "src" / "policy reader.py").write_bytes(b"not the reviewed bytes")
-    with review_view(
+    index = write_review_index(
         raw,
+        tmp_path / "index.json",
         head=head,
         omitted_paths={"src/bulk.bin"},
         artifacts={"review/current.diff": artifact, "review/retry.diff": retry},
-    ) as view:
-        assert {p.relative_to(view).as_posix() for p in view.rglob("*") if not p.is_dir()} == {
-            "review/current.diff",
-            "review/retry.diff",
-            "src/policy reader.py",
-            "src/bulk.bin.policy",
-        }
-        assert (view / "src" / "policy reader.py").read_bytes() == b"trusted context\n"
-        assert (view / "src" / "bulk.bin.policy").read_bytes() == b"inspect adjacent metadata\n"
-        assert (view / "review" / "current.diff").read_bytes() == artifact.read_bytes()
-        assert (view / "review" / "retry.diff").read_bytes() == retry.read_bytes()
-    assert not view.exists()
+    )
+    contents = json.loads(index.read_bytes())
+    assert contents["files"] == {
+        name: _git(raw, "rev-parse", f"HEAD:{name}") for name in ("src/policy reader.py", "src/bulk.bin.policy")
+    }
+    assert contents["artifacts"] == {
+        "review/current.diff": str(artifact.resolve()),
+        "review/retry.diff": str(retry.resolve()),
+    }
 
 
 @pytest.mark.parametrize(
@@ -83,23 +82,20 @@ def test_refuses_unsafe_or_colliding_artifact_names(checkout: tuple[Path, Path, 
     artifact = raw / "filtered.diff"
     artifact.write_bytes(b"filtered")
     with pytest.raises(ProjectionError):
-        with review_view(raw, head=head, omitted_paths={"src/bulk.bin"}, artifacts={name: artifact}):
-            pytest.fail("a partial or unsafe view was exposed")
+        write_review_index(
+            raw, raw / "index.json", head=head, omitted_paths={"src/bulk.bin"}, artifacts={name: artifact}
+        )
 
 
 def test_refuses_mismatched_head(checkout: tuple[Path, Path, str]) -> None:
     _, raw, _ = checkout
     with pytest.raises(ProjectionError, match="not at the reviewed head"):
-        with review_view(raw, head=_git(raw, "rev-parse", "HEAD^"), omitted_paths=()):
-            pytest.fail("a view for the wrong head was exposed")
+        write_review_index(raw, raw / "index.json", head=_git(raw, "rev-parse", "HEAD^"), omitted_paths=())
 
 
-def test_does_not_read_omitted_blob_and_refuses_missing_allowed_blob(checkout: tuple[Path, Path, str]) -> None:
+def test_indexing_large_payloads_does_not_pull_blob_bytes(checkout: tuple[Path, Path, str], tmp_path: Path) -> None:
     original, raw, head = checkout
     oid = _git(original, "rev-parse", "HEAD:src/bulk.bin")
     (original / ".git" / "objects" / oid[:2] / oid[2:]).unlink()
-    with review_view(raw, head=head, omitted_paths={"src/bulk.bin"}) as view:
-        assert (view / "src" / "bulk.bin.policy").read_bytes() == b"inspect adjacent metadata\n"
-    with pytest.raises(ProjectionError, match="tracked file is unavailable"):
-        with review_view(raw, head=head, omitted_paths=()):
-            pytest.fail("a view with missing tracked content was exposed")
+    index = write_review_index(raw, tmp_path / "index.json", head=head, omitted_paths={"src/bulk.bin"})
+    assert "src/bulk.bin" not in json.loads(index.read_bytes())["files"]

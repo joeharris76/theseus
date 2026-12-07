@@ -16,6 +16,7 @@ from .policy import OMP_THINKING_LEVELS, Reviewer
 FORBIDDEN_FLAGS = ("--dangerously-skip-permissions", "--yolo", "--dangerously-bypass-approvals-and-sandbox")
 OMP_READ_TOOLS = "read,grep,glob"
 STRICT_TOOLS_SINCE = (19, 2, 0)
+SCOPED_CONTEXT_SINCE = (19, 4, 6)
 PROMPT_FILE = "omp-prompt.txt"
 LOOPBACK_PROXY = re.compile(r"http://127\.0\.0\.1:\d{1,5}")
 GATEWAY_NO_PROXY = "127.0.0.1,localhost,::1"
@@ -143,7 +144,9 @@ def build_omp(
     review_cwd.mkdir(parents=True, exist_ok=True)
     scoped = context_view is not None
     if scoped:
-        overlay_text += "dev:\n  autoqa: false\ngoal:\n  enabled: false\n"
+        overlay_text += (
+            'dev:\n  autoqa: false\ngoal:\n  enabled: false\nmemory:\n  backend: "off"\nautolearn:\n  enabled: false\n'
+        )
     overlay = write_overlay(scratch, overlay_text)
     thinking: tuple[str, ...] = ("--thinking", effort) if effort else ()
     omp = binary if binary is not None else omp_pin.required_binary()

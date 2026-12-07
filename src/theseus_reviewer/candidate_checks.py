@@ -30,6 +30,8 @@ from .candidate_chain import (
     CR_SOURCE,
     LONG_SOURCE,
     NATIVE_TOKEN,
+    SCOPED_CONTEXT,
+    SCOPED_TOKEN,
     TRANSPORT_HEAD,
     TRANSPORT_PROMPT,
     TRANSPORT_TAIL,
@@ -546,9 +548,19 @@ def transport_checks(run: ClientRun) -> list[Check]:
         failures.append("the command line carries the prompt")
     if len(TRANSPORT_PROMPT.encode("utf-8")) <= ARGV_PROMPT_LIMIT:
         failures.append("the transport probe no longer exceeds the command-line limit")
-    if any(_tool_names(request) for request in run.upstream):
-        failures.append("an inline-only review exposed tools to the model")
     return [_check("live-prompt-transport", (14,), failures)]
+
+
+def scoped_context_checks(run: ClientRun) -> list[Check]:
+    failures = _run_failures(run, succeeds=True)
+    if not run.upstream or any(_tool_names(request) != {evidence.CONTEXT_TOOL} for request in run.upstream):
+        failures.append("the scoped review did not expose only the context reader")
+    ledger = evidence.trace("omp", run.stdout)
+    if ledger.scoped_spans != (("metadata.diff", ((2, 2),)),) or ledger.failed != 1:
+        failures.append("the scoped reader did not credit exactly the requested LF line and refuse the omitted file")
+    if SCOPED_TOKEN not in _prompt_text(run.upstream):
+        failures.append("the scoped reader returned the wrong line")
+    return [_check("live-scoped-context", (1, 7), failures)]
 
 
 def control_checks(run: ClientRun) -> list[Check]:
@@ -726,6 +738,7 @@ def live_checks(runs: Mapping[str, ClientRun]) -> list[Check]:
         *control_checks(runs["control"]),
         *transport_checks(runs["prompt-transport"]),
         *provider_checks(runs),
+        *(scoped_context_checks(runs[SCOPED_CONTEXT]) if SCOPED_CONTEXT in runs else ()),
         *breach_checks(runs["roster-breach"]),
         *quota_checks(runs["quota-walk"], runs["quota-terminal"]),
         *auth_checks(runs["upstream-auth"], runs["bad-token"]),

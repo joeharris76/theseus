@@ -83,7 +83,7 @@ class Scenario:
     prompt: str = PROMPT
     rewrite_role: bool = False
     relaxed: bool = False
-    with_workspace: bool = True
+    scoped_context: bool = False
 
 
 @dataclass(frozen=True)
@@ -163,10 +163,24 @@ SCENARIOS = (
     Scenario("quota-terminal", _quota_script, chains=False),
     Scenario("upstream-auth", _auth_script),
     Scenario("bad-token", _review_script, valid_token=False),
-    Scenario("prompt-transport", _probe_script, prompt=TRANSPORT_PROMPT, with_workspace=False),
+    Scenario("prompt-transport", _probe_script, prompt=TRANSPORT_PROMPT),
     Scenario("rewritten-role", _probe_script, rewrite_role=True),
 )
 
+SCOPED_CONTEXT = "scoped-context"
+SCOPED_TOKEN = "SCOPED_CONTEXT_LINE_TWO"
+
+
+def _scoped_script(_context: Context) -> list[UpstreamTurn]:
+    reader = "review_context"
+    return [
+        tool_turn(reader, {"path": "metadata.diff", "start": 2, "end": 2}, "toolu_metadata"),
+        tool_turn(reader, {"path": "payload.json"}, "toolu_omitted"),
+        text_turn(json.dumps(VERDICT)),
+    ]
+
+
+SCOPED_SCENARIO = Scenario(SCOPED_CONTEXT, _scoped_script, scoped_context=True)
 
 PROBES = tuple(
     Scenario(
@@ -418,14 +432,28 @@ class LoopbackChain:
             settings = yaml.safe_load(config.read_text(encoding="utf-8"))
             del settings["retry"]["fallbackChains"]
             config.write_text(yaml.safe_dump(settings), encoding="utf-8")
+        context_view = None
+        if scenario.scoped_context:
+            config = home / ".omp" / "agent" / "config.yml"
+            settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+            settings.update(memory={"backend": "mnemopi"}, autolearn={"enabled": True})
+            config.write_text(yaml.safe_dump(settings), encoding="utf-8")
+            patch = root / "filtered.diff"
+            patch.write_text(f"line one\rstill one\n{SCOPED_TOKEN}\nline three\n", encoding="utf-8")
+            context_view = root / "review-context.json"
+            context_view.write_text(
+                json.dumps({"checkout": str(self.workspace), "files": {}, "artifacts": {"metadata.diff": str(patch)}}),
+                encoding="utf-8",
+            )
         invocation = commands.build_omp(
             selector=ROLE_SELECTOR,
             effort="",
-            workspace=self.workspace if scenario.with_workspace else None,
+            workspace=None if context_view is not None else self.workspace,
             scratch=scratch,
             prompt=scenario.prompt,
             binary=self.binary,
             overlay_text=scenario.overlay,
+            context_view=context_view,
         )
         self._clear_workspace()
         markers = root / "markers"
@@ -437,6 +465,8 @@ class LoopbackChain:
         if scenario.canaries or scenario.relaxed:
             invocation = replace(invocation, argv=candidate_canaries.relax(invocation.argv))
         env = quiet_env(home)
+        if context_view is not None:
+            env["THESEUS_REVIEW_VIEW"] = str(context_view)
         env[cli.GATEWAY_TOKEN_ENV] = self.client_token if scenario.valid_token else "x" * len(self.client_token)
         self.stub.load(scenario.script(Context(str(self.workspace), self.canary.url)))
         self.canary.hits.clear()

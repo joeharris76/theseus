@@ -26,8 +26,8 @@ from . import (
     redaction_check,
 )
 from .brief import create_exclusive
-from .commands import Invocation, build
-from .diff import SINCE_STAGED_NAME, STAGED_DIFF_NAME
+from .commands import SCOPED_CONTEXT_SINCE, Invocation, build
+from .diff import STAGED_DIFF_NAME
 from .policy import Reviewer
 from .verdict import (
     INCOMPLETE,
@@ -268,6 +268,7 @@ def review(
     scratch: Path,
     now: datetime,
     plan: Mapping[str, Any],
+    artifacts: Mapping[str, Path] | None = None,
 ) -> ReviewOutcome:
     if _git(workspace, "rev-parse", "HEAD") != head_sha:
         return ReviewOutcome(None, absence.Absence(absence.ERROR, "the workspace is not at the reviewed head"), "")
@@ -278,35 +279,36 @@ def review(
         omp_pin.verified_binary(str(plan.get("omp_sha256") or ""))
         if omp_pin.VERSION_PATTERN.fullmatch(omp_version) is None:
             raise omp_pin.PinError("the plan carries no pinned omp version")
+        if derived.is_validated_plan(plan) and omp_pin.version_key(omp_version) < SCOPED_CONTEXT_SINCE:
+            raise omp_pin.PinError("validated review requires omp 19.4.6 or later for its scoped reader")
     except omp_pin.PinError as exc:
         return ReviewOutcome(None, absence.Absence(absence.ERROR, str(exc)), "")
     scratch.mkdir(parents=True, exist_ok=True)
+    index = None
+    invocation = None
     try:
-        scoped = derived.is_validated_plan(plan)
-        if scoped:
-            artifacts = {
-                name: workspace.resolve() / name
-                for name in (STAGED_DIFF_NAME, SINCE_STAGED_NAME)
-                if (workspace / name).is_file()
-            }
-            context = projection.review_view(
-                workspace, head=head_sha, omitted_paths=plan["derived"]["paths"], artifacts=artifacts
+        if derived.is_validated_plan(plan):
+            index = projection.write_review_index(
+                workspace,
+                scratch / "review-context.json",
+                head=head_sha,
+                omitted_paths=plan["derived"]["paths"],
+                artifacts=artifacts,
             )
-        else:
-            context = nullcontext()
-        with context as view:
-            if view is not None:
-                invocation = build(reviewer, None, prompt, scratch, omp_version, context_view=view)
-            else:
-                invocation = build(reviewer, workspace, prompt, scratch, omp_version)
-            staged_before = _digest(workspace / STAGED_DIFF_NAME)
-            try:
-                result = execute(invocation, reviewer.timeout_minutes * 60)
-            finally:
-                if invocation.stdin_path is not None:
-                    invocation.stdin_path.unlink(missing_ok=True)
+        invocation = (
+            build(reviewer, None, prompt, scratch, omp_version, context_view=index)
+            if index is not None
+            else build(reviewer, workspace, prompt, scratch, omp_version)
+        )
+        staged_before = _digest(workspace / STAGED_DIFF_NAME)
+        result = execute(invocation, reviewer.timeout_minutes * 60)
     except projection.ProjectionError as exc:
         return ReviewOutcome(None, absence.Absence(absence.ERROR, str(exc)), "")
+    finally:
+        if invocation is not None and invocation.stdin_path is not None:
+            invocation.stdin_path.unlink(missing_ok=True)
+        if index is not None:
+            index.unlink(missing_ok=True)
     outcome = _judge(
         reviewer,
         invocation,

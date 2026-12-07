@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from . import candidate_chain, candidate_checks, omp_pin
 from .candidate_chain import PROBES, SCENARIOS, ClientRun, Scenario
 from .candidate_checks import CONTRACT_ROWS, RECORDED_REASONS, Check
+from .commands import SCOPED_CONTEXT_SINCE
 
 USAGE_ERROR = 2
 EVIDENCE_PREFIX = "Omp candidate check:"
@@ -159,11 +160,14 @@ def _capture(directory: Path, workdir: Path, run: ClientRun) -> None:
 
 
 def _live_checks(
-    chain_factory: ChainFactory, binary: Path, workdir: Path, capture: Path | None, config_text: str
+    chain_factory: ChainFactory, binary: Path, workdir: Path, capture: Path | None, config_text: str, version: str
 ) -> tuple[list[Check], dict[str, ClientRun]]:
     try:
         with chain_factory(binary, workdir / "chain", config_text) as chain:
             runs = {scenario.name: chain.run(scenario) for scenario in SCENARIOS}
+            if omp_pin.version_key(version) >= SCOPED_CONTEXT_SINCE:
+                scenario = candidate_chain.SCOPED_SCENARIO
+                runs[scenario.name] = chain.run(scenario)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         return [Check("live-chain", (1, 12), (f"the loopback chain could not run: {exc}",))], {}
     if capture is not None:
@@ -224,7 +228,7 @@ def check_candidate(
         checks.extend(candidate_checks.fixture_checks(fixtures))
         live_runs: dict[str, ClientRun] = {}
         if runnable:
-            live, live_runs = _live_checks(chain_factory, candidate, root, capture, config_text)
+            live, live_runs = _live_checks(chain_factory, candidate, root, capture, config_text, pin.version)
             checks.extend(live)
         else:
             checks.append(Check("live-chain", (1, 12), ("skipped: the candidate hash or static checks failed",)))

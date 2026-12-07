@@ -63,6 +63,7 @@ class Trace:
     failed: int = 0
     spans: tuple[tuple[str, Ranges], ...] = ()
     ledger: tuple[tuple[str, Ranges, bool, bool], ...] = ()
+    scoped_spans: tuple[tuple[str, Ranges], ...] = ()
 
 
 def _completed_messages(stdout: str) -> Iterable[dict]:
@@ -235,6 +236,7 @@ def _omp_reads(stdout: str) -> Trace:
     greps: list[str] = []
     elisions: list[tuple[str, int, int]] = []
     spans: list[tuple[str, Ranges]] = []
+    scoped_spans: list[tuple[str, Ranges]] = []
     ledger: list[tuple[str, Ranges, bool, bool]] = []
     failed = 0
     for call, (name, path) in calls.items():
@@ -245,7 +247,10 @@ def _omp_reads(stdout: str) -> Trace:
         if name == "grep":
             greps.append(path)
             continue
-        if name == CONTEXT_TOOL and not outcome.ranges:
+        if name == CONTEXT_TOOL:
+            if outcome.ranges:
+                scoped_spans.append((path, outcome.ranges))
+                ledger.append((path, outcome.ranges, outcome.truncated, False))
             continue
         if _archive_container(path) is not None and outcome.text.lstrip().startswith(BINARY_ARCHIVE_ENTRY):
             failed += 1
@@ -257,7 +262,7 @@ def _omp_reads(stdout: str) -> Trace:
         if ranges:
             spans.append((path, ranges))
         ledger.append((path, ranges, outcome.truncated, bool(outcome.spans or outcome.lines)))
-    return Trace(tuple(reads), tuple(greps), tuple(elisions), failed, tuple(spans), tuple(ledger))
+    return Trace(tuple(reads), tuple(greps), tuple(elisions), failed, tuple(spans), tuple(ledger), tuple(scoped_spans))
 
 
 def compacted(harness: str, stdout: str) -> bool:
@@ -337,6 +342,9 @@ def returned(run: Trace, workspace: Path) -> dict[str, Ranges]:
         target = _single(root, path, workspace)
         if target is not None:
             gathered.setdefault(target, []).append(ranges)
+    for path, ranges in run.scoped_spans:
+        if _inside(root, path) and os.path.isfile(os.path.join(root, path)):
+            gathered.setdefault(path, []).append(ranges)
     return {path: coverage.join(*groups) for path, groups in gathered.items()}
 
 
