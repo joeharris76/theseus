@@ -69,10 +69,10 @@ WAITING = 1
 ERROR = 2
 OUTSTANDING = 4
 
-_HEAD_OID_QUERY = """
+_PULL_SNAPSHOT_QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { headRefOid }
+    pullRequest(number: $number) { headRefOid baseRefOid baseRefName state }
   }
 }
 """
@@ -730,13 +730,17 @@ def fetch_base_change_date(token: str, repo: str, pr: int) -> str | None:
     return latest_base_change(_paginate(token, f"/repos/{repo}/issues/{pr}/timeline"))
 
 
-def fetch_head_oid(token: str, repo: str, pr: int) -> str:
+def fetch_pull_snapshot(token: str, repo: str, pr: int) -> dict[str, Any]:
     owner, name = repo.split("/", 1)
     payload = _request(
         token,
         f"{API_ROOT}/graphql",
-        {"query": _HEAD_OID_QUERY, "variables": {"owner": owner, "name": name, "number": pr}},
+        {"query": _PULL_SNAPSHOT_QUERY, "variables": {"owner": owner, "name": name, "number": pr}},
     )
     if payload.get("errors"):
         raise CheckError(f"GitHub GraphQL returned errors: {payload['errors']}")
-    return payload["data"]["repository"]["pullRequest"]["headRefOid"]
+    return payload["data"]["repository"]["pullRequest"]
+
+
+def fetch_head_oid(token: str, repo: str, pr: int) -> str:
+    return fetch_pull_snapshot(token, repo, pr)["headRefOid"]

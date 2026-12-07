@@ -319,6 +319,13 @@ jobs:
   review:
     name: review
     needs: guard
+    outputs:
+      head: ${{ steps.prepare.outputs.head_sha }}
+      pr: ${{ steps.prepare.outputs.pr }}
+      publication_sha: ${{ steps.finalize.outputs.publication_sha }}
+      has_state: ${{ steps.finalize.outputs.has_state }}
+      check_run: ${{ steps.finalize.outputs.check_run }}
+      classifier_issue: ${{ steps.finalize.outputs.classifier_issue }}
     if: >-
       needs.guard.outputs.gated == 'true' &&
       ((github.event_name == 'workflow_dispatch' && format('{0}', github.event.inputs.sweep) != 'true' && format('{0}', github.event.inputs.pr) != '') ||
@@ -541,11 +548,22 @@ jobs:
           TS_OAUTH_CI_CLIENT_ID: ${{ secrets.TS_OAUTH_CI_CLIENT_ID }}
           TS_OAUTH_CI_SECRET: ${{ secrets.TS_OAUTH_CI_SECRET }}
           JOB_TOKEN: ${{ github.token }}
+          THESEUS_SERIALIZE_GATE_BY_HEAD: ${{ inputs.serialize_gate_by_head }}
+          THESEUS_PLAN_POLICY_COMMIT: ${{ needs.guard.outputs.trusted_commit }}
         run: theseus drive --policy "$POLICY_PATH" finalize
+
+      - name: Stage the redacted verdict for the serialized publisher
+        if: inputs.serialize_gate_by_head && steps.finalize.outputs.publication_sha != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-publication-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/review-publication.json
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Mint the App token
         id: app
-        if: steps.prepare.outputs.post == 'true'
+        if: steps.prepare.outputs.post == 'true' && !inputs.serialize_gate_by_head
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.REVIEW_APP_ID }}
@@ -556,7 +574,7 @@ jobs:
 
       - name: Mint the check-run token
         id: checks_app
-        if: steps.prepare.outputs.post == 'true' && steps.finalize.outputs.check_run == 'true'
+        if: steps.prepare.outputs.post == 'true' && !inputs.serialize_gate_by_head && steps.finalize.outputs.check_run == 'true'
         continue-on-error: true
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -566,7 +584,7 @@ jobs:
 
       - name: Mint the classifier issue token
         id: issues_app
-        if: steps.prepare.outputs.post == 'true' && steps.finalize.outputs.classifier_issue == 'true'
+        if: steps.prepare.outputs.post == 'true' && !inputs.serialize_gate_by_head && steps.finalize.outputs.classifier_issue == 'true'
         continue-on-error: true
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -600,7 +618,7 @@ jobs:
 
       - name: Post the result
         id: publish
-        if: steps.prepare.outputs.post == 'true'
+        if: steps.prepare.outputs.post == 'true' && !inputs.serialize_gate_by_head
         timeout-minutes: 10
         working-directory: trusted
         env:
@@ -608,13 +626,12 @@ jobs:
           CHECKS_TOKEN: ${{ steps.checks_app.outputs.token }}
           ISSUES_TOKEN: ${{ steps.issues_app.outputs.token }}
           JOB_TOKEN: ${{ github.token }}
-          THESEUS_SERIALIZE_GATE_BY_HEAD: ${{ inputs.serialize_gate_by_head }}
           THESEUS_GATE_COMMAND: ${{ steps.gate_pin.outputs.command }}
           THESEUS_GATE_ROOT: ${{ github.workspace }}/gate
         run: theseus drive --policy "$POLICY_PATH" publish
 
       - name: Record the retry attempt
-        if: always() && steps.finalize.outcome == 'success' && steps.finalize.outputs.has_state == 'true' && steps.publish.outputs.skip != 'true'
+        if: always() && !inputs.serialize_gate_by_head && steps.finalize.outcome == 'success' && steps.finalize.outputs.has_state == 'true' && steps.publish.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true
@@ -688,10 +705,7 @@ jobs:
           retention-days: 30
 
       - name: Dispatch the gate for the reviewed head
-        if: >-
-          !cancelled() && steps.prepare.outputs.post == 'true' &&
-          ((steps.publish.outcome == 'success' && steps.publish.outputs.skip != 'true') ||
-            (inputs.serialize_gate_by_head && steps.publish.outcome == 'failure'))
+        if: steps.prepare.outputs.post == 'true' && !inputs.serialize_gate_by_head && steps.publish.outputs.skip != 'true'
         timeout-minutes: 5
         working-directory: trusted
         env:
@@ -704,3 +718,143 @@ jobs:
         run: |
           echo "::error::review-gate was not posted from this run; the dispatched gate retries it"
           exit 1
+
+  publish:
+    name: publish
+    needs: [guard, review]
+    if: inputs.serialize_gate_by_head && needs.review.outputs.publication_sha != '' && needs.review.outputs.head != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: theseus-review-gate-head-${{ needs.review.outputs.head }}
+      cancel-in-progress: false
+      queue: max
+    environment: ${{ inputs.environment }}
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    env:
+      POLICY_PATH: ${{ inputs.policy_path }}
+      REVIEW_TRUSTED_BASE: ${{ needs.guard.outputs.base }}
+      PR_NUMBER: ${{ needs.review.outputs.pr }}
+    steps:
+      - name: Verify the staged head and policy are still current under the head lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.review.outputs.head }}
+          BASE_SHA: ${{ needs.guard.outputs.trusted_commit }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/pulls/$PR_NUMBER" |
+            jq -e --arg head "$HEAD_SHA" --arg base "$REVIEW_TRUSTED_BASE" --arg commit "$BASE_SHA" '
+              .state == "open" and .head.sha == $head and .base.ref == $base and .base.sha == $commit' >/dev/null
+
+      - name: Check out the live policy at the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.trusted_commit }}
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: ${{ inputs.trusted_paths }}
+          sparse-checkout-cone-mode: false
+
+      - name: Check out the pinned Theseus bootstrap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.theseus_repository }}
+          ref: ${{ inputs.theseus_ref }}
+          path: theseus-bootstrap
+          persist-credentials: false
+          sparse-checkout: src/theseus_reviewer/bootstrap.py
+          sparse-checkout-cone-mode: false
+
+      - name: Install the publication pin from the verified policy commit
+        env:
+          POLICY_COMMIT: ${{ needs.guard.outputs.trusted_commit }}
+        run: |
+          set -euo pipefail
+          EXECUTABLE="$(python3 -I -S theseus-bootstrap/src/theseus_reviewer/bootstrap.py install --repo trusted --commit "$POLICY_COMMIT")"
+          dirname "$EXECUTABLE" >> "$GITHUB_PATH"
+
+      - name: Download the finalized verdict from this run attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: review-publication-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+
+      - name: Mint the App token
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.REVIEW_APP_ID }}
+          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+          permission-statuses: write
+          permission-pull-requests: write
+          permission-contents: read
+
+      - name: Mint the check-run token
+        id: checks_app
+        if: needs.review.outputs.check_run == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.REVIEW_APP_ID }}
+          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+          permission-checks: write
+
+      - name: Mint the classifier issue token
+        id: issues_app
+        if: needs.review.outputs.classifier_issue == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.REVIEW_APP_ID }}
+          private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+          permission-issues: write
+
+      - name: Invalidate the gate and post the verified verdict
+        id: publish
+        working-directory: trusted
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CHECKS_TOKEN: ${{ steps.checks_app.outputs.token }}
+          ISSUES_TOKEN: ${{ steps.issues_app.outputs.token }}
+          THESEUS_SERIALIZED_CALLER: ${{ inputs.caller_workflow }}
+          THESEUS_SERIALIZED_CALLER_SHA: ${{ github.workflow_sha }}
+          JOB_TOKEN: ${{ github.token }}
+          THESEUS_SERIALIZE_GATE_BY_HEAD: 'true'
+          THESEUS_PUBLICATION_SHA: ${{ needs.review.outputs.publication_sha }}
+          THESEUS_PUBLICATION_HEAD: ${{ needs.review.outputs.head }}
+          THESEUS_PUBLICATION_BASE: ${{ needs.guard.outputs.trusted_commit }}
+        run: theseus drive --policy "$POLICY_PATH" publish
+
+      - name: Record the retry attempt
+        if: always() && needs.review.outputs.has_state == 'true' && steps.publish.outputs.skip != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: review-verdict-state-attempt-${{ needs.review.outputs.pr }}
+          path: ${{ runner.temp }}/review-final/attempt/state.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload the retry state
+        if: steps.publish.outputs.state_recorded == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: review-verdict-state-${{ needs.review.outputs.pr }}
+          path: ${{ runner.temp }}/review-final/state/state.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Dispatch the gate for the published verdict
+        if: steps.publish.outcome == 'success' && steps.publish.outputs.skip != 'true'
+        timeout-minutes: 5
+        working-directory: trusted
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          JOB_TOKEN: ${{ github.token }}
+        run: theseus drive --policy "$POLICY_PATH" dispatch

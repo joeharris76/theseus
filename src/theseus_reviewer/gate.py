@@ -8,6 +8,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ from .review_check import (
     fetch_open_pulls,
     fetch_promotion_refusals,
     fetch_pull,
+    fetch_pull_snapshot,
     fetch_reviews,
     fetch_statuses,
     fetch_text,
@@ -136,6 +138,7 @@ class GateConfig:
     matchers: Matchers
     trusted_base: str
     serialized_head: str | None = None
+    policy_commit: str | None = None
 
     @property
     def binding(self) -> Binding:
@@ -193,10 +196,55 @@ def _rival_bases(token: str, repo: str, pr: int, base: str, head_sha: str) -> li
     )
 
 
+def check_serialized_caller(repo: str, callee: str, *, allow_non_cancelling: bool) -> None:
+    caller = os.environ.get("THESEUS_SERIALIZED_CALLER")
+    if caller is None:
+        return  # Direct CLI callers own their queue; reusable workflows supply this.
+    commit = os.environ.get("THESEUS_SERIALIZED_CALLER_SHA", "")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.ya?ml", caller) or not HEAD_SHA_PATTERN.fullmatch(commit):
+        raise CheckError("cannot identify the serialized caller workflow")
+    try:
+        raw = github._gh(
+            f"repos/{repo}/contents/.github/workflows/{caller}?ref={commit}", accept="application/vnd.github.raw+json"
+        )
+        document = yaml.safe_load(raw)
+        jobs = [
+            job
+            for job in document["jobs"].values()
+            if job.get("uses", "").split("@", 1)[0].endswith(f"/.github/workflows/{callee}")
+        ]
+        if not jobs:
+            raise CheckError("cannot identify the caller job for the serialized writer")
+        for scope in (document, *jobs):
+            if "concurrency" not in scope:
+                continue
+            concurrency = scope["concurrency"]
+            if allow_non_cancelling and (
+                isinstance(concurrency, str)
+                or isinstance(concurrency, dict)
+                and concurrency.get("cancel-in-progress", False) is False
+            ):
+                continue
+            raise CheckError("outer caller concurrency can cancel a serialized gate writer")
+    except (github.GitHubError, AttributeError, KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
+        raise CheckError(f"cannot verify the serialized caller workflow: {exc}") from exc
+
+
+def owns_snapshot(pull: Mapping[str, Any], head: str, base: str, commit: str) -> bool:
+    return (
+        pull.get("state") == "open"
+        and pull["head"]["sha"] == head
+        and pull["base"]["ref"] == base
+        and pull["base"]["sha"] == commit
+    )
+
+
 def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, int, str]:
     pull, base, head_sha = read_pull(repo, pr, token)
-    if config.serialized_head is not None and (head_sha != config.serialized_head or pull.get("state") != "open"):
-        raise UngatedBase(f"#{pr} is no longer open at queued head {config.serialized_head}; nothing is posted")
+    if config.serialized_head is not None and not owns_snapshot(
+        pull, config.serialized_head, config.trusted_base, config.policy_commit or ""
+    ):
+        raise UngatedBase(f"#{pr} no longer matches the queued head and policy base; nothing is posted")
     if not config.consumer.is_gated(base):
         listing = ", ".join(config.consumer.gated_bases)
         raise UngatedBase(f"#{pr} targets {base}, not {listing}; {GATE_CONTEXT} is posted only for {listing}")
@@ -208,13 +256,10 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
     try:
         if config.serialized_head is not None:
             if any(
-                other["number"] != pr
-                and other.get("state") == "open"
-                and other["head"]["sha"] == head_sha
-                and config.consumer.is_gated(other["base"]["ref"])
+                other["number"] != pr and other.get("state") == "open" and other["head"]["sha"] == head_sha
                 for other in fetch_open_pulls(token, repo)
             ):
-                return head_sha, WAITING, "Open gated PRs share this head; push a distinct head for each"
+                return head_sha, WAITING, "Open PRs share this head; push a distinct head for each"
         else:
             rivals = _rival_bases(token, repo, pr, base, head_sha)
             if rivals:
@@ -322,6 +367,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--no-post", action="store_true")
     parser.add_argument("--head-sha", type=_head_sha)
     parser.add_argument("--serialized-head", type=_head_sha, help="Head key of the workflow's serialized writer.")
+    parser.add_argument("--policy-commit", type=_head_sha, help="Live base commit supplying the serialized policy.")
     parser.add_argument("--pending-first", action="store_true")
     return parser.parse_args(argv)
 
@@ -330,8 +376,20 @@ def _fail_closed(args: argparse.Namespace, token: str, exc: EvaluationFailed) ->
     print(f"review-gate: error: {exc}", file=sys.stderr)
     if args.no_post:
         return ERROR
-    if args.serialized_head is not None and exc.head_sha != args.serialized_head:
-        return ERROR
+    if args.serialized_head is not None:
+        try:
+            pull = fetch_pull_snapshot(token, args.repo, args.pr)
+            owns = (
+                exc.head_sha == args.serialized_head == pull["headRefOid"]
+                and pull["state"] == "OPEN"
+                and pull["baseRefName"] == bases.trusted_base("")
+                and pull["baseRefOid"] == args.policy_commit
+            )
+        except (CheckError, KeyError, TypeError, ValueError):
+            owns = False
+        if not owns:
+            print("review-gate: current open PR and policy ownership could not be confirmed; nothing is posted")
+            return ERROR
     try:
         post_status(token, args.repo, exc.head_sha, ERROR, status_text.gate_error(exc))
     except CheckError as post_exc:
@@ -355,15 +413,14 @@ def _owned_head(args: argparse.Namespace, token: str) -> str | None:
     head_sha = _graphql_head(args, token)
     if head_sha is None:
         return None
-    expected = args.serialized_head or args.head_sha
-    if expected is not None and expected != head_sha:
-        print(f"review-gate: error: {expected} is not the head of #{args.pr}; nothing is posted", file=sys.stderr)
+    if args.head_sha is not None and args.head_sha != head_sha:
+        print(f"review-gate: error: {args.head_sha} is not the head of #{args.pr}; nothing is posted", file=sys.stderr)
         return None
     return head_sha
 
 
 def _read_failed(args: argparse.Namespace, token: str, exc: Exception, known_head: str | None) -> int:
-    head_sha = known_head
+    head_sha = known_head or args.serialized_head
     if head_sha is None and not args.no_post:
         head_sha = _owned_head(args, token)
     if head_sha is None:
@@ -384,6 +441,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.pending_first and args.no_post:
         print("review-gate: error: --pending-first cannot be combined with --no-post", file=sys.stderr)
         return ERROR
+    if (args.serialized_head is None) != (args.policy_commit is None):
+        print("review-gate: --serialized-head and --policy-commit must be given together", file=sys.stderr)
+        return ERROR
+    if args.serialized_head is not None:
+        try:
+            check_serialized_caller(args.repo, "gate.yml", allow_non_cancelling=False)
+        except CheckError as exc:
+            print(f"review-gate: error: {exc}", file=sys.stderr)
+            return ERROR
     try:
         config = load_gate_config(args.policy, Path(args.root))
     except CheckError as exc:
@@ -394,7 +460,9 @@ def main(argv: list[str] | None = None) -> int:
 def mark_pending(args: argparse.Namespace, token: str, config: GateConfig) -> None:
     try:
         pull, base, head_sha = read_pull(args.repo, args.pr, token)
-        if config.serialized_head is not None and (head_sha != config.serialized_head or pull.get("state") != "open"):
+        if config.serialized_head is not None and not owns_snapshot(
+            pull, config.serialized_head, config.trusted_base, config.policy_commit or ""
+        ):
             return
         if config.admits(base):
             post_pending(token, args.repo, head_sha)
@@ -404,7 +472,7 @@ def mark_pending(args: argparse.Namespace, token: str, config: GateConfig) -> No
 
 def post_gate(args: argparse.Namespace, token: str, config: GateConfig) -> int:
     if args.serialized_head is not None:
-        config = replace(config, serialized_head=args.serialized_head)
+        config = replace(config, serialized_head=args.serialized_head, policy_commit=args.policy_commit)
     if args.pending_first:
         mark_pending(args, token, config)
     try:

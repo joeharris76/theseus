@@ -1025,7 +1025,7 @@ def test_pending_is_not_posted_when_the_flag_is_absent(monkeypatch: pytest.Monke
 
 
 @pytest.mark.parametrize("rival_base", ["develop", "feature", None])
-def test_serialized_gate_holds_only_for_another_open_gated_pr_at_the_same_head(
+def test_serialized_gate_holds_for_same_base_gated_and_unlisted_cross_base_rivals(
     monkeypatch: pytest.MonkeyPatch, rival_base: str | None
 ) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", "token")
@@ -1033,7 +1033,7 @@ def test_serialized_gate_holds_only_for_another_open_gated_pr_at_the_same_head(
         "number": 7,
         "state": "open",
         "head": {"sha": HEAD},
-        "base": {"ref": "develop"},
+        "base": {"ref": "develop", "sha": OTHER_HEAD},
         "changed_files": 1,
     }
     others = [
@@ -1051,32 +1051,53 @@ def test_serialized_gate_holds_only_for_another_open_gated_pr_at_the_same_head(
     monkeypatch.setattr(gate, "fetch_bump_refusals", lambda *_, **__: [])
     monkeypatch.setattr(gate, "fetch_promotion_refusals", lambda *_, **__: (False, []))
     posts = _record_posts(monkeypatch)
-    expected = gate.WAITING if rival_base == "develop" else gate.PASS
-    assert gate.main([*BASE_ARGS, "--serialized-head", HEAD]) == expected
+    expected = gate.WAITING if rival_base else gate.PASS
+    assert gate.main([*BASE_ARGS, "--serialized-head", HEAD, "--policy-commit", OTHER_HEAD]) == expected
     [(sha, state, reason)] = posts
     assert (sha, state) == (HEAD, expected)
     if expected == gate.WAITING:
         assert "distinct head" in reason
 
 
-def test_serialized_gate_does_not_write_pending_or_final_for_a_moved_head(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("move", ["head", "base", "policy"])
+def test_serialized_gate_does_not_write_pending_or_final_against_a_moved_snapshot(
+    monkeypatch: pytest.MonkeyPatch, move: str
+) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", "token")
-    pull = {"state": "open", "head": {"sha": OTHER_HEAD}, "base": {"ref": "develop"}}
+    pull = {
+        "state": "open",
+        "head": {"sha": OTHER_HEAD if move == "head" else HEAD},
+        "base": {"ref": "main" if move == "base" else "develop", "sha": HEAD if move == "policy" else OTHER_HEAD},
+    }
     monkeypatch.setattr(gate, "fetch_pull", lambda *_: pull)
     events = _record_events(monkeypatch)
-    assert gate.main([*BASE_ARGS, "--serialized-head", HEAD, "--pending-first"]) == gate.PASS
+    assert (
+        gate.main([*BASE_ARGS, "--serialized-head", HEAD, "--policy-commit", OTHER_HEAD, "--pending-first"])
+        == gate.PASS
+    )
     assert events == []
 
 
-@pytest.mark.parametrize("current", [HEAD, OTHER_HEAD])
-def test_serialized_gate_failure_fallback_cannot_write_outside_its_head(
-    monkeypatch: pytest.MonkeyPatch, current: str
+@pytest.mark.parametrize(
+    ("overrides", "owns"),
+    [
+        ({}, True),
+        ({"headRefOid": OTHER_HEAD}, False),
+        ({"state": "CLOSED"}, False),
+        ({"baseRefName": "feature"}, False),
+        ({"baseRefOid": HEAD}, False),
+    ],
+)
+def test_serialized_gate_failure_fallback_requires_current_open_pr_and_policy_ownership(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, str], owns: bool
 ) -> None:
     _stub_unreadable_pull(monkeypatch, failures=99)
-    _stub_graphql_head(monkeypatch, current)
+    monkeypatch.setenv("REVIEW_TRUSTED_BASE", "develop")
+    snapshot = {"headRefOid": HEAD, "baseRefName": "develop", "baseRefOid": OTHER_HEAD, "state": "OPEN", **overrides}
+    monkeypatch.setattr(gate, "fetch_pull_snapshot", lambda *_: snapshot)
     posts = _record_posts(monkeypatch)
-    assert gate.main([*BASE_ARGS, "--serialized-head", HEAD, "--head-sha", OTHER_HEAD]) == gate.ERROR
-    assert [(head, state) for head, state, _ in posts] == ([(HEAD, gate.ERROR)] if current == HEAD else [])
+    assert gate.main([*BASE_ARGS, "--serialized-head", HEAD, "--policy-commit", OTHER_HEAD]) == gate.ERROR
+    assert [(head, state) for head, state, _ in posts] == ([(HEAD, gate.ERROR)] if owns else [])
 
 
 def test_pending_is_not_posted_for_a_pull_request_that_does_not_target_develop(
@@ -1128,3 +1149,35 @@ def test_the_gated_base_comes_from_the_consumer_policy(monkeypatch: pytest.Monke
     monkeypatch.setattr(gate, "fetch_reviews", lambda repo, pr, token: [])
     assert gate.main(beta_args) == gate.OUTSTANDING
     assert [head for head, _, _ in posts] == [HEAD]
+
+
+@pytest.mark.parametrize(
+    ("callee", "outer", "job", "allowed"),
+    [
+        ("gate.yml", "", "", True),
+        ("gate.yml", "concurrency: group\n", "", False),
+        ("gate.yml", "", "    concurrency: group\n", False),
+        ("review.yml", "concurrency: {group: review, cancel-in-progress: false}\n", "", True),
+        ("review.yml", "concurrency: {group: review, cancel-in-progress: true}\n", "", False),
+        ("review.yml", "", "    concurrency: {group: review, cancel-in-progress: true}\n", False),
+    ],
+)
+def test_serialized_authority_checks_the_direct_caller_at_its_executing_commit(
+    monkeypatch: pytest.MonkeyPatch, callee: str, outer: str, job: str, allowed: bool
+) -> None:
+    monkeypatch.setenv("THESEUS_SERIALIZED_CALLER", "consumer.yml")
+    monkeypatch.setenv("THESEUS_SERIALIZED_CALLER_SHA", HEAD)
+    document = f"{outer}jobs:\n  calls:\n    uses: owner/project/.github/workflows/{callee}@{OTHER_HEAD}\n{job}"
+    requested: list[str] = []
+
+    def fetch(path: str, *, accept: str) -> str:
+        requested.append(path)
+        return document
+
+    monkeypatch.setattr(gate.github, "_gh", fetch)
+    if allowed:
+        gate.check_serialized_caller("o/r", callee, allow_non_cancelling=callee == "review.yml")
+    else:
+        with pytest.raises(gate.CheckError, match="outer caller concurrency"):
+            gate.check_serialized_caller("o/r", callee, allow_non_cancelling=callee == "review.yml")
+    assert requested == [f"repos/o/r/contents/.github/workflows/consumer.yml?ref={HEAD}"]

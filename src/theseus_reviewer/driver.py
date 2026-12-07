@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import subprocess
@@ -20,6 +21,7 @@ from . import (
     commands,
     dashboard,
     derived,
+    gate,
     github,
     isolation,
     minimize,
@@ -33,6 +35,16 @@ from ._vendor import yaml
 from .policy import Consumer, PolicyError, load_policy
 
 STATE_FILE = Path("state") / github.STATE_FILE
+PUBLICATION_FILE = "review-publication.json"
+PUBLICATION_FILES = (
+    "comment.json",
+    "review.json",
+    "status.json",
+    check_run.FILE,
+    STATE_FILE.as_posix(),
+    "attempt/state.json",
+)
+PUBLICATION_PLAN = ("repo", "pr", "head_sha", "base_sha", "base_ref", "bot_login", "decision", "derived")
 SCAN_SECRETS = ("TYPESAFE_API_KEY", "OPENAI_API_KEY", "TS_OAUTH_CI_SECRET", "JOB_TOKEN")
 REDACTED_SECRETS = ("JOB_TOKEN",)
 CI = "ci"
@@ -446,13 +458,70 @@ def finalize(env: Environment, args: argparse.Namespace) -> int:
     if code != 0:
         return code
     owned = [layout.attempts, layout.final]
-    return cli.command_redact_check(
+    code = cli.command_redact_check(
         argparse.Namespace(
             path=[str(path) for path in owned],
             env=list(env.redacted_secrets),
             summary_file=[str(path / cli.SUMMARY_FILE) for path in owned],
         )
     )
+    if code == 0 and os.environ.get("THESEUS_SERIALIZE_GATE_BY_HEAD") == "true":
+        return _stage_publication(env)
+    return code
+
+
+def _publication_path(env: Environment) -> Path:
+    return env.layout.plan.parent / PUBLICATION_FILE
+
+
+def _stage_publication(env: Environment) -> int:
+    plan = _read(env.layout.plan_file)
+    if plan["base_sha"] != os.environ.get("THESEUS_PLAN_POLICY_COMMIT"):
+        print(
+            "review-verdict: the planned base differs from the policy checkout; no verdict is staged", file=sys.stderr
+        )
+        return 1
+    protocol_plan = plan.get("protocol") or {}
+    narrowed = {key: plan[key] for key in PUBLICATION_PLAN if key in plan}
+    narrowed["protocol"] = {key: protocol_plan[key] for key in ("cycle", "round", "seen") if key in protocol_plan}
+    if plan.get("classifier_issue"):
+        classification = cli._read_classification(env.layout.classification)
+        if classification is not None:
+            narrowed["publication_classifier_note"] = (
+                cli.classification_note(classification) if classification.degraded else ""
+            )
+    files = {name: _read(path) for name in PUBLICATION_FILES if (path := env.layout.final / name).is_file()}
+    path = _publication_path(env)
+    cli.write_private(path, json.dumps({"plan": narrowed, "files": files}))
+    code = cli.command_redact_check(argparse.Namespace(path=[str(path)], env=list(env.redacted_secrets)))
+    if code == 0:
+        cli._output({"publication_sha": hashlib.sha256(path.read_bytes()).hexdigest()})
+    return code
+
+
+def _restore_publication(env: Environment) -> dict[str, Any]:
+    raw = _publication_path(env).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != os.environ["THESEUS_PUBLICATION_SHA"]:
+        raise ValueError("the finalized publication artifact digest differs")
+    packet = json.loads(raw)
+    plan, files = packet["plan"], packet["files"]
+    if (
+        plan["repo"] != env.repo
+        or str(plan["pr"]) != env.pr
+        or plan["head_sha"] != os.environ["THESEUS_PUBLICATION_HEAD"]
+        or plan["base_sha"] != os.environ["THESEUS_PUBLICATION_BASE"]
+        or plan["base_ref"] != os.environ["REVIEW_TRUSTED_BASE"]
+    ):
+        raise ValueError("the finalized publication does not match the locked pull request head and policy")
+    if "status.json" not in files or not set(files) <= set(PUBLICATION_FILES):
+        raise ValueError("the finalized publication has unexpected payloads")
+    for name, payload in files.items():
+        path = env.layout.final / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        cli.write_private(path, json.dumps(payload))
+    env.layout.plan.mkdir(parents=True, exist_ok=True)
+    cli.write_private(env.layout.plan_file, json.dumps(plan))
+    return plan
 
 
 def _repeats_notice(env: Environment, plan: Mapping[str, Any], payload: Path) -> bool:
@@ -468,9 +537,14 @@ def _repeats_notice(env: Environment, plan: Mapping[str, Any], payload: Path) ->
     return unavailable.repeats(posts, plan["head_sha"], body, plan["bot_login"])
 
 
-def _post(env: Environment, sink: Sink, plan: Mapping[str, Any]) -> None:
+def _post(env: Environment, sink: Sink, plan: Mapping[str, Any], *, serialized: bool = False) -> None:
     final = env.layout.final
     pr, head = int(plan["pr"]), plan["head_sha"]
+    status = final / "status.json"
+    blocking = serialized and _read(status)["state"] != "success"
+    if blocking:
+        # A later gate run must see an interrupted blocking publication as non-passing.
+        sink.status(env.repo, head, status)
     for name, send in (("comment.json", sink.comment), ("review.json", sink.review)):
         if not (final / name).is_file():
             continue
@@ -478,7 +552,8 @@ def _post(env: Environment, sink: Sink, plan: Mapping[str, Any]) -> None:
             cli._summary(f"review-verdict: head {head} already has this not-reviewed notice; it is not posted again")
             continue
         send(env.repo, pr, final / name)
-    sink.status(env.repo, head, final / "status.json")
+    if not blocking:
+        sink.status(env.repo, head, status)
 
 
 def _post_gate(env: Environment, sink: Sink, plan: Mapping[str, Any]) -> None:
@@ -571,7 +646,14 @@ def _credentialed_sink(env: Environment) -> Sink | None:
 
 
 def publish(env: Environment, args: argparse.Namespace) -> int:
-    plan = _read(env.layout.plan_file)
+    serialized = os.environ.get("THESEUS_SERIALIZE_GATE_BY_HEAD") == "true"
+    try:
+        if serialized:
+            gate.check_serialized_caller(env.repo, "review.yml", allow_non_cancelling=True)
+        plan = _restore_publication(env) if serialized else _read(env.layout.plan_file)
+    except (OSError, KeyError, ValueError, TypeError, gate.CheckError) as exc:
+        print(f"review-verdict: could not read the finalized publication: {exc}", file=sys.stderr)
+        return 1
     final = env.layout.final
     has_state = (final / STATE_FILE).is_file()
     sink = _credentialed_sink(env)
@@ -598,11 +680,17 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
             cli._output({"skip": "true"})
             return 1
     try:
-        _post(env, sink, plan)
-    except github.GitHubError as exc:
+        if serialized:
+            pull = github.get_json(f"repos/{env.repo}/pulls/{plan['pr']}")
+            if not gate.owns_snapshot(pull, plan["head_sha"], plan["base_ref"], plan["base_sha"]):
+                raise github.GitHubError("the live pull request does not match the finalized head and policy")
+            # Invalidate an older pass under the same lock before any verdict write.
+            gate.post_pending(os.environ["GH_TOKEN"], env.repo, plan["head_sha"])
+        _post(env, sink, plan, serialized=serialized)
+    except (github.GitHubError, gate.CheckError, KeyError, ValueError, TypeError) as exc:
         print(f"review-verdict: error: {exc}", file=sys.stderr)
         return 1
-    if os.environ.get("THESEUS_SERIALIZE_GATE_BY_HEAD") != "true":
+    if not serialized:
         _post_gate(env, sink, plan)
     if has_state:
         cli._output({"state_recorded": "true"})
@@ -614,12 +702,15 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
 
 
 def _classifier_issue(env: Environment, sink: Sink, plan: Mapping[str, Any]) -> None:
-    if not plan.get("classifier_issue"):
-        return
-    classification = cli._read_classification(env.layout.classification)
-    if classification is None:
-        return
-    note = cli.classification_note(classification) if classification.degraded else ""
+    if "publication_classifier_note" in plan:
+        note = plan["publication_classifier_note"]
+    else:
+        if not plan.get("classifier_issue"):
+            return
+        classification = cli._read_classification(env.layout.classification)
+        if classification is None:
+            return
+        note = cli.classification_note(classification) if classification.degraded else ""
     where = f"#{plan['pr']} at {plan['head_sha'][:12]}"
     try:
         _bounded(lambda: sink.classifier_issue(env.repo, plan["bot_login"], note, where))

@@ -268,21 +268,18 @@ def test_prepare_classifies_only_a_plan_that_will_be_reviewed_and_survives_a_cla
 
 
 @pytest.mark.parametrize("scenario", ["posts", "skipped", "guard_failed"])
-@pytest.mark.parametrize("serialized_gate", [False, True])
 def test_publish_posts_status_comment_review_then_the_gate_and_never_dispatches_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     outputs: Path,
     sink: RecordingSink,
     scenario: str,
-    serialized_gate: bool,
 ) -> None:
     environment = _environment(tmp_path)
     _plan(environment.layout)
     _final(environment.layout.final, comment=True, review=True)
     decisions = {"posts": (0, False), "skipped": (0, True), "guard_failed": (2, False)}
     monkeypatch.setattr(cli, "guard_decision", lambda plan: decisions[scenario])
-    monkeypatch.setenv("THESEUS_SERIALIZE_GATE_BY_HEAD", str(serialized_gate).lower())
 
     code = driver.publish(environment, argparse.Namespace())
 
@@ -290,12 +287,8 @@ def test_publish_posts_status_comment_review_then_the_gate_and_never_dispatches_
     assert "dispatch" not in [item[0] for item in sink.calls]
     if scenario == "posts":
         assert code == 0
-        assert [item[0] for item in sink.calls] == ["comment", "review", "status"] + (
-            [] if serialized_gate else ["gate"]
-        )
-        assert sink.calls[2][1:] == (REPO, HEAD)
-        if not serialized_gate:
-            assert sink.calls[3][1:] == (REPO, HEAD)
+        assert [item[0] for item in sink.calls] == ["comment", "review", "status", "gate"]
+        assert sink.calls[-2][1:] == (REPO, HEAD) and sink.calls[-1][1:] == (REPO, HEAD)
         assert "skip=false" in written and "state_recorded=true" in written
     elif scenario == "skipped":
         assert code == 0 and sink.calls == []
@@ -303,6 +296,69 @@ def test_publish_posts_status_comment_review_then_the_gate_and_never_dispatches_
     else:
         assert code == 2 and sink.calls == []
         assert "skip=" not in written and "state_recorded" not in written
+
+
+@pytest.mark.parametrize("problem", [None, "dispatch", "invalidation", "stale-base", "tampered", "review"])
+def test_serialized_publisher_validates_the_handoff_and_invalidates_before_any_verdict_write(
+    problem: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outputs: Path, sink: RecordingSink
+) -> None:
+    base = "b" * 40
+    producer = _environment(tmp_path)
+    _plan(producer.layout, repo=REPO, base_sha=base, base_ref="develop", diff_inline="private prompt")
+    _final(producer.layout.final, comment=True, review=True)
+    _write(producer.layout.final / "status.json", {"state": "failure", "context": "review-verdict"})
+    _write(producer.layout.final / "summary.json", {"body": "private summary"})
+    monkeypatch.setenv("THESEUS_PLAN_POLICY_COMMIT", base)
+    assert driver._stage_publication(producer) == 0
+    packed = tmp_path / driver.PUBLICATION_FILE
+    assert "private prompt" not in packed.read_text() and "private summary" not in packed.read_text()
+    digest = dict(line.split("=", 1) for line in outputs.read_text().splitlines())["publication_sha"]
+    runner = tmp_path / "publisher"
+    runner.mkdir()
+    publisher = _environment(runner)
+    shutil.copy(packed, runner / packed.name)
+    if problem == "tampered":
+        (runner / packed.name).write_text("{}")
+    for key, value in {
+        "THESEUS_SERIALIZE_GATE_BY_HEAD": "true",
+        "THESEUS_PUBLICATION_SHA": digest,
+        "THESEUS_PUBLICATION_HEAD": HEAD,
+        "THESEUS_PUBLICATION_BASE": base,
+        "REVIEW_TRUSTED_BASE": "develop",
+        "GH_TOKEN": "app-token",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(cli, "guard_decision", lambda _: (0, False))
+    monkeypatch.setattr(
+        github,
+        "get_json",
+        lambda _: {
+            "state": "open",
+            "head": {"sha": HEAD},
+            "base": {"ref": "develop", "sha": "c" * 40 if problem == "stale-base" else base},
+        },
+    )
+
+    def pending(token: str, repo: str, head: str) -> None:
+        assert token == "app-token"
+        if problem == "invalidation":
+            raise driver.gate.CheckError("the gate could not be invalidated")
+        sink.calls.append(("gate_pending", repo, head))
+
+    monkeypatch.setattr(driver.gate, "post_pending", pending)
+    sink.refuse = problem or ""
+    result = driver.publish(publisher, argparse.Namespace())
+    if problem in ("invalidation", "stale-base", "tampered"):
+        assert result == 1 and sink.calls == []
+    elif problem == "review":
+        assert result == 1
+        assert [kind for kind, _, _ in sink.calls] == ["gate_pending", "status", "comment"]
+    else:
+        assert result == 0
+        assert [kind for kind, _, _ in sink.calls] == ["gate_pending", "status", "comment", "review"]
+        assert sink.calls[0] == ("gate_pending", REPO, HEAD)
+        assert driver.dispatch(publisher, argparse.Namespace()) == (1 if problem == "dispatch" else 0)
+        assert [kind for kind, _, _ in sink.calls if kind.startswith("gate")] == ["gate_pending"]
 
 
 RECORDED_REVIEW = {

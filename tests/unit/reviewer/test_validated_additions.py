@@ -922,7 +922,9 @@ def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_
                     gate, "post_status", lambda token, repo, head, state, message: posted.append((state, message))
                 )
                 code = gate.post_gate(
-                    argparse.Namespace(repo=REPO, pr=7, no_post=False, pending_first=False, serialized_head=HEAD),
+                    argparse.Namespace(
+                        repo=REPO, pr=7, no_post=False, pending_first=False, serialized_head=HEAD, policy_commit=BASE
+                    ),
                     "app",
                     config,
                 )

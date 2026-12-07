@@ -214,10 +214,28 @@ jobs:
           echo "::error::REVIEW_APP_ID or REVIEW_APP_PRIVATE_KEY is empty for environment $ENVIRONMENT; the caller job must map each secret by name in its secrets: block (REVIEW_APP_ID, REVIEW_APP_PRIVATE_KEY) and the environment must hold non-empty values for them"
           exit 1
 
+      - name: Resolve the live policy base under the head lock
+        id: live
+        if: inputs.serialize_gate_by_head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr }}
+          HEAD_SHA: ${{ needs.guard.outputs.head }}
+          BASE_REF: ${{ needs.guard.outputs.base }}
+        run: |
+          set -euo pipefail
+          PULL="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          COMMIT="$(jq -r --arg head "$HEAD_SHA" --arg base "$BASE_REF" '
+            select(.state == "open" and .head.sha == $head and .base.ref == $base) | .base.sha' <<<"$PULL")"
+          if [ -z "$COMMIT" ]; then exit 0; fi
+          if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then exit 2; fi
+          echo "sha=$COMMIT" >> "$GITHUB_OUTPUT"
+
       - name: Check out the trusted gated-branch copy
+        if: ${{ !inputs.serialize_gate_by_head || steps.live.outputs.sha != '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.guard.outputs.trusted_commit }}
+          ref: ${{ steps.live.outputs.sha || needs.guard.outputs.trusted_commit }}
           path: trusted
           persist-credentials: false
           sparse-checkout: ${{ inputs.trusted_paths }}
@@ -236,12 +254,20 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Install the gate pin from the current gated-branch lock
+        if: ${{ !inputs.serialize_gate_by_head || steps.live.outputs.sha != '' }}
         env:
           BOOTSTRAP: ${{ github.workspace }}/theseus-bootstrap/src/theseus_reviewer/bootstrap.py
           INSTALL_CACHE: ${{ runner.temp }}/theseus-gate-install
+          SERIALIZED_BASE: ${{ steps.live.outputs.sha }}
+          THESEUS_REF: ${{ inputs.theseus_ref }}
         run: |
           set -euo pipefail
           GATE_SHA="$(git -C trusted rev-parse HEAD)"
+          if [ -n "$SERIALIZED_BASE" ]; then
+            test "$GATE_SHA" = "$SERIALIZED_BASE"
+            git -C trusted show "$SERIALIZED_BASE:.github/theseus-lock.json" |
+              jq -e --arg pin "$THESEUS_REF" '.workflow_sha == $pin and .source_commit == $pin' >/dev/null
+          fi
           EXECUTABLE="$(python3 -I -S "$BOOTSTRAP" install --repo trusted --commit "$GATE_SHA" --cache-dir "$INSTALL_CACHE")"
           dirname "$EXECUTABLE" >> "$GITHUB_PATH"
 
@@ -293,7 +319,7 @@ jobs:
 
       - name: Mint the App token
         id: app
-        if: steps.resolve.outputs.pr != ''
+        if: steps.resolve.outputs.pr != '' && (!inputs.serialize_gate_by_head || steps.live.outputs.sha != '')
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           app-id: ${{ secrets.REVIEW_APP_ID }}
@@ -303,7 +329,7 @@ jobs:
           permission-contents: read
 
       - name: Post the gate for the head
-        if: steps.resolve.outputs.pr != ''
+        if: steps.resolve.outputs.pr != '' && (!inputs.serialize_gate_by_head || steps.live.outputs.sha != '')
         working-directory: trusted
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -313,12 +339,17 @@ jobs:
           PR_NUMBER: ${{ steps.resolve.outputs.pr }}
           KNOWN_HEAD: ${{ steps.resolve.outputs.head_sha }}
           SERIALIZED_HEAD: ${{ needs.guard.outputs.head }}
+          SERIALIZED_BASE: ${{ steps.live.outputs.sha }}
+          THESEUS_SERIALIZED_CALLER: ${{ inputs.serialize_gate_by_head && inputs.caller_workflow || '' }}
+          THESEUS_SERIALIZED_CALLER_SHA: ${{ github.workflow_sha }}
           HEAD_CHANGED: ${{ github.event_name == 'pull_request_target' && (github.event.action == 'opened' || github.event.action == 'synchronize' || github.event.action == 'reopened') }}
         run: |
           set -euo pipefail
           HEAD_ARGS=()
           if [ -n "$KNOWN_HEAD" ]; then HEAD_ARGS=(--head-sha "$KNOWN_HEAD"); fi
-          if [ -n "$SERIALIZED_HEAD" ]; then HEAD_ARGS+=(--serialized-head "$SERIALIZED_HEAD"); fi
+          if [ -n "$SERIALIZED_HEAD" ]; then
+            HEAD_ARGS+=(--serialized-head "$SERIALIZED_HEAD" --policy-commit "$SERIALIZED_BASE")
+          fi
           if [ "$HEAD_CHANGED" = true ]; then HEAD_ARGS+=(--pending-first); fi
           RESULT="$RUNNER_TEMP/gate-result"
           rm -f "$RESULT"

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 EXAMPLES = ROOT / "examples" / "consumer" / ".github" / "workflows"
 CALLEES = ("review.yml", "gate.yml")
-SECRET_JOBS = {"review.yml": ("review", "sweep", "health"), "gate.yml": ("gate", "sweep")}
+SECRET_JOBS = {"review.yml": ("review", "sweep", "health", "publish"), "gate.yml": ("gate", "sweep")}
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 SECRET = re.compile(r"secrets\.(\w+)")
 PLACEHOLDER = "THESEUS_COMMIT_SHA"
@@ -80,7 +80,7 @@ def test_the_callees_are_workflow_call_only_without_workflow_level_concurrency(
     assert "concurrency" not in document
     assert "run-name" not in document
     assert {job for job, body in document["jobs"].items() if "concurrency" in body} == (
-        {"gate"} if name == "gate.yml" else set()
+        {"gate"} if name == "gate.yml" else {"publish"}
     )
 
 
@@ -104,7 +104,9 @@ def test_the_guard_job_is_read_only_with_no_environment_or_secrets(callee: tuple
     assert guard["permissions"] == expected
     assert "environment" not in guard
     assert "secrets." not in yaml.safe_dump(guard)
-    assert all(body.get("needs") == "guard" for job, body in document["jobs"].items() if job != "guard")
+    for job, body in document["jobs"].items():
+        if job != "guard":
+            assert body.get("needs") == (["guard", "review"] if job == "publish" else "guard")
     command = step_named(document, "guard", guard["steps"][0]["name"])["run"]
     assert "[0-9a-f]{40}" in command
     assert "GATED_BASE" in guard["steps"][0]["env"]
@@ -252,7 +254,7 @@ def test_the_lock_comes_from_the_trusted_ref_and_precedes_nothing_secret_bearing
     assert "inputs.theseus_ref" in yaml.safe_dump(step_named(document, "guard", LOCK_STEP))
     for job, body in document["jobs"].items():
         if job != "guard":
-            assert body["needs"] == "guard"
+            assert "guard" in body["needs"]
 
 
 @pytest.mark.parametrize("name", CALLEES)
@@ -280,7 +282,8 @@ def test_the_guard_exports_the_resolved_trusted_commit_and_the_gate_jobs_check_o
     assert step_named(gate, "guard", LOCK_STEP)["id"] == "lock"
     for job in ("gate", "sweep"):
         checkout = step_named(gate, job, "Check out the trusted gated-branch copy")
-        assert checkout["with"]["ref"] == "${{ needs.guard.outputs.trusted_commit }}"
+        expected = "steps.live.outputs.sha || " if job == "gate" else ""
+        assert checkout["with"]["ref"] == "${{ " + expected + "needs.guard.outputs.trusted_commit }}"
         assert "gated_base" not in checkout["with"]["ref"]
     review = load(WORKFLOWS / "review.yml")
     assert review["jobs"]["guard"]["outputs"] == outputs
@@ -302,7 +305,8 @@ def test_job_level_env_holds_only_derived_booleans_and_the_policy_path(callee: t
     name, document = callee
     for job in SECRET_JOBS[name]:
         for key, value in document["jobs"][job]["env"].items():
-            assert key in {"HAS_APP", "HAS_TAILNET", "REPO", "POLICY_PATH", "REVIEW_TRUSTED_BASE"}, key
+            allowed = {"HAS_APP", "HAS_TAILNET", "REPO", "POLICY_PATH", "REVIEW_TRUSTED_BASE"}
+            assert key in (allowed | {"PR_NUMBER"} if job == "publish" else allowed), key
             if "secrets." in value:
                 assert value.endswith(" != '' }}") or " != '' && " in value, (key, value)
 
@@ -335,6 +339,7 @@ def test_the_reviewer_pin_comes_from_the_trusted_base_commit_and_precedes_every_
         if "run" in step and step["name"] not in (
             pin["name"],
             "Install the gate pin from the current gated-branch lock",
+            "Install the publication pin from the verified policy commit",
         ):
             assert "bootstrap.py" not in step["run"] and "BOOTSTRAP" not in step["run"]
     bootstrap = step_named(review, "review", "Check out the pinned Theseus bootstrap")
@@ -364,7 +369,6 @@ def test_the_gate_pin_resolves_the_current_gated_tip_into_a_separate_install_and
         "JOB_TOKEN",
         "THESEUS_GATE_COMMAND",
         "THESEUS_GATE_ROOT",
-        "THESEUS_SERIALIZE_GATE_BY_HEAD",
     }
     names = [step["name"] for step in steps_of(review, "review")]
     assert names.index(checkout["name"]) < names.index(pin["name"]) < names.index(publish["name"])
@@ -863,6 +867,7 @@ def _run_gate_step(
         "PR_NUMBER": "7",
         "KNOWN_HEAD": "a" * 40,
         "SERIALIZED_HEAD": "",
+        "SERIALIZED_BASE": "",
         "HEAD_CHANGED": "false",
         "GITHUB_STEP_SUMMARY": str(summary),
         "RUNNER_TEMP": str(tmp_path),
@@ -925,17 +930,28 @@ def test_only_opted_in_gate_writers_share_a_non_cancelling_head_queue() -> None:
     assert "github.run_id" in queue["group"]
     write = step_named(gate, "gate", "Post the gate for the head")
     assert write["env"]["SERIALIZED_HEAD"] == "${{ needs.guard.outputs.head }}"
-    assert '--serialized-head "$SERIALIZED_HEAD"' in write["run"]
+    assert '--serialized-head "$SERIALIZED_HEAD" --policy-commit "$SERIALIZED_BASE"' in write["run"]
     sweep = step_named(gate, "sweep", "Gate every open pull request targeting a gated branch")["run"]
     serialized = sweep.split('if [ "$SERIALIZE_GATE_BY_HEAD" = true ]; then', 1)[1].split(
         'if [ "$PR_BASE" != "$REVIEW_TRUSTED_BASE" ]; then', 1
     )[0]
     assert 'gh workflow run "$CALLER_WORKFLOW"' in serialized and "continue" in serialized
     assert "theseus gate" not in serialized
-    publish = step_named(review, "review", "Post the result")
-    assert publish["env"]["THESEUS_SERIALIZE_GATE_BY_HEAD"] == "${{ inputs.serialize_gate_by_head }}"
-    dispatch = step_named(review, "review", "Dispatch the gate for the reviewed head")
-    assert "inputs.serialize_gate_by_head && steps.publish.outcome == 'failure'" in dispatch["if"]
+    publisher = review["jobs"]["publish"]
+    assert publisher["concurrency"] == {
+        "group": "theseus-review-gate-head-${{ needs.review.outputs.head }}",
+        "cancel-in-progress": False,
+        "queue": "max",
+    }
+    assert "concurrency" not in review["jobs"]["review"]
+    inline = step_named(review, "review", "Post the result")
+    assert "!inputs.serialize_gate_by_head" in inline["if"]
+    dispatched = step_named(review, "publish", "Dispatch the gate for the published verdict")
+    assert "steps.publish.outcome == 'success'" in dispatched["if"]
+    staged = step_named(review, "review", "Stage the redacted verdict for the serialized publisher")
+    received = step_named(review, "publish", "Download the finalized verdict from this run attempt")
+    assert staged["with"]["name"] == received["with"]["name"] == "review-publication-${{ github.run_attempt }}"
+    assert staged["with"]["path"] == "${{ runner.temp }}/review-publication.json"
 
 
 def test_a_sweep_dispatch_runs_the_sweep_and_health_jobs_and_never_a_review() -> None:
