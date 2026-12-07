@@ -268,18 +268,21 @@ def test_prepare_classifies_only_a_plan_that_will_be_reviewed_and_survives_a_cla
 
 
 @pytest.mark.parametrize("scenario", ["posts", "skipped", "guard_failed"])
+@pytest.mark.parametrize("serialized_gate", [False, True])
 def test_publish_posts_status_comment_review_then_the_gate_and_never_dispatches_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     outputs: Path,
     sink: RecordingSink,
     scenario: str,
+    serialized_gate: bool,
 ) -> None:
     environment = _environment(tmp_path)
     _plan(environment.layout)
     _final(environment.layout.final, comment=True, review=True)
     decisions = {"posts": (0, False), "skipped": (0, True), "guard_failed": (2, False)}
     monkeypatch.setattr(cli, "guard_decision", lambda plan: decisions[scenario])
+    monkeypatch.setenv("THESEUS_SERIALIZE_GATE_BY_HEAD", str(serialized_gate).lower())
 
     code = driver.publish(environment, argparse.Namespace())
 
@@ -287,8 +290,12 @@ def test_publish_posts_status_comment_review_then_the_gate_and_never_dispatches_
     assert "dispatch" not in [item[0] for item in sink.calls]
     if scenario == "posts":
         assert code == 0
-        assert [item[0] for item in sink.calls] == ["comment", "review", "status", "gate"]
-        assert sink.calls[-2][1:] == (REPO, HEAD) and sink.calls[-1][1:] == (REPO, HEAD)
+        assert [item[0] for item in sink.calls] == ["comment", "review", "status"] + (
+            [] if serialized_gate else ["gate"]
+        )
+        assert sink.calls[2][1:] == (REPO, HEAD)
+        if not serialized_gate:
+            assert sink.calls[3][1:] == (REPO, HEAD)
         assert "skip=false" in written and "state_recorded=true" in written
     elif scenario == "skipped":
         assert code == 0 and sink.calls == []

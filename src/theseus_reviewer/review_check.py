@@ -418,6 +418,10 @@ def fetch_head_pulls(token: str, repo: str, head_sha: str) -> list[dict[str, Any
     return _paginate(token, f"/repos/{repo}/commits/{head_sha}/pulls")
 
 
+def fetch_open_pulls(token: str, repo: str) -> list[dict[str, Any]]:
+    return _paginate(token, f"/repos/{repo}/pulls")
+
+
 def changed_paths(items: Iterable[dict[str, Any]]) -> list[str]:
     paths: list[str] = []
     for item in items:

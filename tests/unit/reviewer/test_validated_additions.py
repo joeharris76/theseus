@@ -890,7 +890,7 @@ def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_
             config = gate.GateConfig(
                 policy, ".github/review.yml", load_matchers(policy.consumer, POLICY_PATH.parents[1]), "develop"
             )
-            pull = {**fake.get_json(f"repos/{REPO}/pulls/7"), "changed_files": 2}
+            pull = {**fake.get_json(f"repos/{REPO}/pulls/7"), "changed_files": 2, "state": "open"}
             posted: list[tuple[int, str]] = []
             replies: list[str | None] = []
             revalidate = validated.revalidate
@@ -904,7 +904,7 @@ def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_
             with monkeypatch.context() as patch:
                 patch.setattr(validated, "revalidate", expire_after_check)
                 patch.setattr(gate, "fetch_pull", lambda *_: pull)
-                patch.setattr(gate, "fetch_head_pulls", lambda *_: [])
+                patch.setattr(gate, "fetch_open_pulls", lambda *_: [pull])
                 patch.setattr(
                     gate,
                     "fetch_files",
@@ -922,7 +922,9 @@ def test_a_replaced_or_unavailable_proof_cannot_clear_the_gate_but_a_later_full_
                     gate, "post_status", lambda token, repo, head, state, message: posted.append((state, message))
                 )
                 code = gate.post_gate(
-                    argparse.Namespace(repo=REPO, pr=7, no_post=False, pending_first=False), "app", config
+                    argparse.Namespace(repo=REPO, pr=7, no_post=False, pending_first=False, serialized_head=HEAD),
+                    "app",
+                    config,
                 )
             [(state, message)] = posted
             assert replies == [None, "no single unexpired receipt artifact"]

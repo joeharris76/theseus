@@ -602,7 +602,8 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
     except github.GitHubError as exc:
         print(f"review-verdict: error: {exc}", file=sys.stderr)
         return 1
-    _post_gate(env, sink, plan)
+    if os.environ.get("THESEUS_SERIALIZE_GATE_BY_HEAD") != "true":
+        _post_gate(env, sink, plan)
     if has_state:
         cli._output({"state_recorded": "true"})
     _minimize_superseded(env, sink, plan)

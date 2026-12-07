@@ -71,15 +71,17 @@ def test_every_action_in_every_workflow_is_pinned_to_a_full_commit_sha() -> None
                 assert FULL_SHA.fullmatch(ref), f"{path.name}: {step['uses']}"
 
 
-def test_the_callees_are_workflow_call_only_with_empty_top_level_permissions_and_no_shared_concurrency(
+def test_the_callees_are_workflow_call_only_without_workflow_level_concurrency(
     callee: tuple[str, dict[str, Any]],
 ) -> None:
-    _, document = callee
+    name, document = callee
     assert set(document["on"]) == {"workflow_call"}
     assert document["permissions"] == {}
     assert "concurrency" not in document
     assert "run-name" not in document
-    assert all("concurrency" not in body for body in document["jobs"].values())
+    assert {job for job, body in document["jobs"].items() if "concurrency" in body} == (
+        {"gate"} if name == "gate.yml" else set()
+    )
 
 
 def test_no_callee_asks_for_an_oidc_token_inherits_secrets_or_runs_on_a_candidate_trigger(
@@ -95,10 +97,11 @@ def test_no_callee_asks_for_an_oidc_token_inherits_secrets_or_runs_on_a_candidat
         assert set(body.get("permissions", {})) <= {"actions", "contents", "pull-requests"}
 
 
-def test_the_guard_job_has_no_permissions_environment_or_secrets(callee: tuple[str, dict[str, Any]]) -> None:
+def test_the_guard_job_is_read_only_with_no_environment_or_secrets(callee: tuple[str, dict[str, Any]]) -> None:
     name, document = callee
     guard = document["jobs"]["guard"]
-    assert guard["permissions"] == {"contents": "read"}
+    expected = {"contents": "read", **({"pull-requests": "read"} if name == "gate.yml" else {})}
+    assert guard["permissions"] == expected
     assert "environment" not in guard
     assert "secrets." not in yaml.safe_dump(guard)
     assert all(body.get("needs") == "guard" for job, body in document["jobs"].items() if job != "guard")
@@ -273,7 +276,7 @@ def test_the_guard_exports_the_resolved_trusted_commit_and_the_gate_jobs_check_o
         "base": "${{ steps.base.outputs.base }}",
     }
     gate = load(WORKFLOWS / "gate.yml")
-    assert gate["jobs"]["guard"]["outputs"] == outputs
+    assert gate["jobs"]["guard"]["outputs"] == {**outputs, "head": "${{ steps.head.outputs.sha }}"}
     assert step_named(gate, "guard", LOCK_STEP)["id"] == "lock"
     for job in ("gate", "sweep"):
         checkout = step_named(gate, job, "Check out the trusted gated-branch copy")
@@ -361,6 +364,7 @@ def test_the_gate_pin_resolves_the_current_gated_tip_into_a_separate_install_and
         "JOB_TOKEN",
         "THESEUS_GATE_COMMAND",
         "THESEUS_GATE_ROOT",
+        "THESEUS_SERIALIZE_GATE_BY_HEAD",
     }
     names = [step["name"] for step in steps_of(review, "review")]
     assert names.index(checkout["name"]) < names.index(pin["name"]) < names.index(publish["name"])
@@ -858,6 +862,7 @@ def _run_gate_step(
         "POLICY_PATH": ".github/review.yml",
         "PR_NUMBER": "7",
         "KNOWN_HEAD": "a" * 40,
+        "SERIALIZED_HEAD": "",
         "HEAD_CHANGED": "false",
         "GITHUB_STEP_SUMMARY": str(summary),
         "RUNNER_TEMP": str(tmp_path),
@@ -907,6 +912,30 @@ def test_the_gate_workflow_has_exactly_one_gate_invocation_outside_the_sweep() -
         if "theseus gate" in step.get("run", "") and job != "sweep"
     ]
     assert invoking == [("gate", "Post the gate for the head")]
+
+
+def test_only_opted_in_gate_writers_share_a_non_cancelling_head_queue() -> None:
+    gate = load(WORKFLOWS / "gate.yml")
+    review = load(WORKFLOWS / "review.yml")
+    for document in (gate, review):
+        assert document["on"]["workflow_call"]["inputs"]["serialize_gate_by_head"]["default"] is False
+    queue = gate["jobs"]["gate"]["concurrency"]
+    assert queue["cancel-in-progress"] is False and queue["queue"] == "max"
+    assert "format('theseus-review-gate-head-{0}', needs.guard.outputs.head)" in queue["group"]
+    assert "github.run_id" in queue["group"]
+    write = step_named(gate, "gate", "Post the gate for the head")
+    assert write["env"]["SERIALIZED_HEAD"] == "${{ needs.guard.outputs.head }}"
+    assert '--serialized-head "$SERIALIZED_HEAD"' in write["run"]
+    sweep = step_named(gate, "sweep", "Gate every open pull request targeting a gated branch")["run"]
+    serialized = sweep.split('if [ "$SERIALIZE_GATE_BY_HEAD" = true ]; then', 1)[1].split(
+        'if [ "$PR_BASE" != "$REVIEW_TRUSTED_BASE" ]; then', 1
+    )[0]
+    assert 'gh workflow run "$CALLER_WORKFLOW"' in serialized and "continue" in serialized
+    assert "theseus gate" not in serialized
+    publish = step_named(review, "review", "Post the result")
+    assert publish["env"]["THESEUS_SERIALIZE_GATE_BY_HEAD"] == "${{ inputs.serialize_gate_by_head }}"
+    dispatch = step_named(review, "review", "Dispatch the gate for the reviewed head")
+    assert "inputs.serialize_gate_by_head && steps.publish.outcome == 'failure'" in dispatch["if"]
 
 
 def test_a_sweep_dispatch_runs_the_sweep_and_health_jobs_and_never_a_review() -> None:

@@ -1024,6 +1024,61 @@ def test_pending_is_not_posted_when_the_flag_is_absent(monkeypatch: pytest.Monke
     assert events == [("final", HEAD)]
 
 
+@pytest.mark.parametrize("rival_base", ["develop", "feature", None])
+def test_serialized_gate_holds_only_for_another_open_gated_pr_at_the_same_head(
+    monkeypatch: pytest.MonkeyPatch, rival_base: str | None
+) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+    pull = {
+        "number": 7,
+        "state": "open",
+        "head": {"sha": HEAD},
+        "base": {"ref": "develop"},
+        "changed_files": 1,
+    }
+    others = [
+        {**pull, "number": 9, "state": "closed"},
+        *([{**pull, "number": 8, "base": {"ref": rival_base}}] if rival_base else []),
+    ]
+    monkeypatch.setattr(gate, "fetch_pull", lambda *_: pull)
+    monkeypatch.setattr(gate, "fetch_open_pulls", lambda *_: [pull, *others])
+    monkeypatch.setattr(gate, "fetch_files", lambda *_: [{"filename": "notes.md"}])
+    monkeypatch.setattr(gate, "fetch_statuses", lambda *_: [])
+    monkeypatch.setattr(gate, "fetch_base_change_date", lambda *_: None)
+    monkeypatch.setattr(gate, "fetch_comments", lambda *_: [])
+    monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [])
+    monkeypatch.setattr(gate, "annotate_receipt", lambda *_: None)
+    monkeypatch.setattr(gate, "fetch_bump_refusals", lambda *_, **__: [])
+    monkeypatch.setattr(gate, "fetch_promotion_refusals", lambda *_, **__: (False, []))
+    posts = _record_posts(monkeypatch)
+    expected = gate.WAITING if rival_base == "develop" else gate.PASS
+    assert gate.main([*BASE_ARGS, "--serialized-head", HEAD]) == expected
+    [(sha, state, reason)] = posts
+    assert (sha, state) == (HEAD, expected)
+    if expected == gate.WAITING:
+        assert "distinct head" in reason
+
+
+def test_serialized_gate_does_not_write_pending_or_final_for_a_moved_head(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+    pull = {"state": "open", "head": {"sha": OTHER_HEAD}, "base": {"ref": "develop"}}
+    monkeypatch.setattr(gate, "fetch_pull", lambda *_: pull)
+    events = _record_events(monkeypatch)
+    assert gate.main([*BASE_ARGS, "--serialized-head", HEAD, "--pending-first"]) == gate.PASS
+    assert events == []
+
+
+@pytest.mark.parametrize("current", [HEAD, OTHER_HEAD])
+def test_serialized_gate_failure_fallback_cannot_write_outside_its_head(
+    monkeypatch: pytest.MonkeyPatch, current: str
+) -> None:
+    _stub_unreadable_pull(monkeypatch, failures=99)
+    _stub_graphql_head(monkeypatch, current)
+    posts = _record_posts(monkeypatch)
+    assert gate.main([*BASE_ARGS, "--serialized-head", HEAD, "--head-sha", OTHER_HEAD]) == gate.ERROR
+    assert [(head, state) for head, state, _ in posts] == ([(HEAD, gate.ERROR)] if current == HEAD else [])
+
+
 def test_pending_is_not_posted_for_a_pull_request_that_does_not_target_develop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

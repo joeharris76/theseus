@@ -8,7 +8,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,7 @@ from .review_check import (
     fetch_files,
     fetch_head_oid,
     fetch_head_pulls,
+    fetch_open_pulls,
     fetch_promotion_refusals,
     fetch_pull,
     fetch_reviews,
@@ -134,6 +135,7 @@ class GateConfig:
     policy_path: str
     matchers: Matchers
     trusted_base: str
+    serialized_head: str | None = None
 
     @property
     def binding(self) -> Binding:
@@ -193,6 +195,8 @@ def _rival_bases(token: str, repo: str, pr: int, base: str, head_sha: str) -> li
 
 def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, int, str]:
     pull, base, head_sha = read_pull(repo, pr, token)
+    if config.serialized_head is not None and (head_sha != config.serialized_head or pull.get("state") != "open"):
+        raise UngatedBase(f"#{pr} is no longer open at queued head {config.serialized_head}; nothing is posted")
     if not config.consumer.is_gated(base):
         listing = ", ".join(config.consumer.gated_bases)
         raise UngatedBase(f"#{pr} targets {base}, not {listing}; {GATE_CONTEXT} is posted only for {listing}")
@@ -202,12 +206,22 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             f"{GATE_CONTEXT} is posted only from the policy of the pull request's own base"
         )
     try:
-        rivals = _rival_bases(token, repo, pr, base, head_sha)
-        if rivals:
-            raise CheckError(
-                f"{head_sha} is also an open pull request into {', '.join(rivals)}; "
-                f"{GATE_CONTEXT} is one status per head, so a head is gated for one base at a time"
-            )
+        if config.serialized_head is not None:
+            if any(
+                other["number"] != pr
+                and other.get("state") == "open"
+                and other["head"]["sha"] == head_sha
+                and config.consumer.is_gated(other["base"]["ref"])
+                for other in fetch_open_pulls(token, repo)
+            ):
+                return head_sha, WAITING, "Open gated PRs share this head; push a distinct head for each"
+        else:
+            rivals = _rival_bases(token, repo, pr, base, head_sha)
+            if rivals:
+                raise CheckError(
+                    f"{head_sha} is also an open pull request into {', '.join(rivals)}; "
+                    f"{GATE_CONTEXT} is one status per head, so a head is gated for one base at a time"
+                )
         items = fetch_files(token, repo, pr)
         files = changed_paths(items)
         classifier = config.policy.classifier
@@ -256,6 +270,8 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
         )
 
         def validate_proof(record: dict[str, Any]) -> str | None:
+            if config.serialized_head is None:
+                return "validated verdicts require a serialized head gate"
             if record.get("base_ref") != base:
                 return "the reviewed base branch changed"
             if len(items) != pull["changed_files"] or set(record["derived"]["paths"]) != {
@@ -305,6 +321,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--root", default=".", help="Trusted checkout holding the policy and manifests.")
     parser.add_argument("--no-post", action="store_true")
     parser.add_argument("--head-sha", type=_head_sha)
+    parser.add_argument("--serialized-head", type=_head_sha, help="Head key of the workflow's serialized writer.")
     parser.add_argument("--pending-first", action="store_true")
     return parser.parse_args(argv)
 
@@ -312,6 +329,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 def _fail_closed(args: argparse.Namespace, token: str, exc: EvaluationFailed) -> int:
     print(f"review-gate: error: {exc}", file=sys.stderr)
     if args.no_post:
+        return ERROR
+    if args.serialized_head is not None and exc.head_sha != args.serialized_head:
         return ERROR
     try:
         post_status(token, args.repo, exc.head_sha, ERROR, status_text.gate_error(exc))
@@ -336,8 +355,9 @@ def _owned_head(args: argparse.Namespace, token: str) -> str | None:
     head_sha = _graphql_head(args, token)
     if head_sha is None:
         return None
-    if args.head_sha is not None and args.head_sha != head_sha:
-        print(f"review-gate: error: {args.head_sha} is not the head of #{args.pr}; nothing is posted", file=sys.stderr)
+    expected = args.serialized_head or args.head_sha
+    if expected is not None and expected != head_sha:
+        print(f"review-gate: error: {expected} is not the head of #{args.pr}; nothing is posted", file=sys.stderr)
         return None
     return head_sha
 
@@ -373,7 +393,9 @@ def main(argv: list[str] | None = None) -> int:
 
 def mark_pending(args: argparse.Namespace, token: str, config: GateConfig) -> None:
     try:
-        _, base, head_sha = read_pull(args.repo, args.pr, token)
+        pull, base, head_sha = read_pull(args.repo, args.pr, token)
+        if config.serialized_head is not None and (head_sha != config.serialized_head or pull.get("state") != "open"):
+            return
         if config.admits(base):
             post_pending(token, args.repo, head_sha)
     except (PullReadFailed, CheckError) as exc:
@@ -381,6 +403,8 @@ def mark_pending(args: argparse.Namespace, token: str, config: GateConfig) -> No
 
 
 def post_gate(args: argparse.Namespace, token: str, config: GateConfig) -> int:
+    if args.serialized_head is not None:
+        config = replace(config, serialized_head=args.serialized_head)
     if args.pending_first:
         mark_pending(args, token, config)
     try:

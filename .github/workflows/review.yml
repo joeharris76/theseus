@@ -39,6 +39,11 @@ on:
         description: Tailscale tag the runner joins the tailnet under; must match tag:[a-z0-9-]+
         required: true
         type: string
+      serialize_gate_by_head:
+        description: Submit gate updates to the per-head serialized gate instead of posting inline
+        required: false
+        type: boolean
+        default: false
     secrets:
       REVIEW_APP_ID:
         description: Id of the GitHub App that posts the review, status and gate
@@ -570,7 +575,7 @@ jobs:
           permission-issues: write
 
       - name: Check out the current gated-branch gate
-        if: steps.prepare.outputs.post == 'true'
+        if: steps.prepare.outputs.post == 'true' && !inputs.serialize_gate_by_head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.guard.outputs.base }}
@@ -581,7 +586,7 @@ jobs:
 
       - name: Install the gate pin from the current gated-branch lock
         id: gate_pin
-        if: steps.prepare.outputs.post == 'true'
+        if: steps.prepare.outputs.post == 'true' && !inputs.serialize_gate_by_head
         continue-on-error: true
         env:
           BOOTSTRAP: ${{ github.workspace }}/theseus-bootstrap/src/theseus_reviewer/bootstrap.py
@@ -603,6 +608,7 @@ jobs:
           CHECKS_TOKEN: ${{ steps.checks_app.outputs.token }}
           ISSUES_TOKEN: ${{ steps.issues_app.outputs.token }}
           JOB_TOKEN: ${{ github.token }}
+          THESEUS_SERIALIZE_GATE_BY_HEAD: ${{ inputs.serialize_gate_by_head }}
           THESEUS_GATE_COMMAND: ${{ steps.gate_pin.outputs.command }}
           THESEUS_GATE_ROOT: ${{ github.workspace }}/gate
         run: theseus drive --policy "$POLICY_PATH" publish
@@ -682,7 +688,10 @@ jobs:
           retention-days: 30
 
       - name: Dispatch the gate for the reviewed head
-        if: steps.prepare.outputs.post == 'true' && steps.publish.outputs.skip != 'true'
+        if: >-
+          !cancelled() && steps.prepare.outputs.post == 'true' &&
+          ((steps.publish.outcome == 'success' && steps.publish.outputs.skip != 'true') ||
+            (inputs.serialize_gate_by_head && steps.publish.outcome == 'failure'))
         timeout-minutes: 5
         working-directory: trusted
         env:

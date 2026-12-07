@@ -40,6 +40,11 @@ on:
         required: false
         type: string
         default: review-request
+      serialize_gate_by_head:
+        description: Route all gate writes through a non-cancelling queue keyed by head SHA
+        required: false
+        type: boolean
+        default: false
     secrets:
       REVIEW_APP_ID:
         description: Id of the GitHub App that posts the gate status
@@ -57,10 +62,12 @@ jobs:
       trusted_commit: ${{ steps.lock.outputs.trusted_commit }}
       gated: ${{ steps.base.outputs.gated }}
       base: ${{ steps.base.outputs.base }}
+      head: ${{ steps.head.outputs.sha }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - name: Refuse a malformed pin or a foreign caller
         env:
@@ -147,15 +154,48 @@ jobs:
           ' "$LOCK_FILE"
           echo "trusted_commit=$TRUSTED_COMMIT" >> "$GITHUB_OUTPUT"
 
+      - name: Resolve the head key for the serialized writer
+        id: head
+        if: >-
+          inputs.serialize_gate_by_head && steps.base.outputs.gated == 'true' &&
+          github.event_name != 'schedule' && github.event_name != 'push' && github.event_name != 'workflow_run' &&
+          (github.event_name != 'issue_comment' || github.event.issue.pull_request)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha || github.event.inputs.head_sha }}
+        run: |
+          set -euo pipefail
+          case "$PR_NUMBER" in
+            ''|*[!0-9]*|0*) echo "::error::cannot resolve the pull request for the gate queue"; exit 2 ;;
+          esac
+          HEAD="$EVENT_HEAD"
+          if ! [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+            HEAD="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.sha')" || HEAD=""
+          fi
+          if ! [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+            HEAD="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json headRefOid --jq '.headRefOid')"
+          fi
+          if ! [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::no usable head for #$PR_NUMBER; no status can be posted"; exit 2
+          fi
+          echo "sha=$HEAD" >> "$GITHUB_OUTPUT"
+
   gate:
     name: gate
     needs: guard
     if: >-
       needs.guard.outputs.gated == 'true' &&
+      (!inputs.serialize_gate_by_head || needs.guard.outputs.head != '') &&
       github.event_name != 'schedule' && github.event_name != 'workflow_run' && github.event_name != 'push' &&
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && ((startsWith(github.event.comment.body, 'Stand-in review: APPROVE')) || contains(github.event.comment.body, 'Omp candidate check: ') || (startsWith(github.event.comment.body, 'Review adjudication: ')) || (github.event.action == 'deleted' && (contains(github.event.comment.body, 'Stand-in review: APPROVE') || contains(github.event.comment.body, 'Review adjudication: '))) || (github.event.action == 'edited' && ((contains(github.event.changes.body.from, 'Stand-in review: APPROVE')) || contains(github.event.changes.body.from, 'Omp candidate check: ') || (contains(github.event.changes.body.from, 'Review adjudication: ')))))))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: ${{ inputs.serialize_gate_by_head && format('theseus-review-gate-head-{0}', needs.guard.outputs.head) || format('theseus-review-gate-run-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
     environment: ${{ inputs.environment }}
     permissions:
       actions: write
@@ -272,11 +312,13 @@ jobs:
           REVIEW_TRUSTED_BASE: ${{ needs.guard.outputs.base }}
           PR_NUMBER: ${{ steps.resolve.outputs.pr }}
           KNOWN_HEAD: ${{ steps.resolve.outputs.head_sha }}
+          SERIALIZED_HEAD: ${{ needs.guard.outputs.head }}
           HEAD_CHANGED: ${{ github.event_name == 'pull_request_target' && (github.event.action == 'opened' || github.event.action == 'synchronize' || github.event.action == 'reopened') }}
         run: |
           set -euo pipefail
           HEAD_ARGS=()
           if [ -n "$KNOWN_HEAD" ]; then HEAD_ARGS=(--head-sha "$KNOWN_HEAD"); fi
+          if [ -n "$SERIALIZED_HEAD" ]; then HEAD_ARGS+=(--serialized-head "$SERIALIZED_HEAD"); fi
           if [ "$HEAD_CHANGED" = true ]; then HEAD_ARGS+=(--pending-first); fi
           RESULT="$RUNNER_TEMP/gate-result"
           rm -f "$RESULT"
@@ -384,6 +426,7 @@ jobs:
           exit 1
 
       - name: Check out the trusted gated-branch copy
+        if: ${{ !inputs.serialize_gate_by_head }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.guard.outputs.trusted_commit }}
@@ -405,6 +448,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Install the gate pin from the current gated-branch lock
+        if: ${{ !inputs.serialize_gate_by_head }}
         env:
           BOOTSTRAP: ${{ github.workspace }}/theseus-bootstrap/src/theseus_reviewer/bootstrap.py
           INSTALL_CACHE: ${{ runner.temp }}/theseus-gate-install
@@ -415,6 +459,7 @@ jobs:
           dirname "$EXECUTABLE" >> "$GITHUB_PATH"
 
       - name: Mint the App token
+        if: ${{ !inputs.serialize_gate_by_head }}
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -425,12 +470,13 @@ jobs:
           permission-contents: read
 
       - name: Gate every open pull request targeting a gated branch
-        working-directory: trusted
+        working-directory: ${{ inputs.serialize_gate_by_head && github.workspace || 'trusted' }}
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ inputs.serialize_gate_by_head && github.token || steps.app.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
           JOB_TOKEN: ${{ github.token }}
           DISPATCH_TOKEN: ${{ github.token }}
+          SERIALIZE_GATE_BY_HEAD: ${{ inputs.serialize_gate_by_head }}
           GATED_BASES: ${{ inputs.gated_base }}
           CALLER_WORKFLOW: ${{ inputs.caller_workflow }}
           EVENT_NAME: ${{ github.event_name }}
@@ -450,6 +496,13 @@ jobs:
               1) continue ;;
               *) exit 2 ;;
             esac
+            if [ "$SERIALIZE_GATE_BY_HEAD" = true ]; then
+              if ! gh workflow run "$CALLER_WORKFLOW" --repo "$REPO" --ref "$PR_BASE" -f pr="$PR_NUMBER" -f head_sha="$HEAD_SHA" < /dev/null; then
+                echo "::warning::review-gate could not enqueue #$PR_NUMBER at $HEAD_SHA on $PR_BASE"
+                FAILED="$FAILED $PR_NUMBER"
+              fi
+              continue
+            fi
             if [ "$PR_BASE" != "$REVIEW_TRUSTED_BASE" ]; then
               if [ "$EVENT_NAME" = schedule ]; then
                 DISPATCHED=0
