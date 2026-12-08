@@ -223,7 +223,7 @@ Rolling the pinned Theseus version back to one without this key puts such pull r
 
 ## Validated additions: reviewing added data by its metadata
 
-Some pull requests add many new JSON data files and update a few metadata files that summarise them (an inventory, a classification table, a ledger). The added files are too large to read, a trusted consumer workflow has already validated them for this exact head, and the metadata files are where a protected change can hide. `evidence.validated_additions` in the trusted-base policy declares that shape. It is separate from `derived_paths`: it needs no committed summary, and the metadata diffs are reviewed, not replaced by a summary.
+Some pull requests add many new JSON data files and update a few metadata files that summarise them (an inventory, a classification table, a ledger). `evidence.validated_additions` in the trusted-base policy opts that shape into a bounded metadata review. The policy identifies scope; it does not clear any payload. Only a trusted consumer verifier can establish which added bytes were validated. This is separate from `derived_paths`: it needs no committed summary, and the real metadata diffs are reviewed.
 
 ```yaml
 # Example only: the names and paths are illustrative.
@@ -232,7 +232,7 @@ evidence:
     - name: seed-corpus                  # [a-z0-9]+(-[a-z0-9]+)*, unique across derived_paths and validated_additions
       added:                             # per-segment globs for added data; each must end in .json
         - results-data/bundles/*.json
-      reviewed:                          # 1 to 8 exact paths, all of which must change; read in full
+      reviewed:                          # 1 to 8 exact metadata paths; review real changes
         - results-data/corpus-inventory.json
         - results-data/compliance-classes.json
         - publication/ledger-seed.json
@@ -244,22 +244,22 @@ evidence:
 
 Policy validation refuses the whole policy when: an entry has an unknown or missing key; `added` is empty, repeats a pattern, does not end in `.json`, or is absolute, uses `..`, `**` or a negated class, may match `.github/`, a classifier gate path or a code suffix; `reviewed` is empty, longer than 8, repeats a path, holds a pattern, a `.github/` path or a code-suffix path, or a path matched by `added`; the `verifier` does not have exactly `workflow` (a `.github/workflows/*.yml` path), `artifact` and `receipt`; or a name repeats one of `derived_paths`. A `reviewed` path may be a classifier gate path: it is then read in full and protected, never unread payload.
 
-A pull request is planned as validated additions only when every one of these holds for one entry and the verifier's proof (below) is complete; otherwise it is planned exactly as without the key, which is a full review:
+A matching addition selects the scoped route. Without a matching addition, the normal review rules (including `derived_paths`) still apply. A scoped request holds unless exactly one entry fits and the consumer proof below is complete. It never falls back to sending the payload to an ordinary reviewer.
 
-- every changed file is either an `added` file or one of the `reviewed` paths, by both its path and its previous path; nothing else changes, so a code file, a policy or workflow, a rename, a copy or a deletion is a full review;
-- added files are `added`, regular (`100644`), end in `.json`, are not code or `.github/` paths, and match no classifier `gate_paths`, `logic_paths` or `data_paths` and no soundness or machine-read matcher (such a file is protected and is read in full); a modified existing payload file is a full review, because the validation covers additions only;
-- every `reviewed` path is changed (`modified`, regular mode, with a real hunk): a seed that leaves one out is a full review;
-- there is at least one added file, at most 200, each path within the marker's path limit; the file modes could be read and nothing is binary;
-- `derived_paths` is tried first; a change that fits one of its entries keeps its existing behavior.
+- Nothing changes outside the entry's `added` and `reviewed` paths. Mixed changes, copies, renames, deletions, unreadable modes and binary files hold.
+- The omitted files are regular (`100644`) new `.json` files, not code or `.github/` paths and not matched by classifier gate, logic, or data rules or soundness matchers. At most 200 additions may be omitted, each within the marker's path limit. The consumer must configure only paths its verifier independently validates.
+- A changed `reviewed` path must be a regular modification with a real hunk. A reviewed path that did not change is allowed if it still exists as a regular file. At least one reviewable metadata patch is required; the reviewer does not invent hunks for unchanged paths.
 
 When the change is validated:
 
-- the `reviewed` files are protected, required reads. The staged diff is the trusted `git diff -M` with only the added data removed. The data files stay listed as changed files. A finding on a `reviewed` file stays on that file; a finding on an added file keeps that file, counts, and is posted in the review body; any other finding is counted and posted on the first `reviewed` file;
+- Changed `reviewed` files are protected, required reads. The staged diff retains their real hunks and none of the added payload. The omitted files stay listed as changed files. A finding on a changed `reviewed` file stays on that file; a finding on an added file keeps that file, counts, and is posted in the review body; any other finding is counted and posted on the first changed reviewed path.
 - validated review uses file-list mode. The only tool, `review_context`, lists directories and reads complete line ranges in a Git-free view of the reviewed commit. Use repository-relative `path` values and inclusive, 1-based `start` and `end` line numbers, not omp path selectors. Read `.review-pull-request.diff` for required hunks and `.review-since-last-review.diff` for follow-up context only when it was staged for this attempt. The view contains ordinary tracked files and the filtered review patches; it leaves out the added data, symlinks, submodules and the original checkout. If the view cannot be built or the reader cannot run, the attempt does not fall back to the full checkout;
-- capacity and classifier inputs leave the added files out, and the since-last-review patch drops their hunks;
+- Capacity and classifier inputs leave the added files out. Optional follow-up context keeps only attributable hunks in currently reviewed metadata; it never stages raw prior-only payload and is not offered if unreadable.
 - the brief says the added files were validated by a trusted consumer check for this head and were not reproduced or read, and asks the reviewer to block on a concrete defect in a metadata diff or an inconsistency between the metadata and the changed-file list;
 - the verdict body says `validated, not reproduced · added data not read`, and the status description always ends in it; when it does not fit, trailing segments are dropped in the same order as for derived paths, never the wording;
-- the marker records `derived: {entry, digest, paths}` as for derived paths: `digest` is the sha256 of the canonical entry (kind, name, sorted `added` and `reviewed`, the verifier), and `paths` are the added files. Every rule that follows a derived record applies: a later round that is not validated, or whose digest differs, reads the recorded paths; a round after DO NOT SHIP or REFUSED is a full review; an owner ruling cannot clear a validated record, which holds for a full review; and local reviews never use validated eligibility.
+- The v1 marker still records only `derived: {entry, digest, paths}`; `digest` hashes the canonical policy entry and `paths` are the omitted additions. It is not proof for another base, head or scope. The planner rechecks proof and runs a fresh review rather than carrying or reposting scoped clearance when current bindings cannot be established. An owner ruling cannot clear a validated record. Findings on omitted data hold the scope; prior findings on metadata still go through the review protocol.
+
+Local and hosted reviews use the same scope and verifier rules. Before a pull request exists, the local command can report that it found the shape without running a review or validating bytes. That advisory does not block opening the PR, but gives no approval or exportable findings. With a pull request, missing or mismatched proof holds; a completed scoped local review is advisory and cannot be cached or exported as clearance.
 
 ### The proof
 
@@ -269,10 +269,11 @@ When the change is validated:
 - the current base commit must be on the base branch. GitHub can refresh the attached pull request after the run, so this check does not date the validator code. The verifier must record the commit it actually checked out as `validator_sha`; the receipt's `base` and `validator_sha` must both equal the current base. If the base advances, a new verification is needed;
 - the pull request was open when the run started, targeted the same base branch then and since, and has no `base_ref_changed` event after the run started (the same timeline rule as for trusted `pull_request_target` runs);
 - exactly one unexpired artifact named `verifier.artifact` with `{head}` replaced by the head, produced by that same run;
+- Only the first verifier attempt is accepted when the artifact lookup is by run.
 - the receipt is a JSON object of at most 200000 bytes with `repository` (this repository), `pr_number` (this number, an integer), `head` (the head under review), `base` and `validator_sha` (both the pull request's current base commit, which the verifier checked out), `producer_sha` (the merge base of the head and the base), and `added_sha256`: the sha256 of the added file paths, sorted by bytes (`LC_ALL=C` order), each followed by a newline, which must equal the digest of the files this plan treats as added data. Extra keys are ignored;
-- the pull request's live head still equals the planned head when the receipt is read.
+- after reading the receipt, the same open pull request still has the observed head repository, branch and commit, and base repository, branch and commit. This checks the binding at observation time, not at merge time.
 
-Anything else, including an API error, an expired artifact or a malformed receipt, is not a proof: the change is planned as a full review and the reason is logged as `validated additions '<name>' not used: <reason>`. A SHIP is never given on an unverified head. A pull request run `pull_request_target` check on the base commit, or a job anyone can name the same, proves nothing here; only the exact workflow path, the exact event, the receipt contents and the head they name do.
+Anything else, including an API error, an expired artifact or a malformed receipt, holds the scoped request. A workflow check on the base commit, or a job anyone can name the same, proves nothing here.
 
 Consumer glue: the verifier workflow must run on `pull_request_target` from the base branch, validate the head's added files and metadata with code from the base checkout, fail unless they validate, and upload the receipt artifact with the fields above for the head it checked. Whether to require the verifier before merge is the consumer's own ruleset; Theseus does not rely on it, and adds no required status of its own. The reviewer reads the receipt only to bound what it does not read: it says `validated, not reproduced` because it never reruns the validation.
 

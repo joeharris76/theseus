@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import cli, derived, github, protocol, status_text, validated
+from theseus_reviewer import cli, derived, github, local, protocol, status_text, validated
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
@@ -211,12 +211,16 @@ def _plan(
     out_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     prove: Any = lambda entry, paths: dict(PROOF),
+    pr: int | None = 7,
+    base_sha: str = BASE,
+    found: protocol.History | None = None,
+    previous_strikes: int = 0,
     **over: Any,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     matchers = load_matchers(policy.consumer, POLICY_PATH.parents[1])
-    plan = cli._base_plan(policy, REPO, 7, "1")
-    plan.update({"base_sha": BASE, "base_ref": "develop", "head_sha": HEAD})
+    plan = cli._base_plan(policy, REPO, pr, "1")
+    plan.update({"base_sha": base_sha, "base_ref": "develop", "head_sha": HEAD})
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     inputs = cli.RoundInputs(
@@ -224,8 +228,8 @@ def _plan(
         in_scope={item.path for item in scenario.files},
         full_diff=scenario.diff,
         states=scenario.states,
-        found=protocol.History(records=[]),
-        previous_strikes=0,
+        found=found or protocol.History(),
+        previous_strikes=previous_strikes,
         pool_blocks={},
         manual=False,
         event_name="pull_request_target",
@@ -321,14 +325,196 @@ def test_validated_review_requires_the_current_patch(
         cli._assemble_prompt(plan, tmp_path, Classification("small", "routine", "standard", 1.0, (), ()), checkout)
 
 
-def test_without_a_proof_the_change_is_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    plan = _plan(Scenario(), _policy(), tmp_path / "a", monkeypatch, prove=lambda entry, paths: "no receipt")
+@pytest.mark.parametrize("prove", [None, lambda entry, paths: "no receipt", lambda entry, paths: {}])
+def test_without_valid_proof_the_projected_change_holds(
+    prove: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch, prove=prove)
+    assert plan["decision"] == cli.HOLD
+    assert any(word in plan["decision_reason"] for word in ("proof", "receipt"))
     assert "derived" not in plan
-    assert {BUNDLE_A, BUNDLE_B} <= set(plan["evidence_files"])
-    local = _plan(Scenario(), _policy(), tmp_path / "b", monkeypatch, prove=None)
-    assert "derived" not in local
-    refused = _plan(Scenario(), _policy(), tmp_path / "c", monkeypatch, allow_derived=False)
-    assert "derived" not in refused
+    assert not (tmp_path / cli.DIFF_FILE).exists()
+
+
+def test_a_pre_pr_scope_report_does_not_run_or_record_a_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: Any) -> Any:
+        pytest.fail("the pre-PR scope report tried to validate the payload")
+
+    plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch, prove=refuse, pr=None, local_advisory=True)
+    assert plan["decision"] == cli.SKIP and plan["payload_advisory"]
+    assert plan["decision_reason"] == status_text.PAYLOAD_ADVISORY
+    assert "derived" not in plan
+    assert not (tmp_path / cli.DIFF_FILE).exists()
+
+
+def test_unchanged_metadata_needs_an_existing_regular_blob(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario = Scenario()
+    scenario.drop(LEDGER)
+    accepted = _plan(
+        scenario, _policy(), tmp_path / "accepted", monkeypatch, unchanged_regular=lambda path: path == LEDGER
+    )
+    assert accepted["decision"] == cli.REVIEW
+    assert accepted["evidence_files"] == sorted([INVENTORY, COMPLIANCE])
+    assert accepted["derived"]["required"] == [INVENTORY, COMPLIANCE]
+    patch = (tmp_path / "accepted" / cli.DIFF_FILE).read_text(encoding="utf-8")
+    assert patch == _diff(INVENTORY) + _diff(COMPLIANCE)
+    assert _plan(scenario, _policy(), tmp_path / "missing", monkeypatch)["decision"] == cli.HOLD
+
+
+def test_a_proven_payload_without_any_metadata_hunks_cannot_get_clearance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    for path in REVIEWED:
+        scenario.drop(path)
+    plan = _plan(scenario, _policy(), tmp_path, monkeypatch, unchanged_regular=lambda path: True)
+    assert plan["decision"] == cli.HOLD
+    assert not (tmp_path / cli.DIFF_FILE).exists()
+
+
+def test_scoped_followup_rechecks_clearance_and_never_stages_prior_only_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    policy = _policy()
+    previous = _plan(scenario, policy, tmp_path / "first", monkeypatch)
+    prior = {
+        **previous["protocol"],
+        "derived": derived.record_of(previous),
+        "head_sha": "d" * 40,
+        "reviewer": "small",
+        "decision": protocol.SHIP_WITH_FIXES,
+        "coverage": cli.coverage.VERSION,
+        "open_defects": [{"id": "D1", "file": INVENTORY, "line": 1, "severity": "High", "title": "Wrong"}],
+        "next_id": 2,
+    }
+    scenario.drop(BUNDLE_B)
+    delta = _diff(BUNDLE_B, added=True) + _diff(INVENTORY)
+    plan = _plan(
+        scenario, policy, tmp_path / "next", monkeypatch, found=protocol.History([prior]), since_diff=lambda _: delta
+    )
+    assert plan["decision"] == cli.REVIEW and plan["protocol"]["kind"] == protocol.FOLLOW_UP
+    assert plan["protocol"]["prior"] == prior["open_defects"]
+    assert (tmp_path / "next" / cli.SINCE_DIFF_FILE).read_text(encoding="utf-8") == _diff(INVENTORY)
+
+
+def test_same_head_with_fresh_proof_does_not_repost_previous_base_clearance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    policy = _policy()
+    previous = _plan(scenario, policy, tmp_path / "first", monkeypatch)
+    prior = {
+        **previous["protocol"],
+        "derived": derived.record_of(previous),
+        "head_sha": HEAD,
+        "reviewer": "small",
+        "decision": protocol.SHIP,
+        "coverage": cli.coverage.VERSION,
+        "open_defects": [],
+    }
+    plan = _plan(scenario, policy, tmp_path / "next", monkeypatch, found=protocol.History([prior]), base_sha="f" * 40)
+    assert plan["decision"] == cli.REVIEW and plan["protocol"]["kind"] == protocol.FOLLOW_UP
+
+
+def test_oversize_optional_scoped_history_is_not_offered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario = Scenario()
+    policy = _policy()
+    previous = _plan(scenario, policy, tmp_path / "first", monkeypatch)
+    prior = {
+        **previous["protocol"],
+        "derived": derived.record_of(previous),
+        "head_sha": "d" * 40,
+        "reviewer": "small",
+        "decision": protocol.SHIP,
+        "coverage": cli.coverage.VERSION,
+        "open_defects": [],
+    }
+    wide = _diff(INVENTORY).replace(f"+new metadata for {INVENTORY}", "+" + "x" * cli.SCOPED_LINE_MAX_BYTES)
+    plan = _plan(
+        scenario, policy, tmp_path / "next", monkeypatch, found=protocol.History([prior]), since_diff=lambda _: wide
+    )
+    assert plan["decision"] == cli.REVIEW and "since_review" not in plan
+    assert not (tmp_path / "next" / cli.SINCE_DIFF_FILE).exists()
+
+
+def test_scoped_proof_does_not_reset_the_strike_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    policy = _policy()
+    plan = _plan(Scenario(), policy, tmp_path, monkeypatch, previous_strikes=policy.protocol.max_do_not_ship)
+    assert plan["decision"] == cli.REFUSED
+    assert not (tmp_path / cli.DIFF_FILE).exists()
+
+
+def test_scoped_local_outcome_cannot_be_deserialized_as_a_cache_hit() -> None:
+    outcome = local.Outcome(False, "no blocking metadata findings", "small", "", (), scoped=True)
+    assert local.Outcome.from_json(outcome.to_json()) is None
+
+
+@pytest.mark.parametrize("pr, proof", [(None, None), (7, None), (7, PROOF)])
+def test_local_planning_uses_the_hosted_projection(
+    pr: int | None, proof: dict[str, Any] | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    scenario.drop(LEDGER)
+    policy = _policy()
+    layout = local.driver.Layout.local(tmp_path / "local")
+    layout.plan.mkdir(parents=True)
+    env = local.LocalEnvironment(
+        layout=layout,
+        policy=POLICY_PATH,
+        pr=str(pr or ""),
+        repo=REPO,
+        root=tmp_path,
+        trusted=POLICY_PATH.parents[1],
+        base_ref="origin/develop",
+        head=HEAD,
+        state=tmp_path / "state",
+        scan_roots=(),
+        scan_excludes=(),
+        proxy="",
+    )
+    monkeypatch.setenv("GITHUB_RUN_ID", "1")
+    monkeypatch.setattr(
+        local,
+        "_git",
+        lambda root, command, *_args: {
+            "merge-base": MERGE_BASE,
+            "rev-parse": BASE,
+            "branch": "seed",
+            "--literal-pathspecs": f"100644 blob {'2' * 40}\t{LEDGER}",
+            "log": "",
+        }[command],
+    )
+    monkeypatch.setattr(local, "changed_files", lambda *_args: scenario.files)
+    monkeypatch.setattr(local, "file_states", lambda *_args: scenario.states)
+    monkeypatch.setattr(local.gitdiff, "local_diff", lambda *_args: scenario.diff)
+    monkeypatch.setattr(cli, "_plan_history", lambda *_args: protocol.History())
+    monkeypatch.setattr(cli, "_base_changed_at", lambda *_args: (None, False))
+    subjects: list[validated.Subject] = []
+
+    def prove(entry: derived.ValidatedEntry, subject: validated.Subject) -> dict[str, Any] | str:
+        assert entry.name == "seed-corpus"
+        subjects.append(subject)
+        return proof or "wrong head"
+
+    monkeypatch.setattr(validated, "prove", prove)
+    assert env._plan(policy, layout.plan, pr) == 0
+    plan = json.loads((layout.plan / cli.PLAN_FILE).read_text(encoding="utf-8"))
+    patch = layout.plan / cli.DIFF_FILE
+    if pr is None:
+        assert not subjects and plan["payload_advisory"]
+        assert not patch.exists() and "derived" not in plan
+        return
+    assert subjects == [validated.Subject(REPO, pr, HEAD, "seed", BASE, "develop", MERGE_BASE, (BUNDLE_A, BUNDLE_B))]
+    if proof is None:
+        assert plan["decision"] == cli.HOLD and "wrong head" in plan["decision_reason"]
+        assert not patch.exists()
+        return
+    hosted = tmp_path / "hosted"
+    hosted_plan = _plan(scenario, policy, hosted, monkeypatch, unchanged_regular=lambda path: path == LEDGER)
+    assert plan["derived"] == hosted_plan["derived"]
+    assert plan["evidence_files"] == hosted_plan["evidence_files"]
+    assert patch.read_bytes() == (hosted / cli.DIFF_FILE).read_bytes()
 
 
 def _modified_payload(scenario: Scenario) -> None:
@@ -411,7 +597,7 @@ def _unknown_modes(scenario: Scenario) -> None:
         _unknown_modes,
     ],
 )
-def test_a_change_that_does_not_fit_is_a_full_review_and_asks_for_no_proof(
+def test_a_change_that_does_not_fit_never_asks_for_proof(
     mutate: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scenario = Scenario()
@@ -425,6 +611,8 @@ def test_a_change_that_does_not_fit_is_a_full_review_and_asks_for_no_proof(
     plan = _plan(scenario, _policy(), tmp_path, monkeypatch, prove=prove)
     assert "derived" not in plan
     assert asked == []
+    assert plan["decision"] == (cli.REVIEW if mutate == _only_metadata else cli.HOLD)
+    assert (tmp_path / cli.DIFF_FILE).exists() == (mutate == _only_metadata)
 
 
 def test_a_gate_path_may_be_a_reviewed_file_but_never_unread_payload(
@@ -448,7 +636,7 @@ def test_a_gate_path_may_be_a_reviewed_file_but_never_unread_payload(
         ("gate_paths", "results-data/bundles/b.*"),
     ],
 )
-def test_added_files_matching_classifier_paths_are_a_full_review(
+def test_added_files_matching_classifier_paths_are_not_omitted(
     section: str, pattern: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     raw = _raw(_entry(added=["results-data/bundles/a.manifest.json", "results-data/bundles/b.manifest.json"]))
@@ -461,9 +649,10 @@ def test_added_files_matching_classifier_paths_are_a_full_review(
         assert plan["derived"]["kind"] == "validated"
     else:
         assert "derived" not in plan
+        assert plan["decision"] == cli.HOLD
 
 
-def test_added_files_matching_the_soundness_matchers_are_a_full_review(
+def test_added_files_matching_the_soundness_matchers_are_not_omitted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from theseus_reviewer import cli as cli_module
@@ -471,6 +660,7 @@ def test_added_files_matching_the_soundness_matchers_are_a_full_review(
     monkeypatch.setattr(cli_module.Matchers, "is_protected", lambda self, path: path == BUNDLE_B)
     plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch)
     assert "derived" not in plan
+    assert plan["decision"] == cli.HOLD
 
 
 def test_a_plain_derived_entry_wins_before_a_proof_is_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -553,7 +743,7 @@ def test_review_only_offers_patches_staged_by_this_attempt(
     def review(_reviewer: Any, *, artifacts: dict[str, Path], prompt: str, **_kwargs: Any) -> cli.runner.ReviewOutcome:
         assert current.read_bytes() == delta
         if collision:
-            assert cli.SINCE_STAGED_NAME not in prompt and "patch since the last reviewed head is unavailable" in prompt
+            assert cli.SINCE_STAGED_NAME not in prompt
             assert artifacts == {cli.STAGED_DIFF_NAME: current}
             assert since.read_bytes() == b"not a staged patch"
         else:

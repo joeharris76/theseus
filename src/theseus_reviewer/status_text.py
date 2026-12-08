@@ -236,6 +236,7 @@ DERIVED_FLOOR = 20
 
 
 VALIDATED_NOTE = f"validated, not reproduced{SEP}added data not read"
+PAYLOAD_ADVISORY = "payload scope identified; no review ran and no payload bytes were validated"
 
 
 class Validated:

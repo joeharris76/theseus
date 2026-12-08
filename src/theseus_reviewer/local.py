@@ -24,6 +24,7 @@ from . import (
     cli,
     commands,
     credentials,
+    derived,
     driver,
     edits,
     findings,
@@ -37,12 +38,14 @@ from . import (
     retry,
     selection,
     selfexec,
+    validated,
 )
 from .classifier import ChangedFile, soundness_scope
 from .commands import LOOPBACK_PROXY
+from .gitmodes import REGULAR_MODE
 from .matchers import load_matchers
 from .policy import Policy, PolicyError, load_policy, parse_policy
-from .status_text import EXEMPT_SUCCESS_DESCRIPTION, SEP
+from .status_text import EXEMPT_SUCCESS_DESCRIPTION, SEP, SHIP_LABEL, VALIDATED_NOTE
 from .verdict import DO_NOT_SHIP, Finding
 
 BLOCKING_SEVERITIES = ("Critical", "High")
@@ -357,6 +360,7 @@ class LocalEnvironment:
         plan = cli._base_plan(policy, self.repo, pr, os.environ["GITHUB_RUN_ID"])
         plan.update({"base_sha": base, "base_ref": self.base_ref.removeprefix("origin/"), "head_sha": self.head})
         files = changed_files(self.root, base, self.head)
+        payload = bool(derived.requested(policy.evidence.validated_additions, files))
         if not files:
             plan["decision_reason"] = f"no committed changes against {self.base_ref}"
             return cli._finish_plan(out_dir, plan)
@@ -365,7 +369,7 @@ class LocalEnvironment:
         plan["scope_paths"] = list(scope.paths)
         plan["gate_paths"] = list(scope.gate_paths)
         plan["scope_reasons"] = list(scope.reasons)
-        if not scope.soundness:
+        if not scope.soundness and not payload:
             plan["decision"] = cli.SUCCESS
             plan["decision_reason"] = EXEMPT_SUCCESS_DESCRIPTION
             return cli._finish_plan(out_dir, plan)
@@ -378,7 +382,7 @@ class LocalEnvironment:
                 found = cli._plan_history(self.repo, pr, policy.bot_login)
             except edits.EditStateError as exc:
                 print(f"review-verdict: error: {exc}", file=sys.stderr)
-                if isinstance(exc, edits.EditStateUnavailable):
+                if isinstance(exc, edits.EditStateUnavailable) and not payload:
                     digest = protocol.patch_digest(protocol.fingerprints(file_states(self.root, base, self.head)))
                     blocking = _hosted_blocking(self.repo, pr, policy.bot_login, digest)
                     cli._output(
@@ -407,9 +411,9 @@ class LocalEnvironment:
                     "the pull request already has CI reviews; dispute a finding on its review thread instead"
                 )
             if self.adjudicate and relied_on_derived:
-                raise findings.RecordError(
-                    "the recorded review relied on derived data that a local review reads in full; review again first"
-                )
+                raise findings.RecordError("the recorded review relied on derived data; a local ruling cannot clear it")
+            if self.adjudicate and payload:
+                raise findings.RecordError("a local ruling cannot clear a payload-scoped change")
             if local:
                 disputes = []
                 if self.rebuttals:
@@ -426,6 +430,23 @@ class LocalEnvironment:
             full_diff = gitdiff.local_diff(self.root, base, self.head)
         except gitdiff.GitDiffError as exc:
             raise Unavailable(str(exc)) from exc
+        prove = None
+        if payload and pr is not None:
+            plan["base_sha"] = _git(self.root, "rev-parse", f"{self.base_ref}^{{commit}}").strip()
+            head_ref = _current_branch(self.root)
+
+            def prove(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> dict[str, Any] | str:
+                return validated.prove(
+                    entry,
+                    validated.Subject(
+                        self.repo, pr, self.head, head_ref, plan["base_sha"], plan["base_ref"], base, paths
+                    ),
+                )
+
+        def unchanged_regular(path: str) -> bool:
+            args = ("--literal-pathspecs", "ls-tree", self.head, "--", path)
+            return _git(self.root, *args).startswith(f"{REGULAR_MODE} blob ")
+
         blocks = selection.active_blocks(
             _load_pool_blocks(self.state / POOL_BLOCKS_FILE), datetime.now(UTC), same_head=False
         )
@@ -441,7 +462,7 @@ class LocalEnvironment:
                 found=found,
                 previous_strikes=0,
                 pool_blocks=blocks,
-                manual=relied_on_derived,
+                manual=relied_on_derived and not payload,
                 event_name="pull_request_target",
                 base_changed_at=base_changed[0],
                 base_change_unreadable=base_changed[1],
@@ -449,6 +470,9 @@ class LocalEnvironment:
                 description=self._commit_messages(base) if policy.brief.include_intent else None,
                 since_diff=self._since_diff,
                 allow_derived=False,
+                prove=prove,
+                unchanged_regular=unchanged_regular,
+                local_advisory=payload and pr is None,
             ),
             matchers,
         )
@@ -677,6 +701,7 @@ class Outcome:
     findings: tuple[dict[str, Any], ...]
     record: dict[str, Any] | None = None
     skipped: str = ""
+    scoped: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -685,6 +710,7 @@ class Outcome:
             "reviewer": self.reviewer,
             "summary": self.summary,
             "findings": list(self.findings),
+            **({"scoped": True} if self.scoped else {}),
             "record": self.record,
         }
 
@@ -701,7 +727,11 @@ class Outcome:
             return None
         history = (record or {}).get("history") or [None]
         last = history[-1]
-        if data.get("derived") is not None or (isinstance(last, dict) and last.get("derived") is not None):
+        if (
+            data.get("scoped")
+            or data.get("derived") is not None
+            or (isinstance(last, dict) and last.get("derived") is not None)
+        ):
             return None
         return cls(data["blocked"], data["label"], data["reviewer"], data["summary"], tuple(data["findings"]), record)
 
@@ -1034,13 +1064,17 @@ def _decided(run: Run, plan: dict[str, Any], previous: Mapping[str, Any] | None)
         (item for item in loaded.attempts if item.reviewer == final.reviewer and item.outcome == step.kind), None
     )
     verdict = loaded.verdicts.get(terminal.slot) if terminal is not None else None
-    record = _advanced(previous, plan, final, verdict) if plan.get("history") == "local" else None
+    scoped = derived.is_validated_plan(plan)
+    record = _advanced(previous, plan, final, verdict) if plan.get("history") == "local" and not scoped else None
     outcome = judged_outcome(
         final.judgement,
         final.reviewer or "",
         plan["protocol"]["cycle"],
         report.defect_ids(plan, final.judgement.defects),
     )
+    if scoped:
+        label = "no blocking metadata findings" if outcome.label == SHIP_LABEL else outcome.label
+        return replace(outcome, label=label, summary=f"{VALIDATED_NOTE}. {outcome.summary}", scoped=True)
     return replace(outcome, record=record)
 
 
@@ -1126,6 +1160,9 @@ class Refused(Exception):
 
 
 def _decide(outcome: Outcome, reporter: Reporter) -> int:
+    if outcome.scoped and outcome.skipped:
+        reporter.say("This is not clearance; the pull request still needs the trusted verifier and hosted review.")
+        return EXIT_PROCEED
     if not outcome.blocked:
         reporter.say("Local review: no Critical or High findings; pr-open may proceed.")
         return EXIT_PROCEED
@@ -1193,6 +1230,9 @@ def _planned(run: Run, previous: Mapping[str, Any] | None) -> tuple[dict[str, An
         raise Unavailable("the review plan could not be built")
     plan = _read(plan_file)
     decision = plan["decision"]
+    if plan.get("payload_advisory"):
+        reason = str(plan["decision_reason"])
+        return plan, Outcome(False, "not reviewed", "", reason, (), skipped=reason, scoped=True)
     if decision == cli.REVIEW:
         return plan, None
     if decision == cli.CARRY and plan.get("adjudication"):
@@ -1218,18 +1258,22 @@ def _reviewed(run: Run, trusted: Trusted, previous: Mapping[str, Any] | None) ->
         )
     access = resolve_credentials()
     run.reporter.hide(access.token, access.url)
-    head_tree = _git(run.root, "rev-parse", f"{run.head}^{{tree}}").strip()
-    cache = cache_path(state_dir(), cache_key(plan, head_tree, trusted))
-    cached = _load_cached(cache)
-    if cached is not None:
-        run.reporter.say("Reusing the cached local review of this unchanged patch.")
-        return cached
+    scoped = derived.is_validated_plan(plan)
+    if not scoped:
+        head_tree = _git(run.root, "rev-parse", f"{run.head}^{{tree}}").strip()
+        cache = cache_path(state_dir(), cache_key(plan, head_tree, trusted))
+        cached = _load_cached(cache)
+        if cached is not None:
+            run.reporter.say("Reusing the cached local review of this unchanged patch.")
+            return cached
     if not reachable(access.url, access.proxy):
         hint = "; start the cloud gateway" if access.client == CLOUD_CLIENT and not access.proxy else ""
         raise Unavailable(
             f"the {access.client} gateway is unreachable{hint}", availability=not _holds_blocking(previous)
         )
     run.access = access
+    if scoped:
+        return _fresh_review(run, plan, previous)
     with exclusive(cache.with_suffix(".lock"), run.reporter, _holder(run.root)):
         cached = _load_cached(cache)
         if cached is not None:
@@ -1318,7 +1362,7 @@ def _outcome(
         outcome = _run_review(args, head, previous, rebuttals, reporter, member)
         if outcome.record is not None:
             findings.store(state, outcome.record, reporter.secrets)
-    return outcome, outcome.record or previous
+    return outcome, None if outcome.scoped else outcome.record or previous
 
 
 def _review(args: argparse.Namespace, reporter: Reporter) -> int:

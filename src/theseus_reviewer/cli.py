@@ -86,6 +86,7 @@ from .diff import (
     select_files,
 )
 from .evidence import is_binary_candidate
+from .gitmodes import REGULAR_MODE
 from .globs import glob_match
 from .jev import JevError, JevSession
 from .matchers import Matchers, load_matchers
@@ -767,7 +768,7 @@ def _initial_scope_stop(
     plan["scope_paths"] = list(scope.paths)
     plan["gate_paths"] = list(scope.gate_paths)
     plan["scope_reasons"] = list(scope.reasons)
-    if not scope.soundness:
+    if not scope.soundness and not derived.requested(policy.evidence.validated_additions, files):
         plan["decision"] = SUCCESS
         plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
         return None, True
@@ -831,6 +832,9 @@ def command_plan(args: argparse.Namespace) -> int:
         and event_inputs.get("reason") == sweep.STATELESS_RETRY_REASON
     )
     if _is_adjudication(event_name, event):
+        if derived.requested(policy.evidence.validated_additions, files):
+            plan.update(decision=HOLD, decision_reason="payload scope cannot be cleared by an owner ruling")
+            return _finish_plan(out_dir, plan)
         return _plan_adjudication(out_dir, plan, policy, event)
     try:
         previous = github.latest_state(repo, pr, plan["base_ref"])
@@ -889,7 +893,8 @@ def command_plan(args: argparse.Namespace) -> int:
         return _finish_plan(out_dir, plan)
     full_diff = built.text
     complete = len(files) >= int(pull.get("changed_files") or 0)
-    states = _file_states(plan, files, merge_base) if complete else None
+    head_tree = github.tree_blobs(repo, plan["head_sha"])
+    states = _file_states(plan, files, merge_base, head_tree=head_tree) if complete and head_tree is not None else None
     base_changed_at, base_change_unreadable = _base_changed_at(repo, pr, event_name, event)
     owner_reset = retry.reset_applies(previous, plan["head_sha"], reset_at)
     lock_record, lock_hold = _ci_lock_verification(repo, plan, policy, files)
@@ -933,6 +938,7 @@ def command_plan(args: argparse.Namespace) -> int:
                     added,
                 ),
             ),
+            unchanged_regular=lambda path: (head_tree or {}).get(path, (None,))[0] == REGULAR_MODE,
         ),
         matchers,
     )
@@ -963,6 +969,8 @@ class RoundInputs:
     description: str | None = None
     allow_derived: bool = True
     prove: Callable[[derived.ValidatedEntry, tuple[str, ...]], dict[str, Any] | str] | None = None
+    unchanged_regular: Callable[[str], bool] = lambda _path: False
+    local_advisory: bool = False
 
 
 def _git_show_text(root: Path, ref: str, path: str) -> str:
@@ -1029,42 +1037,49 @@ def _local_lock_verification(
     return (None if record is None else record.to_json()), None
 
 
-def _derived_eligibility(
-    policy: Policy, inputs: RoundInputs, matchers: Matchers
-) -> derived.Eligible | derived.ValidatedEligible | None:
+def _derived_eligibility(policy: Policy, inputs: RoundInputs) -> derived.Eligible | None:
     if not inputs.allow_derived:
         return None
-    gate_paths = policy.classifier.gate_paths
+    return derived.assess(
+        policy.evidence.derived_paths,
+        inputs.files,
+        inputs.states,
+        inputs.full_diff,
+        lambda path: bool(matching([path], policy.classifier.gate_paths)),
+    )
 
-    def _held(path: str) -> bool:
-        return bool(matching([path], gate_paths))
 
-    found = derived.assess(policy.evidence.derived_paths, inputs.files, inputs.states, inputs.full_diff, _held)
-    if found is not None or inputs.prove is None:
-        return found
+def _validated_scope(
+    entries: Sequence[derived.ValidatedEntry], policy: Policy, inputs: RoundInputs, matchers: Matchers
+) -> derived.ValidatedEligible | None:
     classifier = policy.classifier
     classified = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
 
     def _held_payload(path: str) -> bool:
         return bool(matching([path], classified)) or matchers.is_protected(path)
 
-    for candidate in derived.assess_validated(
-        policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
-    ):
-        proof = inputs.prove(candidate.entry, candidate.paths)
-        if isinstance(proof, dict):
-            return candidate.with_proof(proof)
-        print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {proof}", file=sys.stderr)
-    return None
+    candidates = derived.assess_validated(
+        entries, inputs.files, inputs.states, inputs.full_diff, _held_payload, inputs.unchanged_regular
+    )
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _derived_inputs(inputs: RoundInputs, eligible: derived.Eligible | derived.ValidatedEligible) -> RoundInputs:
-    since = inputs.since_diff
+    source = inputs.since_diff
+    if isinstance(eligible, derived.ValidatedEligible):
+        since = _metadata_since(source, eligible.required)
+    elif source is None:
+        since = None
+    else:
+
+        def since(previous: str) -> str | None:
+            return _without_files(source(previous), eligible.paths)
+
     return replace(
         inputs,
         in_scope={*inputs.in_scope, *eligible.required},
         full_diff=eligible.diff,
-        since_diff=None if since is None else lambda previous: _without_files(since(previous), eligible.paths),
+        since_diff=since,
     )
 
 
@@ -1073,6 +1088,24 @@ def _without_files(text: str | None, paths: Sequence[str]) -> str | None:
         return None
     kept = drop_files(text, frozenset(paths))
     return None if set(hunk_index(kept)) & set(paths) else kept
+
+
+def _metadata_since(
+    source: Callable[[str], str | None] | None, paths: Sequence[str]
+) -> Callable[[str], str | None] | None:
+    if source is None:
+        return None
+
+    def projected(previous: str) -> str | None:
+        text = source(previous)
+        if not text:
+            return None
+        patch = derived.metadata_patch(text, paths)
+        if not patch or not set(hunk_index(patch)) <= set(paths) or binary_notice_count(patch):
+            return None
+        return patch if _oversize_scoped_line(patch) is None else None
+
+    return projected
 
 
 def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: RoundInputs, matchers: Matchers) -> int:
@@ -1099,22 +1132,52 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
             }
         )
         return _finish_plan(out_dir, plan)
-    eligible = _derived_eligibility(policy, inputs, matchers)
+    requested = derived.requested(policy.evidence.validated_additions, inputs.files)
+    eligible = (
+        _validated_scope(requested, policy, inputs, matchers) if requested else _derived_eligibility(policy, inputs)
+    )
+    if requested and eligible is None:
+        plan.update(
+            decision=HOLD,
+            decision_reason="payload scope hold: the change does not fit exactly one trusted scope with reviewable metadata",
+        )
+        return _finish_plan(out_dir, plan)
     recorded = (inputs.found.latest or {}).get("derived")
-    if eligible is not None and recorded is not None and recorded["digest"] != eligible.entry.digest():
-        eligible = None
-    if eligible is not None and (inputs.found.latest or {}).get("decision") in (DO_NOT_SHIP, protocol.REFUSED):
-        eligible = None
-    if eligible is not None and recorded is None and (inputs.found.latest or {}).get("open_defects"):
-        eligible = None
-    if eligible is not None and any(
+    latest = inputs.found.latest or {}
+    anchored = eligible is not None and any(
         derived.data_anchored(str(item.get("file", "")), str(item.get("title", "")), eligible.paths, eligible.home)
-        for item in (inputs.found.latest or {}).get("open_defects", ())
+        for item in latest.get("open_defects", ())
+    )
+    if isinstance(eligible, derived.ValidatedEligible):
+        if anchored:
+            plan.update(decision=HOLD, decision_reason="payload scope holds an open finding on omitted data")
+            return _finish_plan(out_dir, plan)
+        if inputs.local_advisory:
+            if latest.get("open_defects") or latest.get("decision") in (DO_NOT_SHIP, protocol.REFUSED):
+                plan.update(decision=HOLD, decision_reason="payload scope advisory cannot clear a prior local review")
+            else:
+                plan.update(decision=SKIP, decision_reason=status_text.PAYLOAD_ADVISORY, payload_advisory=True)
+            return _finish_plan(out_dir, plan)
+        proof = inputs.prove(eligible.entry, eligible.paths) if inputs.prove else "no trusted verifier receipt"
+        if not isinstance(proof, dict) or not proof:
+            plan.update(
+                decision=HOLD, decision_reason=f"payload scope hold: trusted verifier proof unavailable: {proof}"
+            )
+            return _finish_plan(out_dir, plan)
+        plan["derived"] = eligible.to_plan(proof)
+    elif eligible is not None and (
+        anchored
+        or (recorded is not None and recorded["digest"] != eligible.entry.digest())
+        or latest.get("decision") in (DO_NOT_SHIP, protocol.REFUSED)
+        or (recorded is None and latest.get("open_defects"))
     ):
         eligible = None
+    if not requested and any(item.get("derived") for item in inputs.found.records):
+        inputs = replace(inputs, since_diff=_metadata_since(inputs.since_diff, [item.path for item in inputs.files]))
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
-        plan["derived"] = eligible.to_plan()
+        if isinstance(eligible, derived.Eligible):
+            plan["derived"] = eligible.to_plan()
     scoped = (
         list(inputs.files) if eligible is not None else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
     )
@@ -1148,6 +1211,16 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.disputes,
         derived_digest=derived_digest,
     )
+    if (
+        (requested or recorded is not None)
+        and latest.get("decision") in (protocol.SHIP, protocol.SHIP_WITH_FIXES)
+        and step.kind in (protocol.FIRST, protocol.CARRY, protocol.REPOST, protocol.SKIP)
+        and strike_count < policy.protocol.max_do_not_ship
+        and (requested or recorded["digest"] != derived_digest)
+    ):
+        step = _protocol_round(
+            plan, policy, found, scoped, inputs.states, strike_count, fresh_scope=True, derived_digest=derived_digest
+        )
     settled = _settled_round(out_dir, plan, policy, step, found, inputs.deferred, inputs.marked)
     if settled is not None:
         return settled
@@ -1283,10 +1356,16 @@ def _carried_blocks(
     return selection.active_blocks(previous.pool_blocked_until, now, same_head=previous.head_sha == head_sha)
 
 
-def _file_states(plan: dict[str, Any], files: list[ChangedFile], merge_base: str) -> list[protocol.FileState] | None:
+def _file_states(
+    plan: dict[str, Any],
+    files: list[ChangedFile],
+    merge_base: str,
+    *,
+    head_tree: dict[str, tuple[str, str]] | None = None,
+) -> list[protocol.FileState] | None:
     repo = plan["repo"]
     before = github.tree_blobs(repo, merge_base)
-    after = github.tree_blobs(repo, plan["head_sha"])
+    after = github.tree_blobs(repo, plan["head_sha"]) if head_tree is None else head_tree
     if before is None or after is None:
         return None
     states = []
@@ -1313,6 +1392,7 @@ def _protocol_round(
     base_change_unreadable: bool = False,
     manual: bool = False,
     derived_digest: str | None = None,
+    fresh_scope: bool = False,
 ) -> protocol.Round:
     paths = sorted(item.path for item in scoped)
     prints = protocol.fingerprints(states or ())
@@ -1335,6 +1415,16 @@ def _protocol_round(
         max_finding_rounds=policy.protocol.max_finding_rounds,
         derived_digest=derived_digest,
     )
+    if fresh_scope and found.latest is not None:
+        previous = found.latest
+        step = protocol.Round(
+            protocol.FOLLOW_UP,
+            "a fresh review is needed; the previous clearance does not bind the current payload scope and base",
+            previous["cycle"],
+            previous["round"] + 1,
+            previous,
+            frozenset(paths),
+        )
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
     plan["protocol"] = {
@@ -1902,8 +1992,6 @@ def compose_brief(
             )
         if since_staged:
             prior_rule += " " + VALIDATED_DELTA_RULE
-        elif plan.get("since_review"):
-            prior_rule += " The patch since the last reviewed head is unavailable; use the current review patch."
     elif since_staged:
         prior_rule += " " + DELTA_RULE.format(name=SINCE_STAGED_NAME)
     brief_rules = plan.get("brief_rules") or {}

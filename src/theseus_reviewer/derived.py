@@ -7,6 +7,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING, Any
 
 from .diff import binary_notice_count, drop_files, hunk_index
@@ -183,6 +184,7 @@ def parse_entries(raw: Any, gate_paths: Sequence[str]) -> tuple[DerivedEntry, ..
 
 
 VALIDATED_KEYS = frozenset({"name", "added", "reviewed", "verifier"})
+_PATCH_HEADER = re.compile(r"^diff --git .+$", re.MULTILINE)
 VERIFIER_KEYS = frozenset({"workflow", "artifact", "receipt"})
 REVIEWED_MAX = 8
 HEAD_PLACEHOLDER = "{head}"
@@ -237,34 +239,27 @@ class ValidatedEligible:
     entry: ValidatedEntry
     paths: tuple[str, ...]
     diff: str
-    proof: Mapping[str, Any] | None = None
-
-    @property
-    def required(self) -> tuple[str, ...]:
-        return self.entry.reviewed
+    required: tuple[str, ...]
 
     @property
     def home(self) -> str:
-        return self.entry.reviewed[0]
+        return self.required[0]
 
-    def with_proof(self, proof: Mapping[str, Any]) -> ValidatedEligible:
-        return ValidatedEligible(self.entry, self.paths, self.diff, dict(proof))
-
-    def to_plan(self) -> dict[str, Any]:
+    def to_plan(self, proof: Mapping[str, Any]) -> dict[str, Any]:
         return {
             "kind": VALIDATED_KIND,
             "entry": self.entry.name,
             "digest": self.entry.digest(),
             "paths": list(self.paths),
             "summary": self.home,
-            "required": list(self.entry.reviewed),
+            "required": list(self.required),
             "attested_by": self.entry.name,
-            "proof": dict(self.proof or {}),
+            "proof": dict(proof),
         }
 
 
 def required_paths(held: Mapping[str, Any]) -> list[str]:
-    return list(held.get("required") or [held["summary"]])
+    return list(held["required"] if "required" in held else [held["summary"]])
 
 
 def is_validated_plan(plan: Mapping[str, Any]) -> bool:
@@ -337,7 +332,7 @@ def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -
 
 def _validated_fits(
     entry: ValidatedEntry, files: Sequence[ChangedFile], states: Mapping[str, FileState]
-) -> tuple[str, ...] | None:
+) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
     reviewed = set(entry.reviewed)
     seen: set[str] = set()
     added: list[str] = []
@@ -357,9 +352,9 @@ def _validated_fits(
             added.append(item.path)
         else:
             return None
-    if seen != reviewed or not added:
+    if not seen or not added:
         return None
-    return tuple(sorted(added))
+    return tuple(sorted(added)), tuple(path for path in entry.reviewed if path in seen)
 
 
 def assess_validated(
@@ -368,6 +363,7 @@ def assess_validated(
     states: Sequence[FileState] | None,
     full_diff: str | None,
     is_held: Callable[[str], bool],
+    unchanged_regular: Callable[[str], bool],
 ) -> list[ValidatedEligible]:
     if states is None or full_diff is None or not files or binary_notice_count(full_diff):
         return []
@@ -376,18 +372,47 @@ def assess_validated(
         return []
     found: list[ValidatedEligible] = []
     for entry in entries:
-        paths = _validated_fits(entry, files, by_path)
-        if paths is None or len(paths) > DERIVED_PATHS_MAX or any(len(path) > MAX_PATH for path in paths):
+        fitted = _validated_fits(entry, files, by_path)
+        if fitted is None:
+            continue
+        paths, required = fitted
+        if len(paths) > DERIVED_PATHS_MAX or any(len(path) > MAX_PATH for path in paths):
             continue
         if any(is_held(path) for path in paths):
             continue
-        stripped = drop_files(full_diff, frozenset(paths))
-        if set(hunk_index(stripped)) & set(paths):
+        if any(not unchanged_regular(path) for path in entry.reviewed if path not in required):
             continue
-        if not set(entry.reviewed) <= set(hunk_index(stripped)):
-            continue
-        found.append(ValidatedEligible(entry, paths, stripped))
+        stripped = metadata_patch(full_diff, required)
+        if set(hunk_index(stripped)) == set(required):
+            found.append(ValidatedEligible(entry, paths, stripped, required))
     return found
+
+
+def requested(entries: Sequence[ValidatedEntry], files: Sequence[ChangedFile]) -> tuple[ValidatedEntry, ...]:
+    if not entries:
+        return ()
+    added = [item.path for item in files if item.status == "added"]
+    return tuple(entry for entry in entries if any(entry.is_added_data(path) for path in added))
+
+
+def metadata_patch(text: str, paths: Sequence[str]) -> str:
+    allowed = {f"diff --git a/{path} b/{path}": f"\n--- a/{path}\n+++ b/{path}" for path in paths}
+    kept: list[str] = []
+    headers = _PATCH_HEADER.finditer(text)
+    previous = next(headers, None)
+    if previous is None:
+        return ""
+    for following in chain(headers, (None,)):
+        expected = allowed.get(previous[0])
+        if expected is not None:
+            end = len(text) if following is None else following.start()
+            first_hunk = text.find("\n@@ ", previous.end(), end)
+            if first_hunk >= 0 and text.endswith(expected, previous.end(), first_hunk):
+                kept.append(text[previous.start() : end])
+        if following is None:
+            break
+        previous = following
+    return "".join(kept)
 
 
 def _state_ok(state: FileState | None, summary: bool, added: bool) -> bool:
