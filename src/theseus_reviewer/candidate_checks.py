@@ -31,7 +31,13 @@ from .candidate_chain import (
     LONG_SOURCE,
     NATIVE_TOKEN,
     SCOPED_CONTEXT,
-    SCOPED_TOKEN,
+    SCOPED_HEAD_TEXT,
+    SCOPED_METADATA,
+    SCOPED_METADATA_LINE,
+    SCOPED_OMITTED_TEXT,
+    SCOPED_ORDINARY_TEXT,
+    SCOPED_SOURCE,
+    SCOPED_WORKTREE_TEXT,
     TRANSPORT_HEAD,
     TRANSPORT_PROMPT,
     TRANSPORT_TAIL,
@@ -555,12 +561,32 @@ def scoped_context_checks(run: ClientRun) -> list[Check]:
     failures = _run_failures(run, succeeds=True)
     if not run.upstream or any(_tool_names(request) != {evidence.CONTEXT_TOOL} for request in run.upstream):
         failures.append("the scoped review did not expose only the context reader")
+    results = {
+        message.get("toolCallId"): message
+        for event in _events(run.stdout)
+        if event.get("type") == "message_end"
+        and isinstance(message := event.get("message"), dict)
+        and message.get("role") == "toolResult"
+    }
+    for call, label in (("toolu_omitted", "omitted file"), ("toolu_ordinary", "ordinary read tool")):
+        if results.get(call, {}).get("isError") is not True:
+            failures.append(f"the scoped review did not refuse the {label}")
     ledger = evidence.trace("omp", run.stdout)
-    if ledger.scoped_spans != (("metadata.diff", ((2, 2),)),) or ledger.failed != 1:
-        failures.append("the scoped reader did not credit exactly the requested LF line and refuse the omitted file")
-    if SCOPED_TOKEN not in _prompt_text(run.upstream):
-        failures.append("the scoped reader returned the wrong line")
-    return [_check("live-scoped-context", (1, 7), failures)]
+    if dict(ledger.scoped_spans) != {SCOPED_SOURCE: ((2, 2),), SCOPED_METADATA: ((2, 2),)}:
+        failures.append("the scoped reader did not credit exactly the requested Git head and metadata lines")
+    prompt = _prompt_text(run.upstream)
+    if f"2: {SCOPED_HEAD_TEXT}" not in prompt:
+        failures.append("the projected Git head line did not reach the model")
+    if f"2: {SCOPED_METADATA_LINE}" not in prompt:
+        failures.append("the large bounded metadata line did not reach the model whole")
+    for token, source in (
+        (SCOPED_OMITTED_TEXT, "omitted file"),
+        (SCOPED_WORKTREE_TEXT, "working-tree copy"),
+        (SCOPED_ORDINARY_TEXT, "ordinary read tool"),
+    ):
+        if token in prompt or token in run.stdout:
+            failures.append(f"the scoped review disclosed content from the {source}")
+    return [_check("live-scoped-context", (1, 2, 7, 14), failures)]
 
 
 def control_checks(run: ClientRun) -> list[Check]:

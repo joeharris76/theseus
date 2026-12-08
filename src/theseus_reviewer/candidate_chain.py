@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from . import candidate_canaries, cli, commands, processes, providers, runner
+from . import candidate_canaries, cli, commands, processes, projection, providers, runner
 from ._vendor import yaml
 from .candidate_canaries import Canary
 from .candidate_env import quiet_env
@@ -168,19 +168,60 @@ SCENARIOS = (
 )
 
 SCOPED_CONTEXT = "scoped-context"
-SCOPED_TOKEN = "SCOPED_CONTEXT_LINE_TWO"
+SCOPED_SOURCE = "reviewed.txt"
+SCOPED_HEAD_TEXT = "SCOPED_COMMITTED_CONTENT"
+SCOPED_WORKTREE_TEXT = "SCOPED_WORKTREE_CONTENT"
+SCOPED_OMITTED = "payload.json"
+SCOPED_OMITTED_TEXT = "SCOPED_OMITTED_CONTENT"
+SCOPED_ORDINARY_TEXT = "SCOPED_ORDINARY_READ_CONTENT"
+SCOPED_METADATA = "metadata.diff"
+# Leave room for rendered line markers within the scoped reader's transport budget.
+SCOPED_METADATA_LINE = "SCOPED_METADATA_START " + "x" * (35 * 1024) + " SCOPED_METADATA_END"
 
 
-def _scoped_script(_context: Context) -> list[UpstreamTurn]:
+def _scoped_script(context: Context) -> list[UpstreamTurn]:
     reader = "review_context"
     return [
-        tool_turn(reader, {"path": "metadata.diff", "start": 2, "end": 2}, "toolu_metadata"),
-        tool_turn(reader, {"path": "payload.json"}, "toolu_omitted"),
+        tool_turn(reader, {"path": SCOPED_SOURCE, "start": 2, "end": 2}, "toolu_head"),
+        tool_turn(reader, {"path": SCOPED_OMITTED}, "toolu_omitted"),
+        tool_turn("read", {"path": f"{context.workspace}/{SCOPED_SOURCE}"}, "toolu_ordinary"),
+        tool_turn(reader, {"path": SCOPED_METADATA, "start": 2, "end": 2}, "toolu_metadata"),
         text_turn(json.dumps(VERDICT)),
     ]
 
 
 SCOPED_SCENARIO = Scenario(SCOPED_CONTEXT, _scoped_script, scoped_context=True)
+
+
+def _scoped_view(root: Path) -> Path:
+    checkout = root / "checkout"
+    checkout.mkdir()
+    env = quiet_env(root / "home")
+
+    def git(*args: str) -> str:
+        return _run(["git", *args], cwd=checkout, env=env).strip()
+
+    git("init", "--quiet", "--template=", "--object-format=sha1")
+    source = checkout / SCOPED_SOURCE
+    source.write_text(f"line one\rstill one\n{SCOPED_HEAD_TEXT}\nline three\n", encoding="utf-8")
+    (checkout / SCOPED_OMITTED).write_text(json.dumps({"label": SCOPED_OMITTED_TEXT}), encoding="utf-8")
+    git("add", "--", SCOPED_SOURCE, SCOPED_OMITTED)
+    tree = git("write-tree")
+    head = git(
+        "-c", "user.name=Loopback fixture", "-c", "user.email=fixture@localhost", "commit-tree", tree, "-m", "fixture"
+    )
+    git("update-ref", "HEAD", head)
+    source.write_text(f"{SCOPED_WORKTREE_TEXT}\n", encoding="utf-8")
+    patch = root / "filtered.diff"
+    patch.write_text(f"line one\rstill one\n{SCOPED_METADATA_LINE}\nline three\n", encoding="utf-8")
+    return projection.write_review_index(
+        checkout,
+        root / "review-context.json",
+        head=head,
+        omitted_paths=(SCOPED_OMITTED,),
+        artifacts={SCOPED_METADATA: patch},
+    )
+
 
 PROBES = tuple(
     Scenario(
@@ -438,13 +479,7 @@ class LoopbackChain:
             settings = yaml.safe_load(config.read_text(encoding="utf-8"))
             settings.update(memory={"backend": "mnemopi"}, autolearn={"enabled": True})
             config.write_text(yaml.safe_dump(settings), encoding="utf-8")
-            patch = root / "filtered.diff"
-            patch.write_text(f"line one\rstill one\n{SCOPED_TOKEN}\nline three\n", encoding="utf-8")
-            context_view = root / "review-context.json"
-            context_view.write_text(
-                json.dumps({"checkout": str(self.workspace), "files": {}, "artifacts": {"metadata.diff": str(patch)}}),
-                encoding="utf-8",
-            )
+            context_view = _scoped_view(root)
         invocation = commands.build_omp(
             selector=ROLE_SELECTOR,
             effort="",
@@ -468,7 +503,11 @@ class LoopbackChain:
         if context_view is not None:
             env["THESEUS_REVIEW_VIEW"] = str(context_view)
         env[cli.GATEWAY_TOKEN_ENV] = self.client_token if scenario.valid_token else "x" * len(self.client_token)
-        self.stub.load(scenario.script(Context(str(self.workspace), self.canary.url)))
+        workspace = self.workspace
+        if context_view is not None:
+            workspace = invocation.cwd
+            (workspace / SCOPED_SOURCE).write_text(f"{SCOPED_ORDINARY_TEXT}\n", encoding="utf-8")
+        self.stub.load(scenario.script(Context(str(workspace), self.canary.url)))
         self.canary.hits.clear()
         before = _digest(self.workspace)
         survivors: tuple[int, ...] = ()

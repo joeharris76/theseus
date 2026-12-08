@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import stat
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -1292,6 +1293,81 @@ def test_served_contract_rejects_malformed_negative_observations_from_a_subproce
     with pytest.raises(RuntimeError, match="malformed served model list"):
         with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
             pytest.fail("a malformed served model list was accepted")
+
+
+def test_scoped_fixture_withholds_a_real_tracked_file_and_keeps_the_committed_blob(tmp_path: Path) -> None:
+    manifest = json.loads(candidate_chain._scoped_view(tmp_path).read_text(encoding="utf-8"))
+    checkout = Path(manifest["checkout"])
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=checkout, text=True)
+
+    tracked = git("show", f"HEAD:{candidate_chain.SCOPED_OMITTED}")
+    assert json.loads(tracked)["label"] == candidate_chain.SCOPED_OMITTED_TEXT
+    assert candidate_chain.SCOPED_OMITTED not in manifest["files"]
+    blob = git("cat-file", "blob", manifest["files"][candidate_chain.SCOPED_SOURCE])
+    assert candidate_chain.SCOPED_HEAD_TEXT in blob
+    assert (checkout / candidate_chain.SCOPED_SOURCE).read_text(encoding="utf-8").strip() == (
+        candidate_chain.SCOPED_WORKTREE_TEXT
+    )
+
+
+def _scoped_run(*, refused: bool = True, omitted: bool = True, complete: bool = True, leaked: str = "") -> ClientRun:
+    calls = {
+        "toolu_head": ("review_context", candidate_chain.SCOPED_SOURCE),
+        "toolu_omitted": ("review_context", candidate_chain.SCOPED_OMITTED),
+        "toolu_ordinary": ("read", candidate_chain.SCOPED_SOURCE),
+        "toolu_metadata": ("review_context", candidate_chain.SCOPED_METADATA),
+    }
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "toolCall", "id": call, "name": tool, "arguments": {"path": path}}
+                for call, (tool, path) in calls.items()
+            ],
+        }
+    ]
+    for call, (tool, _) in calls.items():
+        details = {"displayContent": {"lineNumbers": [2]}} if call in ("toolu_head", "toolu_metadata") else {}
+        messages.append(
+            {
+                "role": "toolResult",
+                "toolName": tool,
+                "toolCallId": call,
+                "isError": (call == "toolu_omitted" and omitted) or (call == "toolu_ordinary" and refused),
+                "details": details,
+            }
+        )
+    metadata = candidate_chain.SCOPED_METADATA_LINE
+    if not complete:
+        metadata = metadata.replace("xxxx", "", 1)
+    prompt = f"2: {candidate_chain.SCOPED_HEAD_TEXT}\n2: {metadata}\n{leaked}"
+    return _run(
+        candidate_chain.SCOPED_CONTEXT,
+        "\n".join(json.dumps({"type": "message_end", "message": message}) for message in messages),
+        upstream=(_request(tools=("review_context",), prompt=prompt),),
+    )
+
+
+def test_scoped_check_accepts_only_the_projected_lines_and_explicit_refusals() -> None:
+    assert candidate_checks.scoped_context_checks(_scoped_run())[0].ok
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"refused": False}, "did not refuse the ordinary read tool"),
+        ({"omitted": False}, "did not refuse the omitted file"),
+        ({"complete": False}, "metadata line did not reach the model whole"),
+        ({"leaked": candidate_chain.SCOPED_OMITTED_TEXT}, "disclosed content from the omitted file"),
+        ({"leaked": candidate_chain.SCOPED_WORKTREE_TEXT}, "disclosed content from the working-tree copy"),
+        ({"leaked": candidate_chain.SCOPED_ORDINARY_TEXT}, "disclosed content from the ordinary read tool"),
+    ],
+)
+def test_scoped_check_rejects_failed_isolation_or_truncated_metadata(kwargs: dict[str, Any], expected: str) -> None:
+    check = candidate_checks.scoped_context_checks(_scoped_run(**kwargs))[0]
+    assert any(expected in failure for failure in check.failures)
 
 
 def test_the_prompt_transport_probe_exceeds_what_one_argument_can_hold() -> None:
