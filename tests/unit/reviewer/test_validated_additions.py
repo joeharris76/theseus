@@ -646,6 +646,7 @@ class Github:
     def __init__(self, **over: Any) -> None:
         self.run: dict[str, Any] = {
             "id": 99,
+            "run_attempt": 1,
             "status": "completed",
             "conclusion": "success",
             "path": WORKFLOW,
@@ -675,6 +676,8 @@ class Github:
             "workflow_run": {"id": 99},
         }
         self.live_head = HEAD
+        self.live_base = BASE
+        self.live_state = "open"
         self.on_base = True
         self.runs: list[dict[str, Any]] | None = None
         for key, value in over.items():
@@ -684,7 +687,12 @@ class Github:
         if "/runs?" in path:
             return {"workflow_runs": [self.run] if self.runs is None else self.runs}
         if path.endswith("/pulls/7"):
-            return {"head": {"sha": self.live_head}}
+            repo = {"full_name": REPO}
+            return {
+                "state": self.live_state,
+                "head": {"repo": repo, "sha": self.live_head, "ref": HEAD_REF},
+                "base": {"repo": repo, "sha": self.live_base, "ref": "develop"},
+            }
         if "/artifacts?" in path:
             return {"artifacts": [self.artifact]}
         raise AssertionError(path)
@@ -750,6 +758,8 @@ def _nested(*path: str, value: Any) -> dict[str, Any]:
     [
         ({"run": {"conclusion": "failure"}}, "not a successful"),
         ({"run": {"status": "in_progress"}}, "not a successful"),
+        ({"run": {"run_attempt": 2}}, "first verifier attempt"),
+        ({"run": {"run_attempt": True}}, "first verifier attempt"),
         ({"run": {"conclusion": None}}, "not a successful"),
         ({"run": {"path": ".github/workflows/other.yml"}}, "not the verifier workflow"),
         ({"run": {"event": "pull_request"}}, "not a pull_request_target"),
@@ -796,6 +806,8 @@ def _nested(*path: str, value: Any) -> dict[str, Any]:
         ({"receipt": {"pr_number": True}}, "pull request"),
         ({"receipt": {"pr_number": "7"}}, "pull request"),
         ({"live_head": "d" * 40}, "head moved"),
+        ({"live_base": "d" * 40}, "base moved"),
+        ({"live_state": "closed"}, "no longer open"),
         ({"runs": []}, "no successful"),
         ({"receipt": {"added_sha256": "0" * 64}}, "added files"),
         ({"receipt": {"base": "d" * 40, "validator_sha": "d" * 40}}, "current base"),
@@ -858,3 +870,15 @@ def test_a_newer_run_for_an_older_head_is_skipped() -> None:
 def test_the_artifact_name_is_bound_to_the_head() -> None:
     fake = Github(artifact={"name": f"verified-seed-{BASE}"})
     assert isinstance(_prove(fake, head=HEAD), str)
+
+
+def test_a_base_advance_during_receipt_download_invalidates_the_observation(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = Github()
+    download = fake.download
+
+    def move_base(repo: str, run: str, name: str, directory: str) -> None:
+        download(repo, run, name, directory)
+        fake.live_base = "d" * 40
+
+    monkeypatch.setattr(fake, "download", move_base)
+    assert _prove(fake) == "the base moved while the receipt was read"

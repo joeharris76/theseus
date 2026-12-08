@@ -86,6 +86,8 @@ def _run_refusal(run: Mapping[str, Any], entry: ValidatedEntry, subject: Subject
     repo = subject.repo.casefold()
     if run.get("conclusion") != "success" or run.get("status") != "completed":
         return "not a successful completed run"
+    if type(run.get("run_attempt")) is not int or run["run_attempt"] != 1:
+        return "receipt artifacts must come from the first verifier attempt"
     if _text(run.get("path")).split("@", 1)[0] != entry.verifier.workflow:
         return "not the verifier workflow"
     if run.get("event") != TRUSTED_EVENT:
@@ -153,8 +155,6 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
             f"repos/{subject.repo}/actions/workflows/{workflow}/runs"
             f"?event={TRUSTED_EVENT}&status=success&branch={branch}&per_page={RUNS_SEEN}"
         )
-        if api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")["head"]["sha"] != subject.head:
-            return "the head moved while the receipt was read"
         runs = [run for run in (listing.get("workflow_runs") or [])[:RUNS_SEEN] if isinstance(run, dict)]
         refusals: list[str] = []
         for run in runs:
@@ -166,6 +166,18 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
             if refusal is None:
                 refusal = _artifact_refusal(entry, subject, run, api)
             if isinstance(refusal, dict):
+                pull = api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")
+                if pull.get("state") != "open":
+                    return "the pull request is no longer open"
+                for side, ref, sha in (
+                    ("head", subject.head_ref, subject.head),
+                    ("base", subject.base_ref, subject.base_sha),
+                ):
+                    current = pull[side]
+                    if current["sha"] != sha or current["ref"] != ref:
+                        return f"the {side} moved while the receipt was read"
+                    if _text(current["repo"]["full_name"]).casefold() != subject.repo.casefold():
+                        return f"the {side} repository differs from the reviewed repository"
                 return refusal
             if refusal is not None:
                 refusals.append(f"run {run.get('id')}: {refusal}")
