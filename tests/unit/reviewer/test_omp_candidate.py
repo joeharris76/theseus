@@ -1369,6 +1369,7 @@ def test_scoped_check_requires_production_evidence_and_provider_delivery(
                             "content": [{"type": "toolCall", "id": call, "name": "review_context", "arguments": args}],
                         },
                     },
+                    {"type": "tool_execution_start", "toolName": "review_context", "toolCallId": call, "args": args},
                     {"type": "tool_execution_end", **successful, "result": {"details": details}},
                     {"type": "message_end", "message": {"role": "toolResult", **successful, "details": details}},
                 ]

@@ -8,7 +8,7 @@ import pytest
 from theseus_reviewer import protocol, status_text
 
 from .fake_github import ACCOUNTS, APP_TOKEN, JOB_TOKEN, now_text
-from .harness import CHECKER, GATEWAY_TOKEN, RECORDED_STREAM, Harness
+from .harness import CHECKER, GATEWAY_TOKEN, POLICY, RECORDED_STREAM, Harness
 
 pytestmark = [pytest.mark.integration, pytest.mark.medium]
 
@@ -46,6 +46,38 @@ def test_first_review_ships_posts_success_and_the_gate_passes(harness: Harness) 
 
     assert gate.code == 0, gate.stderr
     assert [item["state"] for item in harness.github.gate_statuses(head)] == ["success", "success"]
+
+
+def test_a_failed_independent_verifier_cannot_clear_a_scoped_review(harness: Harness) -> None:
+    metadata = "publication/inventory.json"
+    policy = harness.policy_file.read_text(encoding="utf-8").replace(
+        "evidence:\n",
+        "evidence:\n"
+        "  validated_additions:\n"
+        "    - name: seed-corpus\n"
+        "      added: ['results-data/bundles/*.json']\n"
+        f"      reviewed: ['{metadata}']\n"
+        "      verifier:\n"
+        "        workflow: .github/workflows/ci.yml\n"
+        "        artifact: 'receipt-{head}'\n"
+        "        receipt: receipt.json\n",
+    )
+    harness.policy_file.write_text(policy, encoding="utf-8")
+    harness.write({POLICY: policy, metadata: '{"count":0}\n'}, "configure trusted verifier")
+    branch = "chore/seed-intake"
+    head = harness.branch(branch, {"results-data/bundles/new.json": "{}\n", metadata: '{"count":1}\n'}, "add bundle")
+    harness.github.open_pull(44, branch)
+    verifier = harness.github.add_run("ci.yml", event="pull_request_target", pr=44, head_sha=head, head_branch=branch)
+    harness.github.complete_run(verifier, "failure")
+
+    run = harness.review(44)
+
+    assert run.plan["decision"] == "hold", run.plan
+    assert "not a successful completed run" in run.plan["decision_reason"]
+    assert harness.omp_calls() == 0
+    harness.gate(44, head)
+    for statuses in (harness.github.review_statuses(head), harness.github.gate_statuses(head)):
+        assert statuses and all(status["state"] in {"failure", "pending", "error"} for status in statuses)
 
 
 def test_every_status_is_also_posted_under_its_legacy_context_with_the_same_state_and_description(
