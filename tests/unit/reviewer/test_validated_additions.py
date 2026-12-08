@@ -214,6 +214,7 @@ def _plan(
     pr: int | None = 7,
     base_sha: str = BASE,
     found: protocol.History | None = None,
+    in_scope: set[str] | None = None,
     previous_strikes: int = 0,
     **over: Any,
 ) -> dict[str, Any]:
@@ -225,7 +226,7 @@ def _plan(
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     inputs = cli.RoundInputs(
         files=scenario.files,
-        in_scope={item.path for item in scenario.files},
+        in_scope={item.path for item in scenario.files} if in_scope is None else in_scope,
         full_diff=scenario.diff,
         states=scenario.states,
         found=found or protocol.History(),
@@ -331,6 +332,7 @@ def test_without_valid_proof_the_projected_change_holds(
 ) -> None:
     plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch, prove=prove)
     assert plan["decision"] == cli.HOLD
+    assert plan["scope_requested"] is True
     assert any(word in plan["decision_reason"] for word in ("proof", "receipt"))
     assert "derived" not in plan
     assert not (tmp_path / cli.DIFF_FILE).exists()
@@ -415,6 +417,162 @@ def test_same_head_with_fresh_proof_does_not_repost_previous_base_clearance(
     }
     plan = _plan(scenario, policy, tmp_path / "next", monkeypatch, found=protocol.History([prior]), base_sha="f" * 40)
     assert plan["decision"] == cli.REVIEW and plan["protocol"]["kind"] == protocol.FOLLOW_UP
+
+
+def _prior_record(plan: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    rules = plan["protocol"]
+    record = {
+        "v": protocol.MARKER_VERSION,
+        "kind": rules["kind"],
+        "cycle": rules["cycle"],
+        "round": rules["round"],
+        "decision": protocol.SHIP,
+        "head_sha": plan["head_sha"],
+        "base_ref": rules["base_ref"],
+        "patch_digest": rules["patch_digest"],
+        "patch_map": rules["patch_map"],
+        "reviewer": "small",
+        "tier": "small",
+        "summary": "Reviewed",
+        "next_id": 1,
+        "strikes_after": 0,
+        "carried": False,
+        "coverage": cli.coverage.VERSION,
+        "derived": derived.record_of(plan),
+        "open_defects": [],
+        **changes,
+    }
+    checked = protocol.checked_record(record)
+    assert checked is not None
+    return checked
+
+
+@pytest.mark.parametrize("exhausted", [False, True])
+def test_scoped_clearance_refresh_preserves_same_head_dispute_rules(
+    exhausted: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    policy = _policy()
+    previous = _plan(scenario, policy, tmp_path / "prior", monkeypatch)
+    finding = {"id": "D1", "file": INVENTORY, "line": 1, "end_line": None, "severity": "High", "title": "Wrong"}
+    prior = _prior_record(previous, decision=protocol.SHIP_WITH_FIXES, open_defects=[finding], next_id=2)
+    records = [prior]
+    if exhausted:
+        records.extend(
+            _prior_record(
+                previous,
+                kind=protocol.FOLLOW_UP,
+                round=number + 2,
+                forced=True,
+                decision=protocol.SHIP_WITH_FIXES,
+                open_defects=[finding],
+                next_id=2,
+            )
+            for number in range(protocol.FORCED_ROUND_LIMIT)
+        )
+    plan = _plan(
+        scenario,
+        policy,
+        tmp_path / "next",
+        monkeypatch,
+        found=protocol.History(records),
+        disputes=[{"id": "D1", "cycle": prior["cycle"]}],
+    )
+    if exhausted:
+        assert plan["decision"] == cli.SKIP
+        assert "already had" in plan["decision_reason"] and "dispute re-reviews" in plan["decision_reason"]
+        assert not (tmp_path / "next" / cli.DIFF_FILE).exists()
+    else:
+        assert plan["decision"] == cli.REVIEW
+        assert plan["protocol"]["forced"] is True and plan["protocol"]["prior"] == [finding]
+
+
+def test_a_scoped_round_cannot_recover_from_a_strike_without_the_omitted_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    policy = _policy()
+    previous = _plan(scenario, policy, tmp_path / "prior", monkeypatch)
+    prior = _prior_record(previous, decision=protocol.DO_NOT_SHIP, head_sha="d" * 40, strikes_after=1)
+    plan = _plan(scenario, policy, tmp_path / "next", monkeypatch, found=protocol.History([prior]))
+    assert plan["decision"] == cli.HOLD
+    assert "DO NOT SHIP" in plan["decision_reason"] and "full review" in plan["decision_reason"]
+    assert plan["scope_requested"] is True
+    assert "derived" not in plan and not (tmp_path / "next" / cli.DIFF_FILE).exists()
+
+
+def test_a_finding_on_omitted_payload_holds_even_after_that_payload_leaves_the_current_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    policy = _policy()
+    previous = _plan(scenario, policy, tmp_path / "prior", monkeypatch)
+    finding = {"id": "D1", "file": BUNDLE_B, "line": 1, "end_line": None, "severity": "High", "title": "Wrong"}
+    prior = _prior_record(previous, decision=protocol.SHIP_WITH_FIXES, open_defects=[finding], head_sha="d" * 40)
+    scenario.drop(BUNDLE_B)
+    plan = _plan(scenario, policy, tmp_path / "next", monkeypatch, found=protocol.History([prior]))
+    assert plan["decision"] == cli.HOLD
+    assert "open finding" in plan["decision_reason"]
+    assert not (tmp_path / "next" / cli.DIFF_FILE).exists()
+
+
+@pytest.mark.parametrize("readable", [False, True])
+def test_leaving_scope_requires_current_previously_omitted_files_even_when_exempt(
+    readable: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    previous = _plan(scenario, _policy(), tmp_path / "prior", monkeypatch)
+    prior = _prior_record(previous, head_sha="d" * 40)
+    scenario.drop(BUNDLE_B)
+    if not readable:
+        scenario.diff = scenario.diff.replace(_diff(BUNDLE_A, added=True), "")
+    raw = _raw()
+    raw["evidence"]["exempt_paths"] = ["results-data/bundles/*.json"]
+    out = tmp_path / "next"
+    plan = _plan(
+        scenario,
+        parse_policy(raw),
+        out,
+        monkeypatch,
+        found=protocol.History([prior]),
+        in_scope={INVENTORY},
+        since_diff=lambda _: _diff(BUNDLE_B, added=True) + _diff(BUNDLE_A, added=True) + _diff(INVENTORY),
+    )
+    assert "scope_requested" not in plan and "derived" not in plan
+    if not readable:
+        assert plan["decision"] == cli.HOLD
+        assert "lack a reviewable full patch" in plan["decision_reason"]
+        assert not (out / cli.DIFF_FILE).exists()
+    else:
+        assert plan["decision"] == cli.REVIEW and plan["scope"] == "full"
+        assert BUNDLE_A in plan["evidence_files"] and BUNDLE_A in plan["evidence_protected_files"]
+        assert (out / cli.DIFF_FILE).read_text(encoding="utf-8") == scenario.diff
+        assert (out / cli.SINCE_DIFF_FILE).read_text(encoding="utf-8") == _diff(INVENTORY)
+
+
+def test_a_full_restart_after_a_scoped_strike_keeps_the_strike_and_reviews_current_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    previous = _plan(scenario, _policy(), tmp_path / "prior", monkeypatch)
+    prior = _prior_record(previous, decision=protocol.DO_NOT_SHIP, head_sha="d" * 40, strikes_after=1)
+    scenario.drop(BUNDLE_B)
+    out = tmp_path / "next"
+    plan = _plan(
+        scenario,
+        parse_policy(_raw()),
+        out,
+        monkeypatch,
+        found=protocol.History([prior]),
+        in_scope={INVENTORY},
+        since_diff=lambda _: _diff(BUNDLE_B, added=True),
+    )
+    assert plan["decision"] == cli.REVIEW and plan["scope"] == "full"
+    assert plan["protocol"]["kind"] == protocol.FIRST and plan["protocol"]["strikes"] == 1
+    assert BUNDLE_A in plan["evidence_files"] and BUNDLE_A in plan["evidence_protected_files"]
+    assert plan["restart_summary"] == prior["summary"]
+    assert (out / cli.DIFF_FILE).read_text(encoding="utf-8") == scenario.diff
+    assert not (out / cli.SINCE_DIFF_FILE).exists()
 
 
 def test_oversize_optional_scoped_history_is_not_offered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -683,6 +841,7 @@ def test_a_plain_derived_entry_wins_before_a_proof_is_asked(tmp_path: Path, monk
     )
     plan = _plan(scenario, parse_policy(raw), tmp_path, monkeypatch, prove=lambda entry, paths: "unexpected")
     assert plan["derived"]["entry"] == "inventory" and "kind" not in plan["derived"]
+    assert "scope_requested" not in plan
 
 
 @pytest.mark.parametrize("template", ("standard", "deep", "gate"))

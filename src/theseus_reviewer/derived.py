@@ -523,16 +523,27 @@ def record_of(plan: Mapping[str, Any]) -> dict[str, Any] | None:
     return {"entry": held["entry"], "digest": held["digest"], "paths": list(held["paths"])}
 
 
-def recorded_plan(entries: Iterable[DerivedEntry], recorded: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    if not recorded:
+def recorded_entry(entries: Iterable[DerivedEntry], recorded: Mapping[str, Any] | None) -> DerivedEntry | None:
+    if not recorded or not recorded.get("paths"):
         return None
     for entry in entries:
-        if entry.digest() == recorded["digest"]:
-            return {
-                "entry": entry.name,
-                "digest": recorded["digest"],
-                "paths": list(recorded["paths"]),
-                "summary": entry.summary,
-                "attested_by": entry.attested_by,
-            }
+        if (
+            entry.name == recorded["entry"]
+            and entry.digest() == recorded["digest"]
+            and all(entry.is_data(path) for path in recorded["paths"])
+        ):
+            return entry
     return None
+
+
+def recorded_plan(entries: Iterable[DerivedEntry], recorded: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    entry = recorded_entry(entries, recorded)
+    if entry is None or recorded is None:
+        return None
+    return {
+        "entry": entry.name,
+        "digest": recorded["digest"],
+        "paths": list(recorded["paths"]),
+        "summary": entry.summary,
+        "attested_by": entry.attested_by,
+    }

@@ -12,7 +12,7 @@ import re
 import shutil
 import sys
 import tempfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -346,8 +346,12 @@ def _dispute_step(
     base_change_unreadable: bool = False,
     local: Sequence[Mapping[str, Any]] | None = None,
     derived_digest: str | None = None,
+    *,
+    check_refresh: bool = False,
 ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None, protocol.Round]:
-    if step.kind not in (protocol.SKIP, protocol.CARRY, protocol.REPOST):
+    if step.kind not in (protocol.SKIP, protocol.CARRY, protocol.REPOST) and not (
+        check_refresh and step.kind in (protocol.FIRST, protocol.FOLLOW_UP)
+    ):
         return None, None, step
     forced = functools.partial(
         _protocol_round,
@@ -643,6 +647,14 @@ def _settled_round(
     deferred: retry.RerunDecision | None,
     marked: bool,
 ) -> int | None:
+    if (
+        step.kind in (protocol.CARRY, protocol.REPOST)
+        and step.previous is not None
+        and step.previous.get("decision") in (protocol.SHIP, protocol.SHIP_WITH_FIXES)
+        and _ambiguous_scope(policy, step.previous)
+    ):
+        plan.update(decision=HOLD, decision_reason="payload scope hold: the prior decision requires a fresh review")
+        return _finish_plan(out_dir, plan)
     if step.kind == protocol.REPOST:
         return _plan_repost(out_dir, plan, policy, step, found)
     if deferred is not None and step.kind in (protocol.FIRST, protocol.FOLLOW_UP) and not step.forced:
@@ -754,9 +766,7 @@ def _initial_scope_stop(
     pull: Mapping[str, Any],
     files: list[ChangedFile],
     policy: Policy,
-    repo: str,
     matchers: Matchers,
-    maintainer_requested: bool,
 ) -> tuple[set[str] | None, bool]:
     scope = soundness_scope(files, policy.classifier, matchers)
     if len(files) < int(pull.get("changed_files") or 0):
@@ -768,15 +778,6 @@ def _initial_scope_stop(
     plan["scope_paths"] = list(scope.paths)
     plan["gate_paths"] = list(scope.gate_paths)
     plan["scope_reasons"] = list(scope.reasons)
-    if not scope.soundness and not derived.requested(policy.evidence.validated_additions, files):
-        plan["decision"] = SUCCESS
-        plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
-        return None, True
-    is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
-    if is_fork and not maintainer_requested:
-        plan["decision"] = FORK
-        plan["decision_reason"] = "fork: owner review"
-        return None, True
     return set(scope.paths), False
 
 
@@ -807,18 +808,36 @@ def command_plan(args: argparse.Namespace) -> int:
         plan["decision_reason"] = guard_reason
         return _finish_plan(out_dir, plan)
     files = [ChangedFile.from_api(item) for item in github.get_paginated(f"repos/{repo}/pulls/{pr}/files?per_page=100")]
+    if derived.requested(policy.evidence.validated_additions, files):
+        plan["scope_requested"] = True
     if github.get_json(f"repos/{repo}/pulls/{pr}")["head"]["sha"] != plan["head_sha"]:
         plan["decision_reason"] = "the head moved while the plan read it; its own run reviews it"
         return _finish_plan(out_dir, plan)
     if event_name == "issue_comment" and not (_is_rerun_command(event) or _is_adjudication(event_name, event)):
         plan["decision_reason"] = "the comment is not a review command"
         return _finish_plan(out_dir, plan)
-    in_scope_initial, stopped = _initial_scope_stop(
-        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
-    )
-    if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
-        plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})
+    in_scope_initial, stopped = _initial_scope_stop(plan, pull, files, policy, matchers)
     if stopped or in_scope_initial is None:
+        return _finish_plan(out_dir, plan)
+    found = None
+    if not in_scope_initial and not plan.get("scope_requested"):
+        try:
+            found = _plan_history(repo, pr, policy.bot_login)
+        except edits.EditStateError as exc:
+            print(f"review-verdict: error: {exc}", file=sys.stderr)
+            return 2
+        if found.error is not None:
+            plan.update(decision=HOLD, decision_reason=found.error)
+            return _finish_plan(out_dir, plan)
+        if not _returning_payloads(files, found):
+            _plan_exemption(plan, policy, found)
+            return _finish_plan(out_dir, plan)
+    is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
+    if is_fork and not _maintainer_requested(event_name, event, plan["head_sha"]):
+        if _fork_head_already_reviewed(repo, pr, plan, event_name, event):
+            plan.update(decision=SKIP, decision_reason="fork: a maintainer-requested review covers this head")
+        else:
+            plan.update(decision=FORK, decision_reason="fork: owner review")
         return _finish_plan(out_dir, plan)
     manual = event_name in ("issue_comment", "workflow_dispatch")
     action = event.get("action", "")
@@ -832,7 +851,7 @@ def command_plan(args: argparse.Namespace) -> int:
         and event_inputs.get("reason") == sweep.STATELESS_RETRY_REASON
     )
     if _is_adjudication(event_name, event):
-        if derived.requested(policy.evidence.validated_additions, files):
+        if plan.get("scope_requested"):
             plan.update(decision=HOLD, decision_reason="payload scope cannot be cleared by an owner ruling")
             return _finish_plan(out_dir, plan)
         return _plan_adjudication(out_dir, plan, policy, event)
@@ -866,7 +885,8 @@ def command_plan(args: argparse.Namespace) -> int:
     plan["manual"] = manual
     plan["previous_state"] = previous.to_json() if previous else None
     try:
-        found = _plan_history(repo, pr, policy.bot_login)
+        if found is None:
+            found = _plan_history(repo, pr, policy.bot_login)
     except edits.EditStateError as exc:
         print(f"review-verdict: error: {exc}", file=sys.stderr)
         return 2
@@ -1108,7 +1128,31 @@ def _metadata_since(
     return projected
 
 
+def _ambiguous_scope(policy: Policy, record: Mapping[str, Any] | None) -> bool:
+    held = (record or {}).get("derived")
+    return held is not None and derived.recorded_entry(policy.evidence.derived_paths, held) is None
+
+
+def _plan_exemption(plan: dict[str, Any], policy: Policy, found: protocol.History) -> None:
+    if _ambiguous_scope(policy, found.latest):
+        plan.update(decision=HOLD, decision_reason="payload scope hold: the prior decision requires a fresh review")
+    else:
+        plan.update(decision=SUCCESS, decision_reason=status_text.EXEMPT_SUCCESS_DESCRIPTION)
+
+
+def _omitted_payloads(found: protocol.History) -> set[str]:
+    return {path for record in found.records if (held := record.get("derived")) for path in held["paths"]}
+
+
+def _returning_payloads(files: Sequence[ChangedFile], found: protocol.History) -> set[str]:
+    omitted = _omitted_payloads(found)
+    return {item.path for item in files if omitted.intersection(item.paths)}
+
+
 def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: RoundInputs, matchers: Matchers) -> int:
+    requested = derived.requested(policy.evidence.validated_additions, inputs.files)
+    if requested:
+        plan["scope_requested"] = True
     lock_record, hold_reason = _local_lock_verification(plan, policy, inputs)
     if hold_reason is not None:
         plan.update({"decision": HOLD, "decision_reason": hold_reason})
@@ -1132,7 +1176,16 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
             }
         )
         return _finish_plan(out_dir, plan)
-    requested = derived.requested(policy.evidence.validated_additions, inputs.files)
+    latest = inputs.found.latest or {}
+    recorded = latest.get("derived")
+    strike_count = max(protocol.strikes(inputs.found.records), inputs.previous_strikes)
+    if requested and latest.get("decision") == DO_NOT_SHIP and strike_count < policy.protocol.max_do_not_ship:
+        plan.update(
+            decision=HOLD,
+            decision_reason="payload scope hold: after DO NOT SHIP, a full review is required; the prior record"
+            " does not retain all findings and the scoped review would omit current payload",
+        )
+        return _finish_plan(out_dir, plan)
     eligible = (
         _validated_scope(requested, policy, inputs, matchers) if requested else _derived_eligibility(policy, inputs)
     )
@@ -1142,11 +1195,17 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
             decision_reason="payload scope hold: the change does not fit exactly one trusted scope with reviewable metadata",
         )
         return _finish_plan(out_dir, plan)
-    recorded = (inputs.found.latest or {}).get("derived")
-    latest = inputs.found.latest or {}
-    anchored = eligible is not None and any(
-        derived.data_anchored(str(item.get("file", "")), str(item.get("title", "")), eligible.paths, eligible.home)
-        for item in latest.get("open_defects", ())
+    omitted = _omitted_payloads(inputs.found)
+    prior_findings = latest.get("open_defects", ())
+    unread = set(eligible.paths) if eligible is not None else set()
+    homes = (eligible.home,) if eligible is not None else ()
+    if isinstance(eligible, derived.ValidatedEligible):
+        unread.update(omitted.difference(eligible.required))
+        homes = eligible.entry.reviewed
+    anchored = any(
+        derived.data_anchored(str(item.get("file", "")), str(item.get("title", "")), unread, home)
+        for item in prior_findings
+        for home in homes
     )
     if isinstance(eligible, derived.ValidatedEligible):
         if anchored:
@@ -1168,12 +1227,48 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     elif eligible is not None and (
         anchored
         or (recorded is not None and recorded["digest"] != eligible.entry.digest())
+        or _ambiguous_scope(policy, latest)
         or latest.get("decision") in (DO_NOT_SHIP, protocol.REFUSED)
         or (recorded is None and latest.get("open_defects"))
     ):
         eligible = None
-    if not requested and any(item.get("derived") for item in inputs.found.records):
-        inputs = replace(inputs, since_diff=_metadata_since(inputs.since_diff, [item.path for item in inputs.files]))
+    restored: set[str] = set()
+    if not requested and omitted:
+        if eligible is None or recorded is None or recorded["digest"] != eligible.entry.digest():
+            restored = {item.path for item in inputs.files if omitted.intersection(item.paths)}
+            historical_only = omitted.difference(path for item in inputs.files for path in item.paths)
+            if any(
+                derived.data_anchored(str(item.get("file", "")), str(item.get("title", "")), historical_only, "")
+                for item in prior_findings
+            ):
+                plan.update(
+                    decision=HOLD,
+                    decision_reason="payload scope hold: an open finding refers to previously omitted historical payload",
+                )
+                return _finish_plan(out_dir, plan)
+            if restored:
+                eligible = None
+                modes = {state.new_path: state.new_mode for state in inputs.states or ()}
+                patch = inputs.full_diff or ""
+                if (
+                    not restored <= hunk_index(patch).keys()
+                    or any(modes.get(path) != REGULAR_MODE for path in restored)
+                    or restored & binary_files(patch)
+                ):
+                    plan.update(
+                        decision=HOLD,
+                        decision_reason="payload scope hold: previously omitted current files lack a reviewable full patch",
+                    )
+                    return _finish_plan(out_dir, plan)
+        # Follow-ups must not stage historical payloads, even when those paths
+        # are now being restored as required reads in the current full patch.
+        inputs = replace(
+            inputs,
+            in_scope=inputs.in_scope | restored,
+            since_diff=_metadata_since(
+                inputs.since_diff, [item.path for item in inputs.files if not omitted.intersection(item.paths)]
+            ),
+        )
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
         if isinstance(eligible, derived.Eligible):
@@ -1183,7 +1278,11 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     )
     derived_digest = eligible.entry.digest() if eligible is not None else None
     found = inputs.found
-    strike_count = max(protocol.strikes(found.records), inputs.previous_strikes)
+    fresh_scope = (
+        latest.get("decision") in (protocol.SHIP, protocol.SHIP_WITH_FIXES)
+        and strike_count < policy.protocol.max_do_not_ship
+        and (bool(requested) or (recorded is not None and recorded["digest"] != derived_digest) or bool(restored))
+    )
     step = _protocol_round(
         plan,
         policy,
@@ -1196,6 +1295,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         manual=inputs.manual,
         derived_digest=derived_digest,
     )
+    initial_step = step
     threads, comments, step = _dispute_step(
         plan,
         policy,
@@ -1209,18 +1309,31 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.base_changed_at,
         inputs.base_change_unreadable,
         inputs.disputes,
+        check_refresh=fresh_scope and latest.get("head_sha") == plan["head_sha"],
         derived_digest=derived_digest,
     )
-    if (
-        (requested or recorded is not None)
-        and latest.get("decision") in (protocol.SHIP, protocol.SHIP_WITH_FIXES)
-        and step.kind in (protocol.FIRST, protocol.CARRY, protocol.REPOST, protocol.SKIP)
-        and strike_count < policy.protocol.max_do_not_ship
-        and (requested or recorded["digest"] != derived_digest)
-    ):
-        step = _protocol_round(
-            plan, policy, found, scoped, inputs.states, strike_count, fresh_scope=True, derived_digest=derived_digest
-        )
+    # A dispute result, including its terminal SKIP, owns the unchanged-patch
+    # decision. Refreshing scope cannot turn it into an ordinary follow-up.
+    if fresh_scope and step is initial_step:
+        if prior_findings and (
+            latest.get("head_sha") == plan["head_sha"] or latest.get("patch_digest") == plan["protocol"]["patch_digest"]
+        ):
+            plan.update(
+                decision=HOLD,
+                decision_reason="payload scope hold: open findings on an unchanged patch need a dispute or a patch change",
+            )
+            return _finish_plan(out_dir, plan)
+        if step.kind in (protocol.FIRST, protocol.CARRY, protocol.REPOST, protocol.SKIP):
+            step = _protocol_round(
+                plan,
+                policy,
+                found,
+                scoped,
+                inputs.states,
+                strike_count,
+                fresh_scope=True,
+                derived_digest=derived_digest,
+            )
     settled = _settled_round(out_dir, plan, policy, step, found, inputs.deferred, inputs.marked)
     if settled is not None:
         return settled
@@ -1279,6 +1392,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.pool_blocks,
         matchers,
         eligible=eligible,
+        restored=restored,
     )
     plan["added_lines"] = _added_ranges(inputs.full_diff)
     plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
@@ -1549,11 +1663,12 @@ def _plan_review(
     matchers: Matchers,
     *,
     eligible: derived.Eligible | derived.ValidatedEligible | None = None,
+    restored: Collection[str] = (),
 ) -> None:
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
     changed = [item for item in scoped if follow_up and step.changed is not None and item.path in step.changed]
-    partial = follow_up and 0 < len(changed) < len(scoped) and eligible is None
+    partial = follow_up and 0 < len(changed) < len(scoped) and eligible is None and not restored
     diff_text = full_diff
     if partial and full_diff is not None:
         diff_text = select_files(full_diff, frozenset(path for item in changed for path in item.paths))
@@ -1594,6 +1709,7 @@ def _plan_review(
                         for item in reviewed_now
                         if item.path in set(evidence_files) and any(_protected(path) for path in item.paths)
                     ),
+                    *restored,
                     *(eligible.required if eligible is not None else ()),
                 }
             ),

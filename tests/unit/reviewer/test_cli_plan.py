@@ -384,7 +384,38 @@ def test_exempt_only_pr_posts_success_without_reviewers(monkeypatch: pytest.Monk
     assert values["decision"] == "success" and values["post"] == "true"
     assert plan["chain"] == [] and plan["scope_paths"] == [] and plan["gate_paths"] == []
     assert plan["decision_reason"] == "only exempt paths changed"
+    assert "scope_requested" not in plan
     assert not (tmp_path / "plan" / "diff.patch").exists()
+
+
+def test_exempt_only_pr_needs_review_when_it_still_contains_previously_omitted_payload(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = "docs/bundle.json"
+    diff = f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+new\n"
+    fake = FakeGitHub(_pull(), [{"filename": path, "additions": 1, "deletions": 1, "status": "modified"}], diff=diff)
+    prev = _record(diff, protocol.SHIP, derived={"entry": "payload", "digest": "b" * 64, "paths": [path]})
+    fake.reviews = [_review(prev)]
+    _, values, plan = _plan(monkeypatch, tmp_path, fake)
+    assert values["decision"] == cli.REVIEW and plan["scope"] == "full"
+    assert plan["evidence_files"] == plan["evidence_protected_files"] == [path]
+
+
+def test_exempt_only_pr_cannot_reuse_an_ambiguous_same_head_clearance(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeGitHub(_pull(), [{"filename": "docs/notes.md", "additions": 1, "deletions": 0}])
+    prior = _record(
+        "",
+        protocol.SHIP,
+        head_sha=HEAD,
+        derived={"entry": "payload", "digest": "b" * 64, "paths": ["docs/bundle.json"]},
+    )
+    fake.reviews = [_review(prior, commit_id=HEAD)]
+    _, values, plan = _plan(monkeypatch, tmp_path, fake)
+    assert values["decision"] == cli.HOLD
+    assert "requires a fresh review" in plan["decision_reason"]
+    assert "repost" not in plan and not (tmp_path / "plan" / "diff.patch").exists()
 
 
 def test_docs_only_pr_posts_success_without_reviewers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

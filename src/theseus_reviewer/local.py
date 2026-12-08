@@ -45,7 +45,7 @@ from .commands import LOOPBACK_PROXY
 from .gitmodes import REGULAR_MODE
 from .matchers import load_matchers
 from .policy import Policy, PolicyError, load_policy, parse_policy
-from .status_text import EXEMPT_SUCCESS_DESCRIPTION, SEP, SHIP_LABEL, VALIDATED_NOTE
+from .status_text import SEP, SHIP_LABEL, VALIDATED_NOTE
 from .verdict import DO_NOT_SHIP, Finding
 
 BLOCKING_SEVERITIES = ("Critical", "High")
@@ -361,6 +361,8 @@ class LocalEnvironment:
         plan.update({"base_sha": base, "base_ref": self.base_ref.removeprefix("origin/"), "head_sha": self.head})
         files = changed_files(self.root, base, self.head)
         payload = bool(derived.requested(policy.evidence.validated_additions, files))
+        if payload:
+            plan["scope_requested"] = True
         if not files:
             plan["decision_reason"] = f"no committed changes against {self.base_ref}"
             return cli._finish_plan(out_dir, plan)
@@ -369,10 +371,6 @@ class LocalEnvironment:
         plan["scope_paths"] = list(scope.paths)
         plan["gate_paths"] = list(scope.gate_paths)
         plan["scope_reasons"] = list(scope.reasons)
-        if not scope.soundness and not payload:
-            plan["decision"] = cli.SUCCESS
-            plan["decision_reason"] = EXEMPT_SUCCESS_DESCRIPTION
-            return cli._finish_plan(out_dir, plan)
         plan["manual"] = False
         plan["previous_state"] = None
         found = protocol.History()
@@ -395,6 +393,10 @@ class LocalEnvironment:
             if found.error is not None:
                 plan.update({"decision": cli.HOLD, "decision_reason": found.error})
                 return cli._finish_plan(out_dir, plan)
+        if not scope.soundness and not payload and not cli._returning_payloads(files, found):
+            cli._plan_exemption(plan, policy, found)
+            return cli._finish_plan(out_dir, plan)
+        if pr is not None:
             base_changed = cli._base_changed_at(self.repo, pr)
         states = file_states(self.root, base, self.head)
         local = not found.records
