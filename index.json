@@ -280,7 +280,7 @@
         "review-large-passive-payloads"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "dropped",
       "title": "Publish the reviewed Theseus release with bounded passive-data review"
     },
     "retire-canaries-for-removed-discovery-20261205": {
