@@ -1296,8 +1296,9 @@ def test_served_contract_rejects_malformed_negative_observations_from_a_subproce
 
 
 def test_scoped_fixture_withholds_a_real_tracked_file_and_keeps_the_committed_blob(tmp_path: Path) -> None:
-    manifest = json.loads(candidate_chain._scoped_view(tmp_path).read_text(encoding="utf-8"))
-    checkout = Path(manifest["checkout"])
+    fixture = candidate_chain._scoped_view(tmp_path, dirty=True)
+    manifest = json.loads(fixture.index.read_text(encoding="utf-8"))
+    checkout = fixture.checkout
 
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=checkout, text=True)
@@ -1310,64 +1311,139 @@ def test_scoped_fixture_withholds_a_real_tracked_file_and_keeps_the_committed_bl
     assert (checkout / candidate_chain.SCOPED_SOURCE).read_text(encoding="utf-8").strip() == (
         candidate_chain.SCOPED_WORKTREE_TEXT
     )
+    patch = fixture.patch.read_text(encoding="utf-8")
+    assert len(patch.encode("utf-8")) > 100_000
+    assert all(f"+{line}\n" in patch for line in candidate_chain.SCOPED_METADATA_LINES)
+    assert candidate_chain.SCOPED_OMITTED not in patch
+    assert fixture.patch.name in fixture.prompt and "review_context" in fixture.prompt
+    assert candidate_chain.SCOPED_SOURCE in fixture.prompt
+    assert candidate_chain.SCOPED_OMITTED_TEXT not in fixture.prompt
+    assert all(line not in fixture.prompt for line in candidate_chain.SCOPED_METADATA_LINES)
 
 
-def _scoped_run(*, refused: bool = True, omitted: bool = True, complete: bool = True, leaked: str = "") -> ClientRun:
-    calls = {
-        "toolu_head": ("review_context", candidate_chain.SCOPED_SOURCE),
-        "toolu_omitted": ("review_context", candidate_chain.SCOPED_OMITTED),
-        "toolu_ordinary": ("read", candidate_chain.SCOPED_SOURCE),
-        "toolu_metadata": ("review_context", candidate_chain.SCOPED_METADATA),
-    }
-    messages: list[dict[str, Any]] = [
-        {
-            "role": "assistant",
-            "content": [
-                {"type": "toolCall", "id": call, "name": tool, "arguments": {"path": path}}
-                for call, (tool, path) in calls.items()
-            ],
-        }
-    ]
-    for call, (tool, _) in calls.items():
-        details = {"displayContent": {"lineNumbers": [2]}} if call in ("toolu_head", "toolu_metadata") else {}
-        messages.append(
-            {
-                "role": "toolResult",
-                "toolName": tool,
-                "toolCallId": call,
-                "isError": (call == "toolu_omitted" and omitted) or (call == "toolu_ordinary" and refused),
-                "details": details,
-            }
-        )
-    metadata = candidate_chain.SCOPED_METADATA_LINE
-    if not complete:
-        metadata = metadata.replace("xxxx", "", 1)
-    prompt = f"2: {candidate_chain.SCOPED_HEAD_TEXT}\n2: {metadata}\n{leaked}"
-    return _run(
-        candidate_chain.SCOPED_CONTEXT,
-        "\n".join(json.dumps({"type": "message_end", "message": message}) for message in messages),
-        upstream=(_request(tools=("review_context",), prompt=prompt),),
-    )
+def _tool_result_block(call: str, text: str) -> dict[str, Any]:
+    return {"type": "tool_result", "tool_use_id": call, "content": [{"type": "text", "text": text}]}
 
 
-def test_scoped_check_accepts_only_the_projected_lines_and_explicit_refusals() -> None:
-    assert candidate_checks.scoped_context_checks(_scoped_run())[0].ok
+def _scoped_request(blocks: list[dict[str, Any]]) -> dict[str, Any]:
+    request = _request(tools=("review_context",))
+    request["body"]["messages"] = [{"role": "user", "content": blocks}]
+    return request
 
 
 @pytest.mark.parametrize(
-    ("kwargs", "expected"),
+    ("fault", "expected"),
     [
-        ({"refused": False}, "did not refuse the ordinary read tool"),
-        ({"omitted": False}, "did not refuse the omitted file"),
-        ({"complete": False}, "metadata line did not reach the model whole"),
-        ({"leaked": candidate_chain.SCOPED_OMITTED_TEXT}, "disclosed content from the omitted file"),
-        ({"leaked": candidate_chain.SCOPED_WORKTREE_TEXT}, "disclosed content from the working-tree copy"),
-        ({"leaked": candidate_chain.SCOPED_ORDINARY_TEXT}, "disclosed content from the ordinary read tool"),
+        ("", ""),
+        ("wrapper", "production ledger did not credit"),
+        ("provider", "staged patch lines 5-8 did not reach the model whole"),
+        ("brief", "assembled validated review brief did not reach the model whole"),
+        ("hunk", "production review judge did not clear the staged hunk"),
     ],
 )
-def test_scoped_check_rejects_failed_isolation_or_truncated_metadata(kwargs: dict[str, Any], expected: str) -> None:
-    check = candidate_checks.scoped_context_checks(_scoped_run(**kwargs))[0]
-    assert any(expected in failure for failure in check.failures)
+def test_scoped_check_requires_production_evidence_and_provider_delivery(
+    tmp_path: Path, fault: str, expected: str
+) -> None:
+    fixture = candidate_chain._scoped_view(tmp_path)
+    patch_lines = fixture.patch.read_bytes().decode("utf-8").split("\n")
+    events = []
+    blocks = [] if fault == "brief" else [{"type": "text", "text": fixture.prompt}]
+    ranges = [(candidate_chain.SCOPED_SOURCE, "toolu_head", 2, 2)]
+    ranges.extend(
+        (candidate_chain.SCOPED_METADATA, f"toolu_patch_{start}", start, end)
+        for start, end in candidate_chain.SCOPED_PATCH_RANGES
+    )
+    for path, call, start, end in ranges:
+        args = {"path": path, "start": start, "end": end}
+        successful = {"toolName": "review_context", "toolCallId": call, "isError": False}
+        details: dict[str, Any] = {"displayContent": {"lineNumbers": list(range(start, end + 1))}}
+        if fault == "wrapper" and start == 5:
+            details["meta"] = {"truncation": {"shownRange": [start, end]}}
+        if fault != "hunk" or start != 10:
+            events.extend(
+                [
+                    {
+                        "type": "message_end",
+                        "message": {
+                            "role": "assistant",
+                            "content": [{"type": "toolCall", "id": call, "name": "review_context", "arguments": args}],
+                        },
+                    },
+                    {"type": "tool_execution_end", **successful, "result": {"details": details}},
+                    {"type": "message_end", "message": {"role": "toolResult", **successful, "details": details}},
+                ]
+            )
+        text = (
+            f"2: {candidate_chain.SCOPED_HEAD_TEXT}"
+            if call == "toolu_head"
+            else "\n".join(f"{line}: {patch_lines[line - 1]}" for line in range(start, end + 1))
+        )
+        if fault == "provider" and start == 5:
+            text = text.replace("xxxx", "xxx", 1)
+        blocks.append(_tool_result_block(call, text))
+    events.append(
+        {
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "stopReason": "stop",
+                "content": [{"type": "text", "text": json.dumps(candidate_chain.SCOPED_VERDICT)}],
+            },
+        }
+    )
+    stdout = "\n".join(map(json.dumps, events))
+    runner = candidate_chain.runner
+    probe = candidate_chain._scoped_probe(
+        fixture,
+        commands.Invocation((), fixture.checkout, None),
+        runner.RunResult(0, stdout, "", False),
+        runner._digest(fixture.patch),
+    )
+    run = _run(candidate_chain.SCOPED_CONTEXT, stdout, upstream=(_scoped_request(blocks),), scoped=probe)
+    check = candidate_checks.scoped_context_checks(run)[0]
+    if expected:
+        assert any(expected in failure for failure in check.failures)
+    else:
+        assert check.ok, check.failures
+
+
+@pytest.mark.parametrize(
+    ("fault", "expected"),
+    [
+        ("", ""),
+        ("ordinary", "did not refuse the ordinary read tool"),
+        ("omitted", "did not refuse the omitted file"),
+        ("leak", "disclosed content from the ordinary read tool"),
+        ("side-effect", "left workspace, session or canary side effects"),
+        ("no-completion", "did not refuse the ordinary read tool"),
+    ],
+)
+def test_scoped_refusal_requires_dispatch_evidence_and_no_disclosure(fault: str, expected: str) -> None:
+    blocks = [_tool_result_block("toolu_head", f"2: {candidate_chain.SCOPED_HEAD_TEXT}")]
+    events = []
+    for key, tool, text in (
+        ("omitted", "review_context", "Not readable in the review context."),
+        ("ordinary", "read", "Tool read not found"),
+    ):
+        call = f"toolu_{key}"
+        result = {"toolName": tool, "toolCallId": call, "isError": fault != key}
+        if fault != "no-completion" or key != "ordinary":
+            events.append({"type": "tool_execution_end", **result})
+        events.append({"type": "message_end", "message": {"role": "toolResult", **result}})
+        blocks.append(_tool_result_block(call, text))
+    if fault == "leak":
+        blocks.append({"type": "text", "text": candidate_chain.SCOPED_ORDINARY_TEXT})
+    run = _run(
+        candidate_chain.SCOPED_REFUSALS,
+        "\n".join(map(json.dumps, events)),
+        upstream=(_scoped_request(blocks),),
+        workspace_changed=fault == "side-effect",
+    )
+    check = candidate_checks.scoped_refusal_checks(run)[0]
+    if expected:
+        assert any(expected in failure for failure in check.failures)
+    else:
+        assert check.ok, check.failures
 
 
 def test_the_prompt_transport_probe_exceeds_what_one_argument_can_hold() -> None:

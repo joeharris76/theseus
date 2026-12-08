@@ -166,8 +166,8 @@ def _live_checks(
         with chain_factory(binary, workdir / "chain", config_text) as chain:
             runs = {scenario.name: chain.run(scenario) for scenario in SCENARIOS}
             if omp_pin.version_key(version) >= SCOPED_CONTEXT_SINCE:
-                scenario = candidate_chain.SCOPED_SCENARIO
-                runs[scenario.name] = chain.run(scenario)
+                for scenario in (candidate_chain.SCOPED_SCENARIO, candidate_chain.SCOPED_REFUSALS_SCENARIO):
+                    runs[scenario.name] = chain.run(scenario)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         return [Check("live-chain", (1, 12), (f"the loopback chain could not run: {exc}",))], {}
     if capture is not None:

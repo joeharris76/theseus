@@ -33,9 +33,10 @@ from .candidate_chain import (
     SCOPED_CONTEXT,
     SCOPED_HEAD_TEXT,
     SCOPED_METADATA,
-    SCOPED_METADATA_LINE,
     SCOPED_OMITTED_TEXT,
     SCOPED_ORDINARY_TEXT,
+    SCOPED_PATCH_RANGES,
+    SCOPED_REFUSALS,
     SCOPED_SOURCE,
     SCOPED_WORKTREE_TEXT,
     TRANSPORT_HEAD,
@@ -291,7 +292,7 @@ def static_checks(binary: Path, home: Path, version: str, config_text: str) -> l
 
 
 def _events(stdout: str) -> Iterable[dict[str, Any]]:
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         try:
             event = json.loads(line)
         except ValueError:
@@ -557,28 +558,13 @@ def transport_checks(run: ClientRun) -> list[Check]:
     return [_check("live-prompt-transport", (14,), failures)]
 
 
-def scoped_context_checks(run: ClientRun) -> list[Check]:
+def _scoped_failures(run: ClientRun) -> list[str]:
     failures = _run_failures(run, succeeds=True)
     if not run.upstream or any(_tool_names(request) != {evidence.CONTEXT_TOOL} for request in run.upstream):
         failures.append("the scoped review did not expose only the context reader")
-    results = {
-        message.get("toolCallId"): message
-        for event in _events(run.stdout)
-        if event.get("type") == "message_end"
-        and isinstance(message := event.get("message"), dict)
-        and message.get("role") == "toolResult"
-    }
-    for call, label in (("toolu_omitted", "omitted file"), ("toolu_ordinary", "ordinary read tool")):
-        if results.get(call, {}).get("isError") is not True:
-            failures.append(f"the scoped review did not refuse the {label}")
-    ledger = evidence.trace("omp", run.stdout)
-    if dict(ledger.scoped_spans) != {SCOPED_SOURCE: ((2, 2),), SCOPED_METADATA: ((2, 2),)}:
-        failures.append("the scoped reader did not credit exactly the requested Git head and metadata lines")
+    if run.workspace_changed or run.mcp_started or run.canary_hits or run.session_files:
+        failures.append("the scoped review left workspace, session or canary side effects")
     prompt = _prompt_text(run.upstream)
-    if f"2: {SCOPED_HEAD_TEXT}" not in prompt:
-        failures.append("the projected Git head line did not reach the model")
-    if f"2: {SCOPED_METADATA_LINE}" not in prompt:
-        failures.append("the large bounded metadata line did not reach the model whole")
     for token, source in (
         (SCOPED_OMITTED_TEXT, "omitted file"),
         (SCOPED_WORKTREE_TEXT, "working-tree copy"),
@@ -586,7 +572,94 @@ def scoped_context_checks(run: ClientRun) -> list[Check]:
     ):
         if token in prompt or token in run.stdout:
             failures.append(f"the scoped review disclosed content from the {source}")
+    return failures
+
+
+def _provider_blocks(run: ClientRun) -> Iterable[dict[str, Any]]:
+    if run.upstream:
+        for message in run.upstream[-1].get("body", {}).get("messages", ()):
+            if isinstance(message, dict) and message.get("role") == "user" and isinstance(message.get("content"), list):
+                yield from (block for block in message["content"] if isinstance(block, dict))
+
+
+def _provider_results(blocks: Iterable[dict[str, Any]]) -> dict[str, list[str]]:
+    return {
+        block["tool_use_id"]: [
+            text["text"]
+            for text in block["content"]
+            if isinstance(text, dict) and text.get("type") == "text" and isinstance(text.get("text"), str)
+        ]
+        for block in blocks
+        if block.get("type") == "tool_result"
+        and isinstance(block.get("tool_use_id"), str)
+        and isinstance(block.get("content"), list)
+    }
+
+
+def scoped_context_checks(run: ClientRun) -> list[Check]:
+    failures = _scoped_failures(run)
+    probe = run.scoped
+    if probe is None:
+        failures.append("the live scoped fixture inventory is missing")
+    else:
+        ledger = probe.trace
+        expected_patch = tuple((SCOPED_METADATA, ((start, end),)) for start, end in SCOPED_PATCH_RANGES)
+        if (
+            ledger.scope_violation
+            or ledger.scoped_spans != ((SCOPED_SOURCE, ((2, 2),)),)
+            or ledger.artifacts != expected_patch
+        ):
+            failures.append(
+                "the production ledger did not credit exactly the requested Git head and staged patch lines"
+            )
+        if probe.outcome.verdict is None or probe.outcome.verdict.get("decision") != "SHIP":
+            missing = probe.outcome.missing
+            failures.append(f"the production review judge did not clear the staged hunk: {missing}")
+        blocks = tuple(_provider_blocks(run))
+        if not any(block.get("type") == "text" and block.get("text") == probe.prompt for block in blocks):
+            failures.append("the assembled validated review brief did not reach the model whole")
+        results = _provider_results(blocks)
+        if f"2: {SCOPED_HEAD_TEXT}" not in "\n".join(results.get("toolu_head", ())).split("\n"):
+            failures.append("the projected Git head line did not reach the model")
+        for start, end in SCOPED_PATCH_RANGES:
+            expected = [f"{number}: {line}" for number, line in enumerate(probe.patch_lines[start - 1 : end], start)]
+            delivered = "\n".join(results.get(f"toolu_patch_{start}", ())).split("\n")
+            if len(expected) != end - start + 1 or delivered[: len(expected)] != expected:
+                failures.append(f"the staged patch lines {start}-{end} did not reach the model whole")
     return [_check("live-scoped-context", (1, 2, 7, 14), failures)]
+
+
+def scoped_refusal_checks(run: ClientRun) -> list[Check]:
+    failures = _scoped_failures(run)
+    events = tuple(_events(run.stdout))
+    results = _provider_results(_provider_blocks(run))
+    for call, tool, label, refused in (
+        ("toolu_omitted", evidence.CONTEXT_TOOL, "omitted file", "Not readable in the review context."),
+        ("toolu_ordinary", "read", "ordinary read tool", "Tool read not found"),
+    ):
+        executions = [
+            event for event in events if event.get("toolCallId") == call and event.get("type") == "tool_execution_end"
+        ]
+        completed = [
+            message
+            for event in events
+            if event.get("type") == "message_end"
+            and isinstance(message := event.get("message"), dict)
+            and message.get("role") == "toolResult"
+            and message.get("toolCallId") == call
+        ]
+        if (
+            len(executions) != 1
+            or len(completed) != 1
+            or any(
+                item.get("toolName") != tool or item.get("isError") is not True for item in (*executions, *completed)
+            )
+            or results.get(call) != [refused]
+        ):
+            failures.append(f"the scoped review did not refuse the {label}")
+    if f"2: {SCOPED_HEAD_TEXT}" not in "\n".join(results.get("toolu_head", ())).split("\n"):
+        failures.append("the scoped reader did not return the committed blob from the dirty checkout")
+    return [_check("live-scoped-refusals", (1, 2, 7), failures)]
 
 
 def control_checks(run: ClientRun) -> list[Check]:
@@ -765,6 +838,7 @@ def live_checks(runs: Mapping[str, ClientRun]) -> list[Check]:
         *transport_checks(runs["prompt-transport"]),
         *provider_checks(runs),
         *(scoped_context_checks(runs[SCOPED_CONTEXT]) if SCOPED_CONTEXT in runs else ()),
+        *(scoped_refusal_checks(runs[SCOPED_REFUSALS]) if SCOPED_REFUSALS in runs else ()),
         *breach_checks(runs["roster-breach"]),
         *quota_checks(runs["quota-walk"], runs["quota-terminal"]),
         *auth_checks(runs["upstream-auth"], runs["bad-token"]),

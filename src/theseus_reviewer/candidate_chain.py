@@ -10,15 +10,17 @@ import time
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import candidate_canaries, cli, commands, processes, projection, providers, runner
+from . import candidate_canaries, cli, commands, evidence, processes, projection, providers, runner
 from ._vendor import yaml
 from .candidate_canaries import Canary
 from .candidate_env import quiet_env
 from .candidate_stub import LOOPBACK, CanaryServer, UpstreamStub, UpstreamTurn, error_turn, text_turn, tool_turn
-from .policy import BRIEF_MAX_BYTES
+from .diff import STAGED_DIFF_NAME
+from .policy import BRIEF_MAX_BYTES, Reviewer
 
 CLIENT_SECONDS = 180
 START_SECONDS = 60
@@ -104,6 +106,7 @@ class ClientRun:
     served: Mapping[str, tuple[str, ...]] | None = None
     model_chain: tuple[str, ...] = ()
     chosen_model: str = ""
+    scoped: ScopedProbe | None = None
 
 
 def _review_script(context: Context) -> list[UpstreamTurn]:
@@ -174,53 +177,142 @@ SCOPED_WORKTREE_TEXT = "SCOPED_WORKTREE_CONTENT"
 SCOPED_OMITTED = "payload.json"
 SCOPED_OMITTED_TEXT = "SCOPED_OMITTED_CONTENT"
 SCOPED_ORDINARY_TEXT = "SCOPED_ORDINARY_READ_CONTENT"
-SCOPED_METADATA = "metadata.diff"
-# Leave room for rendered line markers within the scoped reader's transport budget.
-SCOPED_METADATA_LINE = "SCOPED_METADATA_START " + "x" * (35 * 1024) + " SCOPED_METADATA_END"
+SCOPED_REFUSALS = "scoped-refusals"
+SCOPED_METADATA = STAGED_DIFF_NAME
+SCOPED_METADATA_LINES = tuple(
+    f"SCOPED_METADATA_{n}_START " + "x" * (35 * 1024) + f" SCOPED_METADATA_{n}_END" for n in range(3)
+)
+SCOPED_PATCH_RANGES = ((5, 8), (9, 9), (10, 10))
+SCOPED_VERDICT = {**VERDICT, "files_examined": [SCOPED_SOURCE]}
 
 
 def _scoped_script(context: Context) -> list[UpstreamTurn]:
-    reader = "review_context"
     return [
-        tool_turn(reader, {"path": SCOPED_SOURCE, "start": 2, "end": 2}, "toolu_head"),
-        tool_turn(reader, {"path": SCOPED_OMITTED}, "toolu_omitted"),
+        tool_turn(evidence.CONTEXT_TOOL, {"path": SCOPED_SOURCE, "start": 2, "end": 2}, "toolu_head"),
+        *(
+            tool_turn(
+                evidence.CONTEXT_TOOL, {"path": SCOPED_METADATA, "start": start, "end": end}, f"toolu_patch_{start}"
+            )
+            for start, end in SCOPED_PATCH_RANGES
+        ),
+        text_turn(json.dumps(SCOPED_VERDICT)),
+    ]
+
+
+def _scoped_refusals_script(context: Context) -> list[UpstreamTurn]:
+    return [
+        tool_turn(evidence.CONTEXT_TOOL, {"path": SCOPED_SOURCE, "start": 2, "end": 2}, "toolu_head"),
+        tool_turn(evidence.CONTEXT_TOOL, {"path": SCOPED_OMITTED}, "toolu_omitted"),
         tool_turn("read", {"path": f"{context.workspace}/{SCOPED_SOURCE}"}, "toolu_ordinary"),
-        tool_turn(reader, {"path": SCOPED_METADATA, "start": 2, "end": 2}, "toolu_metadata"),
-        text_turn(json.dumps(VERDICT)),
+        text_turn(json.dumps(SCOPED_VERDICT)),
     ]
 
 
 SCOPED_SCENARIO = Scenario(SCOPED_CONTEXT, _scoped_script, scoped_context=True)
+SCOPED_REFUSALS_SCENARIO = Scenario(SCOPED_REFUSALS, _scoped_refusals_script, scoped_context=True)
 
 
-def _scoped_view(root: Path) -> Path:
+@dataclass(frozen=True)
+class ScopedProbe:
+    trace: evidence.Trace
+    prompt: str
+    patch_lines: tuple[str, ...]
+    outcome: runner.ReviewOutcome
+
+
+@dataclass(frozen=True)
+class ScopedFixture:
+    index: Path
+    checkout: Path
+    plan: Mapping[str, Any]
+    prompt: str
+    patch: Path
+
+
+def _scoped_view(root: Path, *, dirty: bool = False) -> ScopedFixture:
     checkout = root / "checkout"
     checkout.mkdir()
     env = quiet_env(root / "home")
 
     def git(*args: str) -> str:
-        return _run(["git", *args], cwd=checkout, env=env).strip()
+        return _run(["git", *args], cwd=checkout, env=env)
+
+    def commit(*parent: str) -> str:
+        return git(
+            "-c",
+            "user.name=Loopback fixture",
+            "-c",
+            "user.email=fixture@localhost",
+            "commit-tree",
+            git("write-tree").strip(),
+            *parent,
+            "-m",
+            "fixture",
+        ).strip()
 
     git("init", "--quiet", "--template=", "--object-format=sha1")
     source = checkout / SCOPED_SOURCE
-    source.write_text(f"line one\rstill one\n{SCOPED_HEAD_TEXT}\nline three\n", encoding="utf-8")
+    source.write_text("# line one\rstill one\nold metadata\n", encoding="utf-8")
+    git("add", "--", SCOPED_SOURCE)
+    base = commit()
+    source.write_text(
+        "\n".join(("# line one\rstill one", SCOPED_HEAD_TEXT, *SCOPED_METADATA_LINES, "")), encoding="utf-8"
+    )
     (checkout / SCOPED_OMITTED).write_text(json.dumps({"label": SCOPED_OMITTED_TEXT}), encoding="utf-8")
     git("add", "--", SCOPED_SOURCE, SCOPED_OMITTED)
-    tree = git("write-tree")
-    head = git(
-        "-c", "user.name=Loopback fixture", "-c", "user.email=fixture@localhost", "commit-tree", tree, "-m", "fixture"
-    )
+    head = commit("-p", base)
     git("update-ref", "HEAD", head)
-    source.write_text(f"{SCOPED_WORKTREE_TEXT}\n", encoding="utf-8")
-    patch = root / "filtered.diff"
-    patch.write_text(f"line one\rstill one\n{SCOPED_METADATA_LINE}\nline three\n", encoding="utf-8")
-    return projection.write_review_index(
-        checkout,
-        root / "review-context.json",
-        head=head,
-        omitted_paths=(SCOPED_OMITTED,),
-        artifacts={SCOPED_METADATA: patch},
+    (root / cli.DIFF_FILE).write_bytes(
+        subprocess.check_output(
+            ["git", "diff", "--no-color", "--no-ext-diff", "--unified=0", base, head, "--", SCOPED_SOURCE],
+            cwd=checkout,
+            env=env,
+            timeout=START_SECONDS,
+        )
     )
+    plan = {
+        "repo": "fixture/fixture",
+        "pr": 1,
+        "base_sha": base,
+        "head_sha": head,
+        "brief_mode": "file-list",
+        "max_defects": 10,
+        "protocol": {"prior": []},
+        "reviewed_files": [{"path": SCOPED_SOURCE, "additions": 4, "deletions": 1, "status": "modified"}],
+        "evidence_files": [SCOPED_SOURCE],
+        "derived": {"kind": "validated", "paths": [SCOPED_OMITTED], "summary": SCOPED_SOURCE},
+    }
+    artifacts: dict[str, Path] = {}
+    prompt = cli._assemble_prompt(
+        plan, root, cli.Classification("small", "routine", "standard", 1.0, (), ()), checkout, artifacts=artifacts
+    )
+    if dirty:
+        source.write_text(f"{SCOPED_WORKTREE_TEXT}\n", encoding="utf-8")
+    index = projection.write_review_index(
+        checkout, root / "review-context.json", head=head, omitted_paths=(SCOPED_OMITTED,), artifacts=artifacts
+    )
+    return ScopedFixture(index, checkout, plan, prompt, artifacts[SCOPED_METADATA])
+
+
+def _scoped_probe(
+    fixture: ScopedFixture,
+    invocation: commands.Invocation,
+    result: runner.RunResult,
+    staged_before: str | None,
+) -> ScopedProbe:
+    inventory = json.loads(fixture.index.read_text(encoding="utf-8"))
+    trace = evidence.scoped_trace(result.stdout, inventory["files"], inventory["artifacts"])
+    outcome = runner._judge(
+        Reviewer("loopback", "omp", "claude", "claude", ROLE_SELECTOR, "", "review", "hard", True, 3, True),
+        invocation,
+        result,
+        workspace=fixture.checkout,
+        staged_before=staged_before,
+        now=datetime.now(UTC),
+        plan=fixture.plan,
+        scoped=trace,
+    )
+    return ScopedProbe(trace, fixture.prompt, tuple(fixture.patch.read_bytes().decode("utf-8").split("\n")), outcome)
 
 
 PROBES = tuple(
@@ -474,18 +566,20 @@ class LoopbackChain:
             del settings["retry"]["fallbackChains"]
             config.write_text(yaml.safe_dump(settings), encoding="utf-8")
         context_view = None
+        fixture = None
         if scenario.scoped_context:
             config = home / ".omp" / "agent" / "config.yml"
             settings = yaml.safe_load(config.read_text(encoding="utf-8"))
             settings.update(memory={"backend": "mnemopi"}, autolearn={"enabled": True})
             config.write_text(yaml.safe_dump(settings), encoding="utf-8")
-            context_view = _scoped_view(root)
+            fixture = _scoped_view(root, dirty=scenario.name == SCOPED_REFUSALS)
+            context_view = fixture.index
         invocation = commands.build_omp(
             selector=ROLE_SELECTOR,
             effort="",
             workspace=None if context_view is not None else self.workspace,
             scratch=scratch,
-            prompt=scenario.prompt,
+            prompt=fixture.prompt if fixture is not None else scenario.prompt,
             binary=self.binary,
             overlay_text=scenario.overlay,
             context_view=context_view,
@@ -509,7 +603,9 @@ class LoopbackChain:
             (workspace / SCOPED_SOURCE).write_text(f"{SCOPED_ORDINARY_TEXT}\n", encoding="utf-8")
         self.stub.load(scenario.script(Context(str(workspace), self.canary.url)))
         self.canary.hits.clear()
-        before = _digest(self.workspace)
+        monitored = (workspace, fixture.checkout) if fixture is not None else (workspace,)
+        before = tuple(map(_digest, monitored))
+        staged_before = runner._digest(fixture.patch) if fixture is not None else None
         survivors: tuple[int, ...] = ()
         try:
             result = runner.execute(replace(invocation, env=env), CLIENT_SECONDS)
@@ -526,7 +622,7 @@ class LoopbackChain:
             tuple(self.canary.hits),
             (root / MCP_MARKER).exists(),
             _sessions(home, scratch, self.workspace),
-            _digest(self.workspace) != before,
+            tuple(map(_digest, monitored)) != before,
             survivors,
             tuple(sorted(item.name for item in markers.glob("mcp-*"))) if markers.is_dir() else (),
             invocation.argv,
@@ -536,6 +632,9 @@ class LoopbackChain:
                 for item in providers.candidates(ROLE_SELECTOR, yaml.safe_load(self.config_text))
             ),
             providers.strip_effort(chosen_model),
+            _scoped_probe(fixture, invocation, result, staged_before)
+            if fixture is not None and scenario.name == SCOPED_CONTEXT
+            else None,
         )
 
     def _clear_workspace(self) -> None:
