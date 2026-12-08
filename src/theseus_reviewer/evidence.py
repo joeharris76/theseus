@@ -42,6 +42,9 @@ OMP_NO_MATCHES = "No matches found"
 CITATION_PREFIX = "Citation not found in the head commit"
 _LINE_CITATION = re.compile(r":(?P<line>\d+)")
 _REPRO_CITATION = re.compile(r"(?i)\brepro\s*:[^\S\n]*")
+_DELIMITED_CITATION = re.compile(r"(?<!`)(?P<fence>`+)(?!`)(?P<body>[^\n]*?)(?<!`)(?P=fence)(?!`)")
+_REPRO_PREFIX = re.compile(r"(?i)\brepro\s*:[^\S\n]*$")
+_DISPATCH_EVENTS = ("tool_execution_start", "tool_execution_update", "tool_execution_end")
 _CITATION_OPENERS = frozenset("([{<\"'`,;=*>|")
 _CITATION_CLOSERS = frozenset(",;:)]}>\"'`!?")
 UNVERIFIED_WITHDRAWAL = (
@@ -69,14 +72,18 @@ class Trace:
     scope_violation: bool = False
 
 
-def _events(stdout: str) -> Iterable[dict]:
-    for line in stdout.splitlines():
+def _events(stdout: str, *, strict: bool = False) -> Iterable[dict]:
+    for line in stdout.split("\n"):
+        if not line.strip():
+            continue
         try:
             event = json.loads(line)
         except ValueError:
-            continue
+            event = None
         if isinstance(event, dict):
             yield event
+        elif strict:
+            yield {}
 
 
 def _completed_messages(stdout: str) -> Iterable[dict]:
@@ -275,47 +282,78 @@ def _omp_reads(stdout: str) -> Trace:
 
 
 def scoped_trace(stdout: str, files: Collection[str], artifacts: Collection[str]) -> Trace:
-    """Credit only the reader's completed results against the inventory it was given."""
-    calls: dict[str, tuple[str, bool]] = {}
+    calls: dict[str, tuple[str, dict]] = {}
+    active: set[str] = set()
+    ended: dict[str, bool] = {}
+    violation = Trace(scoped=True, scope_violation=True)
     heads: list[tuple[str, Ranges]] = []
     patches: list[tuple[str, Ranges]] = []
     ledger: list[tuple[str, Ranges, bool, bool]] = []
     failed = 0
-    for event in _events(stdout):
-        completed = event.get("type") == "message_end"
+    for event in _events(stdout, strict=True):
+        if not isinstance(kind := event.get("type"), str):
+            return violation
+        completed = kind == "message_end"
         message = event.get("message") if completed else event
         if not isinstance(message, dict):
-            continue
+            return violation
         if completed and message.get("role") == "assistant" and isinstance(message.get("content"), list):
             for block in message["content"]:
                 if not isinstance(block, dict) or block.get("type") != "toolCall":
                     continue
                 call_id, args = block.get("id"), block.get("arguments")
-                if block.get("name") != CONTEXT_TOOL or not isinstance(call_id, str):
-                    continue
-                if isinstance(args, dict) and isinstance(args.get("path"), str):
-                    calls[call_id] = (args["path"], "start" not in args and "end" not in args)
+                if not isinstance(call_id, str) or call_id in calls or not isinstance(args, dict):
+                    return violation
+                name = block.get("name")
+                if not isinstance(name, str):
+                    return violation
+                calls[call_id] = (name, args)
             continue
-        if not ((completed and message.get("role") == "toolResult") or event.get("type") == "tool_execution_end"):
-            continue
-        if message.get("isError") is not False:
-            failed += int(completed)
+        if not ((completed and message.get("role") == "toolResult") or kind in _DISPATCH_EVENTS):
             continue
         call_id = message.get("toolCallId")
         call = calls.get(call_id) if isinstance(call_id, str) else None
-        if message.get("toolName") != CONTEXT_TOOL or call is None:
-            return Trace(scoped=True, scope_violation=True)
-        path, listing = call
+        if call is None or call[0] != CONTEXT_TOOL or message.get("toolName") != CONTEXT_TOOL:
+            return violation
+        args = call[1]
+        path = args.get("path")
+        if not isinstance(path, str):
+            return violation
+        if kind == "tool_execution_start":
+            if call_id in active or call_id in ended or message.get("args") != args:
+                return violation
+            active.add(call_id)
+            continue
+        if kind == "tool_execution_update":
+            if call_id not in active:
+                return violation
+            continue
+        status = message.get("isError")
+        if not isinstance(status, bool):
+            return violation
+        if kind == "tool_execution_end":
+            if call_id not in active:
+                return violation
+            active.remove(call_id)
+            ended[call_id] = status
+        else:
+            if call_id in active or ended.pop(call_id, status) != status:
+                return violation
+            del calls[call_id]
+        if status:
+            failed += int(completed)
+            continue
         if path not in files and path not in artifacts:
             result = message if completed else message.get("result")
             detail = result.get("details") if isinstance(result, dict) else None
             if (
-                listing
+                "start" not in args
+                and "end" not in args
                 and not _returned_ranges(detail)
                 and (path == "." or any(name.startswith(f"{path}/") for names in (files, artifacts) for name in names))
             ):
                 continue
-            return Trace(scoped=True, scope_violation=True)
+            return violation
         if completed:
             details = message.get("details")
             meta = details.get("meta") if isinstance(details, dict) else None
@@ -326,13 +364,15 @@ def scoped_trace(stdout: str, files: Collection[str], artifacts: Collection[str]
             if outcome.ranges:
                 (heads if path in files else patches).append((path, outcome.ranges))
                 ledger.append((path, outcome.ranges, outcome.truncated, False))
+    if calls:
+        return violation
     return Trace(failed=failed, ledger=tuple(ledger), scoped_spans=tuple(heads), scoped=True, artifacts=tuple(patches))
 
 
 def compacted(harness: str, stdout: str) -> bool:
     if harness != "omp":
         return False
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         if COMPACTION_EVENT not in line:
             continue
         try:
@@ -498,19 +538,38 @@ def _citation_error(finding: Finding, workspace: Path) -> str | None:
     return None
 
 
-def _cited_path(candidate: str, exact: bool = False) -> str | None:
-    cited = candidate if exact else candidate.removeprefix("./")
+def _cited_path(candidate: str) -> str | None:
+    cited = candidate.removeprefix("./")
     return cited if valid_path(cited) else None
 
 
+def _delimited_citations(evidence: str) -> Iterable[tuple[str, bool]]:
+    for match in _DELIMITED_CITATION.finditer(evidence):
+        line_start = evidence.rfind("\n", 0, match.start()) + 1
+        yield match["body"], bool(_REPRO_PREFIX.search(evidence, line_start, match.start()))
+
+
 def _line_citations(evidence: str, *, exact: bool = False) -> Iterable[tuple[str, int]]:
+    if exact:
+        for citation, repro in _delimited_citations(evidence):
+            path, separator, line = citation.rpartition(":")
+            if (
+                not repro
+                and separator
+                and valid_path(path)
+                and 0 < len(line) <= 10
+                and line.isascii()
+                and line.isdigit()
+            ):
+                yield path, int(line)
+        return
     for match in _LINE_CITATION.finditer(evidence or ""):
         start = evidence.rfind("\n", 0, match.start()) + 1
         head = evidence[max(start, match.start() - MAX_PATH - 2) : match.start()]
         for index, char in enumerate(head):
             if index and not (head[index - 1].isspace() or head[index - 1] in _CITATION_OPENERS):
                 continue
-            cited = _cited_path(head[index:], exact)
+            cited = _cited_path(head[index:])
             if cited is not None:
                 yield cited, int(match.group("line"))
 
@@ -523,13 +582,18 @@ def _path_ends(following: str) -> bool:
 
 
 def _repro_citations(evidence: str, *, exact: bool = False) -> Iterable[str]:
+    if exact:
+        for citation, repro in _delimited_citations(evidence):
+            if repro and valid_path(citation):
+                yield citation
+        return
     for match in _REPRO_CITATION.finditer(evidence or ""):
         rest = evidence[match.end() :].split("\n", 1)[0][:MAX_PATH]
         for end in range(1, len(rest) + 1):
             following = rest[end : end + 2]
             if following and not _path_ends(following):
                 continue
-            cited = _cited_path(rest[:end], exact)
+            cited = _cited_path(rest[:end])
             if cited is not None:
                 yield cited
 
@@ -544,7 +608,7 @@ def _returned_line(read: Returned, workspace: Path, cited: str, line: int, *, ex
     )
 
 
-def _withdrawal_verified(evidence: str, workspace: Path, read: Returned, *, exact: bool) -> bool:
+def _withdrawal_verified(evidence: str, workspace: Path, read: Returned, *, exact: bool = False) -> bool:
     for cited, line in _line_citations(evidence, exact=exact):
         if line < 1 or not _returned_line(read, workspace, cited, line, exact=exact):
             continue
@@ -563,7 +627,7 @@ def withdrawal_cited(evidence_text: str | None, read: Returned | None = None) ->
     )
 
 
-def _repro_verified(evidence: str, workspace: Path, read: Returned, *, exact: bool) -> bool:
+def _repro_verified(evidence: str, workspace: Path, read: Returned, *, exact: bool = False) -> bool:
     root = os.path.realpath(workspace)
     for cited in _repro_citations(evidence, exact=exact):
         if exact:
@@ -705,7 +769,9 @@ def check(
                 return Gap(f"the verdict would ship but {coverage.reason(report)}", report.files, report.unseen)
     if brief_mode == INLINE:
         return None
-    examined = {relative(path, workspace) for path in verdict.files_examined}
+    examined = (
+        set(verdict.files_examined) if run.scoped else {relative(path, workspace) for path in verdict.files_examined}
+    )
     missing = [path for path in needed if path not in examined]
     if missing:
         return Gap(f"the verdict would ship but did not examine {_shown(missing)}", tuple(missing))

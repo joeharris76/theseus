@@ -162,11 +162,12 @@ def _unparsed(harness: str, output: str, fallback: str) -> str:
     return absence.unparsed(text, _credentials()) if text.strip() else fallback
 
 
-def _event(line: str) -> Any:
+def _event(line: str) -> dict[str, Any] | None:
     try:
-        return json.loads(line)
+        event = json.loads(line)
     except ValueError:
-        return line
+        return None
+    return event if isinstance(event, dict) else None
 
 
 def _streaming(event: Any) -> bool:
@@ -213,7 +214,7 @@ def _terminal(stdout: str, secrets: tuple[str, ...]) -> dict[str, Any] | None:
 def capture(reviewer: Reviewer, result: RunResult, *, scoped: evidence.Trace | None = None) -> dict[str, Any]:
     secrets = _credentials()
     stdout = result.stdout if reviewer.harness == "omp" else ""
-    parsed = [_event(line) for line in stdout.splitlines() if line.strip()]
+    parsed = [event for line in stdout.split("\n") if line.strip() if (event := _event(line)) is not None]
     events = [event for event in parsed if not _streaming(event)]
     return redaction_check.redact(
         {

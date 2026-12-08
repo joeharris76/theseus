@@ -72,23 +72,24 @@ def _envelope(payload: object) -> str:
     )
 
 
-def _reads(*paths: str, tool: str = "read", is_error: bool = False, count: int = 1) -> str:
+def _reads(*paths: str, tool: str = "read", is_error: bool = False, count: int = 1, text: str = "x") -> str:
     lines = []
     for index, path in enumerate(paths):
         call = {"type": "toolCall", "id": f"r{index}", "name": tool, "arguments": {"path": path}}
         lines.append(json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [call]}}))
         shown = {
             "totalLines": count,
-            "displayContent": {"text": "x", "startLine": 1, "lineNumbers": list(range(1, count + 1))},
+            "displayContent": {"text": text, "startLine": 1, "lineNumbers": list(range(1, count + 1))},
         }
         result = {
             "role": "toolResult",
             "toolCallId": f"r{index}",
             "toolName": tool,
             "isError": is_error,
+            "content": [{"type": "text", "text": text}],
             "details": shown,
         }
-        lines.append(json.dumps({"type": "message_end", "message": result}))
+        lines.append(json.dumps({"type": "message_end", "message": result}, ensure_ascii=False))
     return "\n".join(lines)
 
 
@@ -184,23 +185,30 @@ def test_projected_review_requires_read_and_disposition(
 
 @skip_on_windows
 @pytest.mark.parametrize(
-    ("tool", "path", "refused"),
+    ("tool", "path", "is_error", "accepted"),
     [
-        ("read", "a.txt", False),
-        ("bash", "unused", False),
-        ("review_context", "bulk.json", False),
-        ("review_context", "./a.txt", False),
-        ("review_context", runner.STAGED_DIFF_NAME, False),
-        ("bash", "unused", True),
+        ("read", "a.txt", False, False),
+        ("bash", "unused", False, False),
+        ("review_context", "bulk.json", False, False),
+        ("review_context", "./a.txt", False, False),
+        ("review_context", runner.STAGED_DIFF_NAME, False, False),
+        ("read", "a.txt", True, False),
+        ("review_context", "bulk.json", True, True),
     ],
 )
-def test_scoped_review_distinguishes_successful_scope_breaches_from_refusals(
-    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, path: str, refused: bool
+def test_scoped_review_allows_errors_only_from_the_authorized_reader(
+    policy: Policy,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    path: str,
+    is_error: bool,
+    accepted: bool,
 ) -> None:
     workspace, head = _workspace(tmp_path, {"bulk.json": b"omitted\n"})
     stdout = "\n".join(
         [
-            _reads(path, tool=tool, is_error=refused),
+            _reads(path, tool=tool, is_error=is_error),
             _reads("a.txt", tool="review_context"),
             _envelope(json.dumps(VERDICT)),
         ]
@@ -210,13 +218,51 @@ def test_scoped_review_distinguishes_successful_scope_breaches_from_refusals(
         policy, tmp_path, workspace, head, brief_mode="file-list", required=("a.txt",), omitted=("bulk.json",)
     )
     assert outcome.capture is not None and outcome.capture["scoped"] is True
-    if refused:
+    if accepted:
         assert outcome.verdict is not None and outcome.verdict["decision"] == "SHIP"
         assert [entry["path"] for entry in outcome.capture["reads"]] == ["a.txt"]
     else:
         assert outcome.verdict is None and outcome.missing is not None
         assert outcome.missing.kind == absence.INVALID and "outside the scoped context" in outcome.missing.detail
         assert outcome.capture["reads"] == []
+
+
+@skip_on_windows
+@pytest.mark.parametrize("separator", ["\u0085", "\u2028"])
+def test_scoped_unicode_read_counts_without_disclosing_tool_output(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, separator: str
+) -> None:
+    path = "metadata:42"
+    line = f"inventory marker{separator}second inventory marker"
+    workspace, head = _workspace(tmp_path, {path: (line + "\n").encode(), "bulk.json": b"omitted\n"})
+    verdict = {**VERDICT, "files_examined": [path]}
+    read = _reads(path, tool="review_context", text=line)
+    call, completed = read.split("\n")
+    result = json.loads(completed)["message"]
+    lifecycle = {"toolCallId": result["toolCallId"], "toolName": result["toolName"]}
+    start = json.dumps({"type": "tool_execution_start", "args": {"path": path}, **lifecycle})
+    end = json.dumps(
+        {"type": "tool_execution_end", "isError": False, "result": result, **lifecycle},
+        ensure_ascii=False,
+    )
+    stdout = "\n".join((call, start, end, completed, _envelope(json.dumps(verdict))))
+    _fake_omp(tmp_path, monkeypatch, f"print({stdout!r})")
+    outcome = _review(
+        policy, tmp_path, workspace, head, brief_mode="file-list", required=(path,), omitted=("bulk.json",)
+    )
+    assert outcome.verdict is not None and outcome.verdict["decision"] == "SHIP"
+    assert outcome.capture is not None
+    assert outcome.capture["reads"] == [{"path": path, "lines": [[1, 1]], "truncated": False, "elided": False}]
+    serialized = json.dumps(outcome.capture)
+    assert "inventory marker" not in serialized
+    assert "tool output withheld" in serialized
+
+
+def test_capture_drops_unparsed_or_non_event_records(policy: Policy) -> None:
+    result = runner.RunResult(0, '{"type":"message_end","not readable\n"unframed tool text"\n', "", False)
+    captured = runner.capture(replace(policy.reviewers["small"], harness="omp"), result)
+    assert "not readable" not in json.dumps(captured)
+    assert "unframed tool text" not in json.dumps(captured)
 
 
 @skip_on_windows

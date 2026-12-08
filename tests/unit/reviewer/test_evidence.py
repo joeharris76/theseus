@@ -768,11 +768,14 @@ def test_mark_citations_keeps_a_withdrawal_with_a_head_commit_citation(tmp_path:
 @pytest.mark.parametrize(
     ("citation", "expected"),
     [
-        ("pkg/a.py:2", "withdrawn"),
-        ("pkg/a.py:7", "not_fixed"),
-        ("pkg/alias.py:2", "not_fixed"),
-        ("./pkg/a.py:2", "not_fixed"),
-        (f"{STAGED_DIFF_NAME}:2", "not_fixed"),
+        ("`pkg/a.py:2`", "withdrawn"),
+        ("`pkg/old a.py:2`", "not_fixed"),
+        ("`old pkg/a.py:2`", "not_fixed"),
+        ("`pkg/a.py:7`", "not_fixed"),
+        ("`pkg/alias.py:2`", "not_fixed"),
+        ("`./pkg/a.py:2`", "not_fixed"),
+        (f"`{STAGED_DIFF_NAME}:2`", "not_fixed"),
+        ("`pkg/old a.py:2` and `pkg/a.py:2`", "withdrawn"),
     ],
 )
 def test_scoped_withdrawals_require_exact_returned_head_blob_lines(
@@ -793,9 +796,46 @@ def test_scoped_withdrawals_require_exact_returned_head_blob_lines(
     assert marked.prior_defects[0].status == expected
 
 
-def test_scoped_tool_execution_end_invalidates_even_without_a_completed_result() -> None:
-    event = {"type": "tool_execution_end", "toolCallId": "x", "toolName": "bash", "isError": False}
-    assert scoped_trace(json.dumps(event), {"a.py"}, ()).scope_violation
+@pytest.mark.parametrize(
+    ("read_path", "citation", "expected"),
+    [
+        ("checks/regression.py", "repro: `checks/regression.py` now passes", "fixed"),
+        ("checks/regression old.py", "repro: `checks/regression old.py` now passes", "fixed"),
+        ("checks/regression", "repro: `checks/regression old.py` now passes", "not_fixed"),
+        ("checks/regression", "repro: checks/regression old.py", "not_fixed"),
+    ],
+)
+def test_scoped_disputed_fixes_require_the_whole_delimited_reproduction(
+    tmp_path: Path, read_path: str, citation: str, expected: str
+) -> None:
+    run = scoped_trace(_tool_events("review_context", read_path, is_error=False), {read_path}, ())
+    verdict = replace(_verdict(), prior_defects=(PriorDefect("D1", "fixed", citation, "", True),))
+    marked = mark_citations(verdict, tmp_path, ("D1",), returned(run, tmp_path, head_only=True), exact=True)
+    assert marked.prior_defects[0].status == expected
+
+
+def test_scoped_withdrawal_accepts_the_exact_spaced_path(tmp_path: Path) -> None:
+    path = "old pkg/a.py"
+    run = scoped_trace(_tool_events("review_context", path, is_error=False), {path}, ())
+    verdict = _withdrawn_verdict(f"Never a defect: `{path}:2`", (path,))
+    marked = mark_citations(verdict, tmp_path, read=returned(run, tmp_path), exact=True)
+    assert marked.prior_defects[0].status == "withdrawn"
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "tool_execution_start", "args": {"path": "report.txt"}},
+        {"type": "tool_execution_end", "isError": False},
+        {"type": "tool_execution_end", "isError": True},
+        {"type": "tool_execution_end"},
+    ],
+)
+def test_scoped_unapproved_dispatch_is_invalid_regardless_of_status(event: dict[str, object]) -> None:
+    call, _ = _tool_events("read", "report.txt", is_error=True).splitlines()
+    dispatch = json.dumps({**event, "toolCallId": "c1", "toolName": "read"})
+    valid = _tool_events("review_context", "a.py", is_error=False, call_id="scoped")
+    assert scoped_trace(f"{call}\n{dispatch}\n{valid}", {"a.py"}, ()).scope_violation
 
 
 def test_scoped_reader_credits_neither_a_refusal_nor_wrapper_truncated_lines(tmp_path: Path) -> None:
