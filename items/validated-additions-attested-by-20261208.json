@@ -5,6 +5,7 @@
     "Existing summary-only and full-review tests pass unchanged; required CI green.",
     "Release published with two identical wheel URLs and SHA256SUMS; BenchBox promotion is tracked in BenchBox."
   ],
+  "closing_note": "Merged as #161 (db8316d) with hosted SHIP and an independent fresh-context SHIP at 2d4a4b8; full suite 5,963 passed. Released as v0.3.3 (#163, merge 4d27931): wheel sha256 0de85669…8432, both URLs verified; PROVENANCE source hash f093d7ce…7d5f.",
   "description": "Smallest replacement for #159: a validated_additions entry may declare attested_by (one line naming the consumer's required check, as derived_paths does) instead of verifier. Same semantics as summary-only review: the reviewer gets metadata and code diffs, the added JSON payload diffs are omitted from the brief, no receipt lookups, and gate/verdict text states plainly what it relied on (decision 0001 rule 5). Ship as a reviewed PR, then a release per RELEASING.md. Owner whole-diff review waived 2026-12-08 (record in PR body). Guardrails: no weakening or bypass of status/review/hold rules; no new secrets; no stand-in or adjudication by an agent; commit as Joe Harris <joeharris76@gmail.com> with no agent trailers; explicit-path staging; never use Google/Antigravity/Gemini in any form.",
   "sessions": [
     {
@@ -22,6 +23,15 @@
       "generation": "bfdbc9c14d184d3fbcad563a83742831",
       "op": "take",
       "op_id": "5484cf93906b42799117cbde20f669ca",
+      "session_id": "1f49715ae1574e5d896b72857a55a8b3"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1",
+      "at": "2026-12-08T18:45:53Z",
+      "client": "omp-coding-agent",
+      "generation": "bfdbc9c14d184d3fbcad563a83742831",
+      "op": "finish",
+      "op_id": "19918b45992e43b1a560608041631392",
       "session_id": "1f49715ae1574e5d896b72857a55a8b3"
     }
   ]

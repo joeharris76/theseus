@@ -497,15 +497,10 @@
       "title": "Commit the tracker config so agents find Theseus's todo-state store"
     },
     "validated-additions-attested-by-20261208": {
-      "claim": {
-        "expires_at": "2026-12-09T18:45:47Z",
-        "generation": "bfdbc9c14d184d3fbcad563a83742831",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Let a validated_additions entry name a consumer-attested check instead of a verifier receipt"
     }
   },
