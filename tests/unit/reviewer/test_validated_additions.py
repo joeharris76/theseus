@@ -861,6 +861,13 @@ def test_an_older_valid_run_is_found_behind_an_untrusted_newer_one() -> None:
     assert isinstance(_prove(fake), dict)
 
 
+@pytest.mark.parametrize("conclusion", ["cancelled", "failure", "skipped", None])
+def test_the_current_verifier_cannot_be_replaced_by_an_older_green_run(conclusion: str | None) -> None:
+    fake = Github()
+    fake.runs = [{**fake.run, "id": 100, "conclusion": conclusion}, fake.run]
+    assert _prove(fake) == "run 100: not a successful completed run"
+
+
 def test_a_newer_run_for_an_older_head_is_skipped() -> None:
     fake = Github()
     fake.runs = [{**fake.run, "id": 100, "head_sha": BASE}, fake.run]

@@ -153,7 +153,7 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
     try:
         listing = api.get_json(
             f"repos/{subject.repo}/actions/workflows/{workflow}/runs"
-            f"?event={TRUSTED_EVENT}&status=success&branch={branch}&per_page={RUNS_SEEN}"
+            f"?event={TRUSTED_EVENT}&branch={branch}&head_sha={subject.head}&per_page={RUNS_SEEN}"
         )
         runs = [run for run in (listing.get("workflow_runs") or [])[:RUNS_SEEN] if isinstance(run, dict)]
         refusals: list[str] = []
@@ -181,6 +181,14 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
                 return refusal
             if refusal is not None:
                 refusals.append(f"run {run.get('id')}: {refusal}")
+                if (
+                    run.get("event") == TRUSTED_EVENT
+                    and run.get("head_sha") == subject.head
+                    and run.get("head_branch") == subject.head_ref
+                    and _text(run.get("path")).split("@", 1)[0] == verifier.workflow
+                ):
+                    # Never replace a failed or unbound current observation with an older green one.
+                    return refusals[-1]
         if not runs:
             return f"no successful {TRUSTED_EVENT} run of {verifier.workflow} for branch {subject.head_ref}"
         return "; ".join(refusals[:3])
