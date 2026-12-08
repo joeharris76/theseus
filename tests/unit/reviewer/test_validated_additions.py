@@ -277,6 +277,48 @@ def test_bulk_bytes_do_not_use_the_metadata_budget(tmp_path: Path, monkeypatch: 
     assert cli.INLINE_BRIEF_MAX_BYTES < len(diff.encode()) < cli.BRIEF_MAX_BYTES
     assert "omitted_payload_sentinel" not in diff
     assert all(f"new metadata for {path}" in diff for path in REVIEWED)
+    checkout = tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", "--template=", str(checkout)], check=True)
+    artifacts: dict[str, Path] = {}
+    brief = cli._assemble_prompt(
+        plan, tmp_path, Classification("small", "routine", "standard", 1.0, (), ()), checkout, artifacts=artifacts
+    )
+    assert cli.STAGED_DIFF_NAME in brief
+    assert artifacts[cli.STAGED_DIFF_NAME].read_text(encoding="utf-8") == diff
+
+
+@pytest.mark.parametrize("offset", (-1, 0))
+def test_validated_review_holds_on_an_unreadable_metadata_deletion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, offset: int
+) -> None:
+    scenario = Scenario()
+    # The diff's deletion marker is one byte; an exact-limit line is readable.
+    line = "é" * (cli.SCOPED_LINE_MAX_BYTES // 2 + offset) + "x"
+    original = _diff(INVENTORY)
+    replaced = original.replace("+1,2", "+1,1").replace(f" old {INVENTORY}", f"-{line}")
+    scenario.diff = scenario.diff.replace(original, replaced)
+    plan = _plan(scenario, _policy(), tmp_path, monkeypatch)
+    if offset < 0:
+        assert plan["decision"] == "review"
+    else:
+        assert plan["decision"] == "hold"
+        assert "validated review patch has a line larger than 36864 bytes" in plan["decision_reason"]
+
+
+@pytest.mark.parametrize("content", (None, "\n"))
+def test_validated_review_requires_the_current_patch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str | None
+) -> None:
+    plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch)
+    patch = tmp_path / cli.DIFF_FILE
+    if content is None:
+        patch.unlink()
+    else:
+        patch.write_text(content, encoding="utf-8")
+    checkout = tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", "--template=", str(checkout)], check=True)
+    with pytest.raises(cli.DiffNotStagedError, match="could not be staged"):
+        cli._assemble_prompt(plan, tmp_path, Classification("small", "routine", "standard", 1.0, (), ()), checkout)
 
 
 def test_without_a_proof_the_change_is_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

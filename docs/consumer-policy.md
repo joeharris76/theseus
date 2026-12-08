@@ -140,6 +140,9 @@ The reusable `review.yml` has a `health` job that runs only on the caller's `sch
 
 The brief mode is chosen at plan time from the rendered brief, not from byte counts of its parts. The plan renders the inline candidate and the file-list candidate with every template (the largest result counts), the worst-case retry note that marks every required file, the prior defects and the disputes, and adds the largest the per-file priority slot can be. The mode is `inline` when the diff is complete and has no opaque file and that rendering fits 100000 bytes, else `file-list` when that fits the 400000-byte bound, else `oversize` (pending with a split instruction, no attempt spent). Because the classification is not known at plan time, the measured size is an upper bound on the brief the review job renders. The recorded load counts the brief of the chosen mode without the retry marks.
 
+Validated additions use `file-list` even when the diff fits inline. The reader returns complete lines up to 36 KiB each, below omp's tool output limit. If a line in the filtered review patch is longer, the review stays pending without spending an attempt. Wrap the metadata before requesting another review.
+An offline coverage audit reports a validated attempt as undetermined when it cannot reconstruct its exact filtered patch.
+
 omp receives the brief on standard input from a private file in the scratch directory that is removed when the run ends; the command line carries no prompt. The omp candidate check (contract row 14) proves, against the candidate build, that a token placed only on standard input reaches the model request, that the command line does not carry it, and that a prompt as large as the brief bound (400000 bytes), which no single argument could hold, arrives as one unchanged request body.
 
 ## Review capacity

@@ -87,6 +87,20 @@ def test_refuses_unsafe_or_colliding_artifact_names(checkout: tuple[Path, Path, 
         )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="these literal Git paths are not valid Windows filenames")
+def test_indexes_literal_tracked_names(checkout: tuple[Path, Path, str]) -> None:
+    _, raw, _ = checkout
+    names = ("metadata:42", "notes\\literal")
+    for name in names:
+        (raw / name).write_text(name, encoding="utf-8")
+    _git(raw, "add", "--", *names)
+    _git(raw, "commit", "-qm", "literal names")
+    head = _git(raw, "rev-parse", "HEAD")
+    manifest = write_review_index(raw, raw / "index.json", head=head, omitted_paths=())
+    indexed = json.loads(manifest.read_bytes())["files"]
+    assert {name: indexed[name] for name in names} == {name: _git(raw, "rev-parse", f"HEAD:{name}") for name in names}
+
+
 def test_refuses_mismatched_head(checkout: tuple[Path, Path, str]) -> None:
     _, raw, _ = checkout
     with pytest.raises(ProjectionError, match="not at the reviewed head"):

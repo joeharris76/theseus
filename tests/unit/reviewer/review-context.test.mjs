@@ -15,7 +15,7 @@ test("review_context reads only literal indexed paths and credits complete LF li
   try {
     git(["init", "-q"]);
     const ordinary = blob("one\rstill one\n\nthree");
-    const longLine = "x".repeat(400_000);
+    const longLine = "x".repeat(36_864);
     git(["replace", ordinary, blob("replacement\n")]);
     const patch = path.join(checkout, "patch");
     const link = path.join(checkout, "link");
@@ -23,7 +23,7 @@ test("review_context reads only literal indexed paths and credits complete LF li
     symlinkSync(patch, link);
     writeFileSync(manifest, JSON.stringify({
       checkout,
-      files: { ["__proto__"]: ordinary, "dir/a:b\\c": ordinary, "long": blob(`${longLine}\nextra\n`),
+      files: { ["__proto__"]: ordinary, "dir/a:b\\c": ordinary, "long": blob(`${longLine}\n${longLine}\n`),
         "oversized": blob(`${longLine}x\n`) },
       artifacts: { "file.patch": patch, "symlink.patch": link },
     }));

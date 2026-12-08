@@ -316,7 +316,7 @@ def test_a_forced_fixed_stays_invalid_instead_of_counting_toward_escalation(
     }
     monkeypatch.setattr(runner, "_git", lambda *a: "")
     monkeypatch.setattr(runner, "parse_output", lambda *a: payload)
-    monkeypatch.setattr(runner.evidence, "mark_citations", lambda verdict, *a: verdict)
+    monkeypatch.setattr(runner.evidence, "mark_citations", lambda verdict, *a, **k: verdict)
     monkeypatch.setattr(runner.evidence, "check", lambda *a, **k: None)
     monkeypatch.setattr(runner, "omp_stream_without_answer", lambda *a: False)
     outcome = runner._judge(

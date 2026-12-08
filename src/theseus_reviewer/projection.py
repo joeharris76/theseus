@@ -51,7 +51,6 @@ def _blobs(checkout: Path, env: Mapping[str, str], head: str, omitted: Collectio
         if mode in (b"100644", b"100755"):
             path = os.fsdecode(name)
             if path not in omitted:
-                _parts(path)
                 files[path] = oid.decode("ascii")
     return files
 

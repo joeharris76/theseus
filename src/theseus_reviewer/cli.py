@@ -5,6 +5,7 @@ import contextlib
 import functools
 import hashlib
 import importlib
+import io
 import json
 import os
 import re
@@ -130,6 +131,7 @@ CLASSIFICATION_FILE = "classification.json"
 DEGRADED_PREFIX = "classification degraded:"
 DIFF_FILE = "diff.patch"
 DIFF_NOT_STAGED_DETAIL = "the full pull request diff could not be staged in the workspace"
+SCOPED_LINE_MAX_BYTES = 36_864
 CAPTURE_DIR = "captures"
 SUMMARY_FILE = "summary.json"
 LEAK_DETAIL = "the reviewer's exit could not be confirmed clean"
@@ -1149,6 +1151,17 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     settled = _settled_round(out_dir, plan, policy, step, found, inputs.deferred, inputs.marked)
     if settled is not None:
         return settled
+    if derived.is_validated_plan(plan):
+        line = _oversize_scoped_line(inputs.full_diff or "")
+        if line is not None:
+            plan.update(
+                decision=HOLD,
+                decision_reason=(
+                    f"the validated review patch has a line larger than {SCOPED_LINE_MAX_BYTES} bytes "
+                    f"(patch line {line}); wrap the metadata before requesting another review"
+                ),
+            )
+            return _finish_plan(out_dir, plan)
     reason = inputs.reason_suffix
     if inputs.deferred is not None:
         reason = "dispute re-review exempt from the retry budget"
@@ -1398,6 +1411,13 @@ def _stage_since_review(plan: dict[str, Any], out_dir: Path, step: protocol.Roun
         return
     write_private(out_dir / SINCE_DIFF_FILE, text)
     plan["since_review"] = {"head": previous, "file": SINCE_DIFF_FILE}
+
+
+def _oversize_scoped_line(patch: str) -> int | None:
+    for number, line in enumerate(io.StringIO(patch), 1):
+        if len(line) > SCOPED_LINE_MAX_BYTES // 4 and len(line.removesuffix("\n").encode()) > SCOPED_LINE_MAX_BYTES:
+            return number
+    return None
 
 
 def _opaque_in_diff(diff_text: str, is_protected: Callable[[str], bool]) -> bool:
@@ -1927,7 +1947,9 @@ def _assemble_prompt(
     if not plan.get("diff_inline"):
         source = plan_dir / DIFF_FILE
         staged = runner.stage_pull_request_diff(source, workspace)
-        if staged is None and source.is_file() and source.read_text(encoding="utf-8").strip():
+        if staged is None and (
+            derived.is_validated_plan(plan) or (source.is_file() and source.read_text(encoding="utf-8").strip())
+        ):
             raise DiffNotStagedError(DIFF_NOT_STAGED_DETAIL)
     since = (
         runner.stage_pull_request_diff(plan_dir / SINCE_DIFF_FILE, workspace, SINCE_STAGED_NAME)

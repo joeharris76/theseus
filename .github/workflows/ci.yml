@@ -34,6 +34,9 @@ jobs:
       - run: uv run -- ruff check .
       - run: uv run -- ruff format --check .
       - run: uv run -- pytest --timeout=300 --durations=25
+      - name: Test the scoped review reader
+        if: matrix.python == '3.11'
+        run: node --test tests/unit/reviewer/review-context.test.mjs
 
   test-windows:
     name: test (windows, py${{ matrix.python }})

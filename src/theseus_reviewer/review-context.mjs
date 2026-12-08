@@ -4,7 +4,8 @@ import { open } from "node:fs/promises";
 import path from "node:path";
 
 const MAX_LINES = 200;
-const MAX_BYTES = 400_000;
+const MAX_LINE_BYTES = 36_864;
+const MAX_BYTES = 38_000;
 const TOOL = "review_context";
 const rejected = { isError: true, content: [{ type: "text", text: "Not readable in the review context." }] };
 const result = (text, details) => ({ content: [{ type: "text", text }], details });
@@ -41,7 +42,7 @@ async function readLines(input, start, end) {
     if (text.includes("\0")) throw new Error("not text");
     lines.push(`${number}: ${text}\n`);
     lineNumbers.push(number);
-    bytes += length + 1;
+    bytes += String(number).length + 3 + length;
     length = 0;
     fragments.length = 0;
   }
@@ -54,7 +55,9 @@ async function readLines(input, start, end) {
         const stop = lf === -1 ? chunk.length : lf;
         if (number >= start) {
           const count = stop - offset;
-          if (bytes + length + count > MAX_BYTES) return true;
+          if (length + count > MAX_LINE_BYTES || bytes + length + count + String(number).length + 3 > MAX_BYTES) {
+            return true;
+          }
           if (count) fragments.push(chunk.subarray(offset, stop));
           length += count;
           if (lf !== -1) finishLine();
