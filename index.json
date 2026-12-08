@@ -240,6 +240,13 @@
       "status": "done",
       "title": "Lock Theseus's own reviewer to 0.3.1"
     },
+    "pin-only-review-guidance-theseus-20261208": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Judge Theseus's own pin-only bump PRs on the diff and the candidate check"
+    },
     "pr-open-bypassed-by-raw-gh-pr-create-20261101": {
       "claim": null,
       "needs": [],

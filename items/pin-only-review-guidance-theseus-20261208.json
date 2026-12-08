@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Guidance merged through normal review.",
+    "Bump PR for the current omp merges through normal gates with no withdrawal or stand-in.",
+    "Theseus pin equals current omp."
+  ],
+  "description": "Theseus #158 (pin omp 19.4.8) is blocked by findings about the bump process rather than its 7-line diff. Add reviewer guidance in Theseus's own policy guidance: a pin-only diff is judged on the diff plus the recorded candidate-check result. Then re-run the bump workflow to current omp. Guardrails: no weakening or bypass of status/review/hold rules; no new secrets; no stand-in or adjudication by an agent; commit as Joe Harris <joeharris76@gmail.com> with no agent trailers; explicit-path staging; never use Google/Antigravity/Gemini in any form.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1",
+      "at": "2026-12-08T16:36:16Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "a4be28c3eca944f09a4032038cb8b0f7",
+      "session_id": "1f49715ae1574e5d896b72857a55a8b3"
+    }
+  ]
+}
