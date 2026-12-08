@@ -1036,7 +1036,7 @@ def _derived_eligibility(
         return bool(matching([path], gate_paths))
 
     found = derived.assess(policy.evidence.derived_paths, inputs.files, inputs.states, inputs.full_diff, _held)
-    if found is not None or inputs.prove is None:
+    if found is not None:
         return found
     classifier = policy.classifier
     classified = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
@@ -1047,6 +1047,10 @@ def _derived_eligibility(
     for candidate in derived.assess_validated(
         policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
     ):
+        if candidate.entry.verifier is None:
+            return candidate
+        if inputs.prove is None:
+            continue
         proof = inputs.prove(candidate.entry, candidate.paths)
         if isinstance(proof, dict):
             return candidate.with_proof(proof)
@@ -1792,14 +1796,16 @@ def compose_brief(
     unread_data = set(attested.get("paths", ()))
     hints = _retry_hints(diff_file, evidence_files, marked, unseen, worst_case_retry) if marked else {}
     files_block = (
-        f"Changed files:\n{file_list_block(reviewed, evidence_files, marked, hints, binary, attested.get('paths', ()), is_validated)}"
+        f"Changed files:\n{file_list_block(reviewed, evidence_files, marked, hints, binary, attested.get('paths', ()), is_validated, 'check' in attested)}"
         if file_list
         else f"Changed files:\n{file_listing([item for item in reviewed if item.path not in unread_data])}\n"
     )
     if attested:
         inline_data = [item for item in reviewed if item.path in unread_data] if not file_list else []
         files_block += (
-            validated_block(attested["entry"], derived.required_paths(attested), file_listing(inline_data))
+            validated_block(
+                attested["entry"], derived.required_paths(attested), file_listing(inline_data), attested.get("check")
+            )
             if is_validated
             else derived_block(attested["attested_by"], attested["summary"], file_listing(inline_data))
         )

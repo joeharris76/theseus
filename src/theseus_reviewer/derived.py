@@ -133,6 +133,19 @@ def _check_pattern(pattern: str, label: str, gate_paths: Sequence[str]) -> None:
             raise DerivedError(f"{label} {pattern!r} overlaps the gate path {gate!r}")
 
 
+def _check_attested(attested: Any, label: str) -> None:
+    if (
+        not isinstance(attested, str)
+        or not attested.strip()
+        or attested != attested.strip()
+        or len(attested) > ATTESTED_BY_MAX
+        or any(ord(char) < 32 or ord(char) == 127 for char in attested)
+    ):
+        raise DerivedError(
+            f"{label} attested_by must be one line of text without surrounding space, up to {ATTESTED_BY_MAX} characters"
+        )
+
+
 def parse_entries(raw: Any, gate_paths: Sequence[str]) -> tuple[DerivedEntry, ...]:
     if not isinstance(raw, list):
         raise DerivedError("evidence derived_paths must be a list")
@@ -165,16 +178,7 @@ def parse_entries(raw: Any, gate_paths: Sequence[str]) -> tuple[DerivedEntry, ..
         entry = DerivedEntry(name, tuple(files), summary, "")
         if entry.is_data(summary):
             raise DerivedError(f"{label} summary must not be matched by files")
-        if (
-            not isinstance(attested, str)
-            or not attested.strip()
-            or attested != attested.strip()
-            or len(attested) > ATTESTED_BY_MAX
-            or any(ord(char) < 32 or ord(char) == 127 for char in attested)
-        ):
-            raise DerivedError(
-                f"{label} attested_by must be one line of text without surrounding space, up to {ATTESTED_BY_MAX} characters"
-            )
+        _check_attested(attested, label)
         entries.append(DerivedEntry(name, tuple(files), summary, attested))
     names = [entry.name for entry in entries]
     if len(set(names)) != len(names):
@@ -182,7 +186,8 @@ def parse_entries(raw: Any, gate_paths: Sequence[str]) -> tuple[DerivedEntry, ..
     return tuple(entries)
 
 
-VALIDATED_KEYS = frozenset({"name", "added", "reviewed", "verifier"})
+VALIDATED_KEYS = frozenset({"name", "added", "reviewed", "verifier", "attested_by"})
+VALIDATED_REQUIRED = frozenset({"name", "added", "reviewed"})
 VERIFIER_KEYS = frozenset({"workflow", "artifact", "receipt"})
 REVIEWED_MAX = 8
 HEAD_PLACEHOLDER = "{head}"
@@ -207,21 +212,26 @@ class ValidatedEntry:
     name: str
     added: tuple[str, ...]
     reviewed: tuple[str, ...]
-    verifier: Verifier
+    verifier: Verifier | None = None
+    attested_by: str | None = None
 
     def digest(self) -> str:
+        body: dict[str, Any] = {
+            "kind": VALIDATED_KIND,
+            "name": self.name,
+            "added": sorted(self.added),
+            "reviewed": sorted(self.reviewed),
+        }
+        if self.verifier is not None:
+            body["verifier"] = {
+                "workflow": self.verifier.workflow,
+                "artifact": self.verifier.artifact,
+                "receipt": self.verifier.receipt,
+            }
+        if self.attested_by is not None:
+            body["attested_by"] = self.attested_by
         canonical = json.dumps(
-            {
-                "kind": VALIDATED_KIND,
-                "name": self.name,
-                "added": sorted(self.added),
-                "reviewed": sorted(self.reviewed),
-                "verifier": {
-                    "workflow": self.verifier.workflow,
-                    "artifact": self.verifier.artifact,
-                    "receipt": self.verifier.receipt,
-                },
-            },
+            body,
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=True,
@@ -251,7 +261,7 @@ class ValidatedEligible:
         return ValidatedEligible(self.entry, self.paths, self.diff, dict(proof))
 
     def to_plan(self) -> dict[str, Any]:
-        return {
+        held: dict[str, Any] = {
             "kind": VALIDATED_KIND,
             "entry": self.entry.name,
             "digest": self.entry.digest(),
@@ -259,12 +269,30 @@ class ValidatedEligible:
             "summary": self.home,
             "required": list(self.entry.reviewed),
             "attested_by": self.entry.name,
-            "proof": dict(self.proof or {}),
         }
+        if self.entry.attested_by is None:
+            return {**held, "proof": dict(self.proof or {})}
+        return {**held, "check": self.entry.attested_by}
 
 
 def required_paths(held: Mapping[str, Any]) -> list[str]:
     return list(held.get("required") or [held["summary"]])
+
+
+def _parse_verifier(verifier: Any, label: str) -> Verifier:
+    if not isinstance(verifier, Mapping):
+        raise DerivedError(f"{label} verifier must be a mapping")
+    bad = sorted(str(key) for key in set(verifier) ^ VERIFIER_KEYS)
+    if bad:
+        raise DerivedError(f"{label} verifier must have exactly the keys {sorted(VERIFIER_KEYS)}")
+    workflow, artifact, receipt = verifier["workflow"], verifier["artifact"], verifier["receipt"]
+    if not isinstance(workflow, str) or _WORKFLOW_PATH.fullmatch(workflow) is None:
+        raise DerivedError(f"{label} verifier workflow must be a .github/workflows/*.yml path")
+    if not isinstance(artifact, str) or _ARTIFACT.fullmatch(artifact) is None or artifact.count(HEAD_PLACEHOLDER) != 1:
+        raise DerivedError(f"{label} verifier artifact must hold {HEAD_PLACEHOLDER} exactly once")
+    if not isinstance(receipt, str) or _RECEIPT_FILE.fullmatch(receipt) is None:
+        raise DerivedError(f"{label} verifier receipt must be a plain .json file name")
+    return Verifier(workflow, artifact, receipt)
 
 
 def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -> tuple[ValidatedEntry, ...]:
@@ -278,10 +306,12 @@ def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -
         unknown = sorted(str(key) for key in set(item) - VALIDATED_KEYS)
         if unknown:
             raise DerivedError(f"{label} has unknown key {unknown[0]!r}; allowed keys are {sorted(VALIDATED_KEYS)}")
-        missing = sorted(VALIDATED_KEYS - set(item))
+        missing = sorted(VALIDATED_REQUIRED - set(item))
         if missing:
             raise DerivedError(f"{label} is missing {missing[0]!r}")
-        name, added, reviewed, verifier = item["name"], item["added"], item["reviewed"], item["verifier"]
+        if ("verifier" in item) == ("attested_by" in item):
+            raise DerivedError(f"{label} must have exactly one of 'verifier' and 'attested_by'")
+        name, added, reviewed = item["name"], item["added"], item["reviewed"]
         if not isinstance(name, str) or DERIVED_NAME.fullmatch(name) is None:
             raise DerivedError(f"{label} name must match [a-z0-9]+(-[a-z0-9]+)*")
         label = f"evidence validated_additions entry {name!r}"
@@ -308,23 +338,11 @@ def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -
                 raise DerivedError(f"{label} reviewed {path!r} may be a code file")
             if any(glob_match(path, pattern) for pattern in added):
                 raise DerivedError(f"{label} reviewed {path!r} must not be matched by added")
-        if not isinstance(verifier, Mapping):
-            raise DerivedError(f"{label} verifier must be a mapping")
-        bad = sorted(str(key) for key in set(verifier) ^ VERIFIER_KEYS)
-        if bad:
-            raise DerivedError(f"{label} verifier must have exactly the keys {sorted(VERIFIER_KEYS)}")
-        workflow, artifact, receipt = verifier["workflow"], verifier["artifact"], verifier["receipt"]
-        if not isinstance(workflow, str) or _WORKFLOW_PATH.fullmatch(workflow) is None:
-            raise DerivedError(f"{label} verifier workflow must be a .github/workflows/*.yml path")
-        if (
-            not isinstance(artifact, str)
-            or _ARTIFACT.fullmatch(artifact) is None
-            or artifact.count(HEAD_PLACEHOLDER) != 1
-        ):
-            raise DerivedError(f"{label} verifier artifact must hold {HEAD_PLACEHOLDER} exactly once")
-        if not isinstance(receipt, str) or _RECEIPT_FILE.fullmatch(receipt) is None:
-            raise DerivedError(f"{label} verifier receipt must be a plain .json file name")
-        entries.append(ValidatedEntry(name, tuple(added), tuple(reviewed), Verifier(workflow, artifact, receipt)))
+        if "attested_by" in item:
+            _check_attested(item["attested_by"], label)
+            entries.append(ValidatedEntry(name, tuple(added), tuple(reviewed), None, item["attested_by"]))
+            continue
+        entries.append(ValidatedEntry(name, tuple(added), tuple(reviewed), _parse_verifier(item["verifier"], label)))
     names = [*taken, *(entry.name for entry in entries)]
     if len(set(names)) != len(names):
         raise DerivedError("evidence derived_paths and validated_additions names must be unique")

@@ -356,6 +356,8 @@ def _attestation(
         return None
     if previous is not None and (previous.get("derived") or {}).get("digest") != held.get("digest"):
         return None
+    if "check" in held:
+        return status_text.AttestedAdditions(held["check"])
     if held.get("kind") == derived.VALIDATED_KIND:
         return status_text.VALIDATED
     return str(held["attested_by"])

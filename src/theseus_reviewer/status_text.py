@@ -245,11 +245,23 @@ class Validated:
 VALIDATED = Validated()
 
 
-def derived_note(attested_by: str | Validated | None) -> str:
+DERIVED_LEAD = "summary only"
+METADATA_LEAD = "metadata reviewed"
+
+
+class AttestedAdditions(str):
+    """A check name for added data whose metadata files were reviewed in full."""
+
+
+def _lead(attested_by: object) -> str:
+    return METADATA_LEAD if isinstance(attested_by, AttestedAdditions) else DERIVED_LEAD
+
+
+def derived_note(attested_by: str | Validated | None, lead: str | None = None) -> str:
     if isinstance(attested_by, Validated):
         return VALIDATED_NOTE
     named = DERIVED_ATTESTED_BARE if attested_by is None else f"{DERIVED_ATTESTED}{attested_by}"
-    return f"summary only{SEP}{named}{DERIVED_UNREAD}"
+    return f"{lead or _lead(attested_by)}{SEP}{named}{DERIVED_UNREAD}"
 
 
 def _shrunk_escalated(segment: str, room: int) -> str:
@@ -301,31 +313,34 @@ def with_validated(description: str, limit: int) -> str:
     return _shrink_to_tail(trimmed, droppable, tail, limit)
 
 
-def with_derived(description: str, attested_by: str | Validated | None, limit: int) -> str:
+def with_derived(description: str, attested_by: str | Validated | None, limit: int, lead: str | None = None) -> str:
     if isinstance(attested_by, Validated):
         return with_validated(description, limit)
+    lead = lead or _lead(attested_by)
     segments = description.split(SEP)
     trimmed = [segment for segment in segments if segment != NO_OPEN_FINDINGS]
-    overhead = len(SEP) + len(derived_note(""))
+    overhead = len(SEP) + len(derived_note("", lead))
     if attested_by is not None:
         for kept in (segments, trimmed):
             base = SEP.join(kept)
             if limit - len(base) - overhead >= len(attested_by):
-                return f"{base}{SEP}{derived_note(attested_by)}"
+                return f"{base}{SEP}{derived_note(attested_by, lead)}"
     droppable = _droppable(trimmed)
-    tail = f"{SEP}{derived_note(None)}"
+    tail = f"{SEP}{derived_note(None, lead)}"
     for count in droppable:
         base = SEP.join(trimmed[:count])
         room = limit - len(base) - overhead
         if attested_by is not None and room >= min(len(attested_by), DERIVED_FLOOR):
-            return f"{base}{SEP}{derived_note(hard_clip(attested_by, room))}"
+            return f"{base}{SEP}{derived_note(hard_clip(attested_by, room), lead)}"
         if len(base) + len(tail) <= limit:
             return f"{base}{tail}"
     return _shrink_to_tail(trimmed, droppable, tail, limit)
 
 
 _DERIVED_STATUS = re.compile(
-    rf"(?P<head>.*?){re.escape(SEP)}summary only{re.escape(SEP)}data attested(?: by (?P<name>.*))?, not read", re.DOTALL
+    rf"(?P<head>.*?){re.escape(SEP)}(?P<lead>{DERIVED_LEAD}|{METADATA_LEAD}){re.escape(SEP)}data attested(?: by (?P<name>.*))?,"
+    " not read",
+    re.DOTALL,
 )
 
 
@@ -339,7 +354,7 @@ def fit(description: str, limit: int) -> str:
     found = _DERIVED_STATUS.fullmatch(description)
     if found is None:
         return trim(description, limit)
-    return with_derived(found["head"], found["name"], limit)
+    return with_derived(found["head"], found["name"], limit, found["lead"])
 
 
 def repost(base: str) -> str:
