@@ -475,8 +475,9 @@ def test_attested_status_and_verdict_name_the_check(policy: Policy, tmp_path: Pa
         "check": CHECK,
     }
     final = _final(policy, tmp_path, {**_protocol_plan(policy), "derived": held}, _v("fine"))
-    expected = status_text.derived_note(CHECK)
-    assert CHECK in expected and expected.endswith(", not read")
+    expected = f"metadata reviewed · data attested by {CHECK}, not read"
+    assert status_text.derived_note(status_text.AttestedAdditions(CHECK)) == expected
+    assert "summary only" not in expected
     assert final.description == f"SHIP · {expected}"
     assert final.review is not None and f"\n{expected}\n" in final.review["body"]
     assert "validated, not reproduced" not in final.review["body"]
@@ -848,3 +849,11 @@ def test_a_newer_run_for_an_older_head_is_skipped() -> None:
 def test_the_artifact_name_is_bound_to_the_head() -> None:
     fake = Github(artifact={"name": f"verified-seed-{BASE}"})
     assert isinstance(_prove(fake, head=HEAD), str)
+
+
+@pytest.mark.parametrize("limit", [140, 84, 60, 50])
+def test_the_attested_note_keeps_its_lead_at_every_status_length(limit: int) -> None:
+    text = "DO NOT SHIP · 3 open findings · owner ruling needed D1,D2,D3,D4,D5,D6"
+    fitted = status_text.with_derived(text, status_text.AttestedAdditions("n" * 150), limit)
+    assert "metadata reviewed" in fitted and "summary only" not in fitted and len(fitted) <= limit
+    assert status_text.fit(fitted, limit) == fitted
