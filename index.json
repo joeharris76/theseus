@@ -488,6 +488,13 @@
       "priority": "medium",
       "status": "done",
       "title": "Commit the tracker config so agents find Theseus's todo-state store"
+    },
+    "validated-additions-attested-by-20261208": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Let a validated_additions entry name a consumer-attested check instead of a verifier receipt"
     }
   },
   "schema_version": 3

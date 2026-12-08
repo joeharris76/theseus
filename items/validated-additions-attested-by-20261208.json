@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "Decision gate: hosted theseus-review SHIP on the exact head plus a fresh-context non-author session review recorded on the PR; on DO NOT SHIP, stop and report rather than growing scope.",
+    "Replaying BenchBox #4753 omits all 31 payload patches and keeps the inventory, compliance and ledger diffs; a payload change outside the declared JSON globs, a code or .github path, a mode change or a rename falls back to full review.",
+    "Existing summary-only and full-review tests pass unchanged; required CI green.",
+    "Release published with two identical wheel URLs and SHA256SUMS; BenchBox promotion is tracked in BenchBox."
+  ],
+  "description": "Smallest replacement for #159: a validated_additions entry may declare attested_by (one line naming the consumer's required check, as derived_paths does) instead of verifier. Same semantics as summary-only review: the reviewer gets metadata and code diffs, the added JSON payload diffs are omitted from the brief, no receipt lookups, and gate/verdict text states plainly what it relied on (decision 0001 rule 5). Ship as a reviewed PR, then a release per RELEASING.md. Owner whole-diff review waived 2026-12-08 (record in PR body). Guardrails: no weakening or bypass of status/review/hold rules; no new secrets; no stand-in or adjudication by an agent; commit as Joe Harris <joeharris76@gmail.com> with no agent trailers; explicit-path staging; never use Google/Antigravity/Gemini in any form.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1",
+      "at": "2026-12-08T16:36:14Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "49252bf2631b4b2c9b9b4f60453728cc",
+      "session_id": "1f49715ae1574e5d896b72857a55a8b3"
+    }
+  ]
+}
