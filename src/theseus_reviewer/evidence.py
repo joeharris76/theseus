@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -64,15 +64,24 @@ class Trace:
     spans: tuple[tuple[str, Ranges], ...] = ()
     ledger: tuple[tuple[str, Ranges, bool, bool], ...] = ()
     scoped_spans: tuple[tuple[str, Ranges], ...] = ()
+    scoped: bool = False
+    artifacts: tuple[tuple[str, Ranges], ...] = ()
+    scope_violation: bool = False
 
 
-def _completed_messages(stdout: str) -> Iterable[dict]:
+def _events(stdout: str) -> Iterable[dict]:
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("type") == "message_end" and isinstance(event.get("message"), dict):
+        if isinstance(event, dict):
+            yield event
+
+
+def _completed_messages(stdout: str) -> Iterable[dict]:
+    for event in _events(stdout):
+        if event.get("type") == "message_end" and isinstance(event.get("message"), dict):
             yield event["message"]
 
 
@@ -265,6 +274,61 @@ def _omp_reads(stdout: str) -> Trace:
     return Trace(tuple(reads), tuple(greps), tuple(elisions), failed, tuple(spans), tuple(ledger), tuple(scoped_spans))
 
 
+def scoped_trace(stdout: str, files: Collection[str], artifacts: Collection[str]) -> Trace:
+    """Credit only the reader's completed results against the inventory it was given."""
+    calls: dict[str, tuple[str, bool]] = {}
+    heads: list[tuple[str, Ranges]] = []
+    patches: list[tuple[str, Ranges]] = []
+    ledger: list[tuple[str, Ranges, bool, bool]] = []
+    failed = 0
+    for event in _events(stdout):
+        completed = event.get("type") == "message_end"
+        message = event.get("message") if completed else event
+        if not isinstance(message, dict):
+            continue
+        if completed and message.get("role") == "assistant" and isinstance(message.get("content"), list):
+            for block in message["content"]:
+                if not isinstance(block, dict) or block.get("type") != "toolCall":
+                    continue
+                call_id, args = block.get("id"), block.get("arguments")
+                if block.get("name") != CONTEXT_TOOL or not isinstance(call_id, str):
+                    continue
+                if isinstance(args, dict) and isinstance(args.get("path"), str):
+                    calls[call_id] = (args["path"], "start" not in args and "end" not in args)
+            continue
+        if not ((completed and message.get("role") == "toolResult") or event.get("type") == "tool_execution_end"):
+            continue
+        if message.get("isError") is not False:
+            failed += int(completed)
+            continue
+        call_id = message.get("toolCallId")
+        call = calls.get(call_id) if isinstance(call_id, str) else None
+        if message.get("toolName") != CONTEXT_TOOL or call is None:
+            return Trace(scoped=True, scope_violation=True)
+        path, listing = call
+        if path not in files and path not in artifacts:
+            result = message if completed else message.get("result")
+            detail = result.get("details") if isinstance(result, dict) else None
+            if (
+                listing
+                and not _returned_ranges(detail)
+                and (path == "." or any(name.startswith(f"{path}/") for names in (files, artifacts) for name in names))
+            ):
+                continue
+            return Trace(scoped=True, scope_violation=True)
+        if completed:
+            details = message.get("details")
+            meta = details.get("meta") if isinstance(details, dict) else None
+            # The wrapper can elide content independently of the reader's display line numbers.
+            if isinstance(meta, dict) and meta.get("truncation") is not None:
+                continue
+            outcome = _outcome(message)
+            if outcome.ranges:
+                (heads if path in files else patches).append((path, outcome.ranges))
+                ledger.append((path, outcome.ranges, outcome.truncated, False))
+    return Trace(failed=failed, ledger=tuple(ledger), scoped_spans=tuple(heads), scoped=True, artifacts=tuple(patches))
+
+
 def compacted(harness: str, stdout: str) -> bool:
     if harness != "omp":
         return False
@@ -335,9 +399,15 @@ def _single(root: str, part: str, workspace: Path) -> str | None:
     return candidate if os.path.isfile(os.path.join(root, candidate)) else None
 
 
-def returned(run: Trace, workspace: Path) -> dict[str, Ranges]:
+def returned(run: Trace, workspace: Path, *, head_only: bool = False) -> dict[str, Ranges]:
+    if run.scoped:
+        gathered: dict[str, list[Ranges]] = {}
+        for spans in (run.scoped_spans, () if head_only else run.artifacts):
+            for path, ranges in spans:
+                gathered.setdefault(path, []).append(ranges)
+        return {path: coverage.join(*groups) for path, groups in gathered.items()}
     root = os.path.realpath(workspace)
-    gathered: dict[str, list[Ranges]] = {}
+    gathered = {}
     for path, ranges in run.spans:
         target = _single(root, path, workspace)
         if target is not None:
@@ -428,19 +498,19 @@ def _citation_error(finding: Finding, workspace: Path) -> str | None:
     return None
 
 
-def _cited_path(candidate: str) -> str | None:
-    cited = candidate.removeprefix("./")
+def _cited_path(candidate: str, exact: bool = False) -> str | None:
+    cited = candidate if exact else candidate.removeprefix("./")
     return cited if valid_path(cited) else None
 
 
-def _line_citations(evidence: str) -> Iterable[tuple[str, int]]:
+def _line_citations(evidence: str, *, exact: bool = False) -> Iterable[tuple[str, int]]:
     for match in _LINE_CITATION.finditer(evidence or ""):
         start = evidence.rfind("\n", 0, match.start()) + 1
         head = evidence[max(start, match.start() - MAX_PATH - 2) : match.start()]
         for index, char in enumerate(head):
             if index and not (head[index - 1].isspace() or head[index - 1] in _CITATION_OPENERS):
                 continue
-            cited = _cited_path(head[index:])
+            cited = _cited_path(head[index:], exact)
             if cited is not None:
                 yield cited, int(match.group("line"))
 
@@ -452,19 +522,21 @@ def _path_ends(following: str) -> bool:
     )
 
 
-def _repro_citations(evidence: str) -> Iterable[str]:
+def _repro_citations(evidence: str, *, exact: bool = False) -> Iterable[str]:
     for match in _REPRO_CITATION.finditer(evidence or ""):
         rest = evidence[match.end() :].split("\n", 1)[0][:MAX_PATH]
         for end in range(1, len(rest) + 1):
             following = rest[end : end + 2]
             if following and not _path_ends(following):
                 continue
-            cited = _cited_path(rest[:end])
+            cited = _cited_path(rest[:end], exact)
             if cited is not None:
                 yield cited
 
 
-def _returned_line(read: Returned, workspace: Path, cited: str, line: int) -> bool:
+def _returned_line(read: Returned, workspace: Path, cited: str, line: int, *, exact: bool) -> bool:
+    if exact:
+        return coverage.contains(read.get(cited, ()), line, line)
     return any(
         coverage.contains(ranges, line, line)
         for path, ranges in read.items()
@@ -472,10 +544,12 @@ def _returned_line(read: Returned, workspace: Path, cited: str, line: int) -> bo
     )
 
 
-def _withdrawal_verified(evidence: str, workspace: Path, read: Returned) -> bool:
-    for cited, line in _line_citations(evidence):
-        if line < 1 or not _returned_line(read, workspace, cited, line):
+def _withdrawal_verified(evidence: str, workspace: Path, read: Returned, *, exact: bool) -> bool:
+    for cited, line in _line_citations(evidence, exact=exact):
+        if line < 1 or not _returned_line(read, workspace, cited, line, exact=exact):
             continue
+        if exact:
+            return True
         count = _line_count(workspace, cited)
         if count is not None and line <= count:
             return True
@@ -489,9 +563,13 @@ def withdrawal_cited(evidence_text: str | None, read: Returned | None = None) ->
     )
 
 
-def _repro_verified(evidence: str, workspace: Path, read: Returned) -> bool:
+def _repro_verified(evidence: str, workspace: Path, read: Returned, *, exact: bool) -> bool:
     root = os.path.realpath(workspace)
-    for cited in _repro_citations(evidence):
+    for cited in _repro_citations(evidence, exact=exact):
+        if exact:
+            if read.get(cited):
+                return True
+            continue
         if not any(
             ranges and (path == cited or coverage.canonical(path, workspace) == coverage.canonical(cited, workspace))
             for path, ranges in read.items()
@@ -504,12 +582,19 @@ def _repro_verified(evidence: str, workspace: Path, read: Returned) -> bool:
     return False
 
 
-def maintain_verified(evidence: str, workspace: Path, read: Returned) -> bool:
-    return _withdrawal_verified(evidence, workspace, read) or _repro_verified(evidence, workspace, read)
+def maintain_verified(evidence: str, workspace: Path, read: Returned, *, exact: bool = False) -> bool:
+    return _withdrawal_verified(evidence, workspace, read, exact=exact) or _repro_verified(
+        evidence, workspace, read, exact=exact
+    )
 
 
 def mark_citations(
-    verdict: Verdict, workspace: Path, disputed: Iterable[str] = (), read: Returned = MappingProxyType({})
+    verdict: Verdict,
+    workspace: Path,
+    disputed: Iterable[str] = (),
+    read: Returned = MappingProxyType({}),
+    *,
+    exact: bool = False,
 ) -> Verdict:
     marked = []
     for finding in verdict.defects:
@@ -519,13 +604,21 @@ def mark_citations(
     wanted = set(disputed)
     priors = []
     for prior in verdict.prior_defects:
-        if prior.status == WITHDRAWN and not _withdrawal_verified(prior.evidence, workspace, read):
+        if prior.status == WITHDRAWN and not _withdrawal_verified(prior.evidence, workspace, read, exact=exact):
             note = f"{prior.evidence} {UNVERIFIED_WITHDRAWAL}".strip()
             prior = replace(prior, status=NOT_FIXED, evidence=note, demoted="withdrawal")
-        if prior.status == FIXED and prior.id in wanted and not maintain_verified(prior.evidence, workspace, read):
+        if (
+            prior.status == FIXED
+            and prior.id in wanted
+            and not maintain_verified(prior.evidence, workspace, read, exact=exact)
+        ):
             note = f"{prior.evidence} {DEMOTED_FIXED}".strip()
             prior = replace(prior, status=NOT_FIXED, evidence=note, demoted="fixed")
-        if prior.status == NOT_FIXED and prior.id in wanted and not maintain_verified(prior.evidence, workspace, read):
+        if (
+            prior.status == NOT_FIXED
+            and prior.id in wanted
+            and not maintain_verified(prior.evidence, workspace, read, exact=exact)
+        ):
             note = f"{prior.evidence} {UNVERIFIED_MAINTAIN}".strip()
             prior = replace(prior, evidence=note)
         priors.append(prior)

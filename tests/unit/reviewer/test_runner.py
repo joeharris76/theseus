@@ -72,17 +72,20 @@ def _envelope(payload: object) -> str:
     )
 
 
-def _reads(*paths: str, tool: str = "read") -> str:
+def _reads(*paths: str, tool: str = "read", is_error: bool = False, count: int = 1) -> str:
     lines = []
     for index, path in enumerate(paths):
         call = {"type": "toolCall", "id": f"r{index}", "name": tool, "arguments": {"path": path}}
         lines.append(json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [call]}}))
-        shown = {"totalLines": 1, "displayContent": {"text": "x", "startLine": 1, "lineNumbers": [1]}}
+        shown = {
+            "totalLines": count,
+            "displayContent": {"text": "x", "startLine": 1, "lineNumbers": list(range(1, count + 1))},
+        }
         result = {
             "role": "toolResult",
             "toolCallId": f"r{index}",
             "toolName": tool,
-            "isError": False,
+            "isError": is_error,
             "details": shown,
         }
         lines.append(json.dumps({"type": "message_end", "message": result}))
@@ -116,6 +119,7 @@ def _review(
     diff_inline: str | None = None,
     stage_diff: bool = True,
     omitted: tuple[str, ...] = (),
+    artifacts: dict[str, Path] | None = None,
 ):
     if brief_mode != "inline" and required and stage_diff:
         _stage_added(tmp_path, workspace, required)
@@ -142,6 +146,7 @@ def _review(
         scratch=tmp_path / "s",
         now=NOW,
         plan=plan,
+        artifacts=artifacts,
     )
 
 
@@ -175,6 +180,71 @@ def test_projected_review_requires_read_and_disposition(
         assert outcome.missing is not None and failure in outcome.missing.detail
     else:
         assert outcome.verdict is not None and outcome.verdict["decision"] == "SHIP"
+
+
+@skip_on_windows
+@pytest.mark.parametrize(
+    ("tool", "path", "refused"),
+    [
+        ("read", "a.txt", False),
+        ("bash", "unused", False),
+        ("review_context", "bulk.json", False),
+        ("review_context", "./a.txt", False),
+        ("review_context", runner.STAGED_DIFF_NAME, False),
+        ("bash", "unused", True),
+    ],
+)
+def test_scoped_review_distinguishes_successful_scope_breaches_from_refusals(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, path: str, refused: bool
+) -> None:
+    workspace, head = _workspace(tmp_path, {"bulk.json": b"omitted\n"})
+    stdout = "\n".join(
+        [
+            _reads(path, tool=tool, is_error=refused),
+            _reads("a.txt", tool="review_context"),
+            _envelope(json.dumps(VERDICT)),
+        ]
+    )
+    _fake_omp(tmp_path, monkeypatch, f"print({stdout!r})")
+    outcome = _review(
+        policy, tmp_path, workspace, head, brief_mode="file-list", required=("a.txt",), omitted=("bulk.json",)
+    )
+    assert outcome.capture is not None and outcome.capture["scoped"] is True
+    if refused:
+        assert outcome.verdict is not None and outcome.verdict["decision"] == "SHIP"
+        assert [entry["path"] for entry in outcome.capture["reads"]] == ["a.txt"]
+    else:
+        assert outcome.verdict is None and outcome.missing is not None
+        assert outcome.missing.kind == absence.INVALID and "outside the scoped context" in outcome.missing.detail
+        assert outcome.capture["reads"] == []
+
+
+@skip_on_windows
+def test_scoped_review_credits_the_pinned_patch_for_hunk_coverage(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace, head = _workspace(tmp_path, {"bulk.json": b"omitted\n"})
+    _stage_added(tmp_path, workspace, ("a.txt",))
+    staged = workspace / runner.STAGED_DIFF_NAME
+    stdout = "\n".join(
+        [
+            _reads(staged.name, tool="review_context", count=len(staged.read_bytes().splitlines())),
+            _envelope(json.dumps(VERDICT)),
+        ]
+    )
+    _fake_omp(tmp_path, monkeypatch, f"print({stdout!r})")
+    outcome = _review(
+        policy,
+        tmp_path,
+        workspace,
+        head,
+        brief_mode="file-list",
+        required=("a.txt",),
+        omitted=("bulk.json",),
+        stage_diff=False,
+        artifacts={staged.name: staged},
+    )
+    assert outcome.verdict is not None and outcome.verdict["decision"] == "SHIP"
 
 
 def _omp_says(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, reads: tuple[str, ...] = (), **over: object) -> None:

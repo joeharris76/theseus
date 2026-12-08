@@ -361,6 +361,28 @@ def test_the_audit_exits_zero_when_every_hunk_was_seen(
     assert printed["covered"] is True and printed["hunks"] == {"total": 2, "covered": 2}
 
 
+@pytest.mark.parametrize("scope", ["marker", "legacy-event", "plan"])
+def test_audit_is_undetermined_when_the_scoped_attempt_cannot_be_reconstructed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    repository: tuple[Path, str],
+    capsys: pytest.CaptureFixture[str],
+    scope: str,
+) -> None:
+    root, head = repository
+    plan = _plan("a.py")
+    capture = _capture(_whole_diff())
+    if scope == "marker":
+        capture["scoped"] = True
+    elif scope == "legacy-event":
+        capture["events"] = [{"type": "tool_execution_end", "toolName": "review_context", "isError": False}]
+    else:
+        plan["derived"] = {"kind": "validated"}
+    _prepared(monkeypatch, tmp_path, head, plan)
+    assert audit.command_audit(_args(tmp_path, root, capture)) == audit.EXIT_UNDETERMINED
+    assert "exact scoped review attempt cannot be reconstructed" in capsys.readouterr().out
+
+
 def test_the_audit_exits_three_when_a_hunk_was_not_seen(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, repository: tuple[Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:

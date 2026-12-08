@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from . import cli, coverage, evidence, local, runner
+from . import cli, coverage, derived, evidence, local, runner
 from .policy import PolicyError
 
 SCHEMA = 1
@@ -92,7 +92,28 @@ def _recorded(capture: Mapping[str, Any]) -> list[tuple[str, coverage.Ranges | N
     return [(path, None) for path, _, _, elided in run.ledger if not elided]
 
 
+def _scoped_capture(capture: Mapping[str, Any]) -> bool:
+    if capture.get("scoped") is True:
+        return True
+    # Old captures lack the scope marker but retain tool identities.
+    for event in capture.get("events") or ():
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "tool_execution_end" and event.get("toolName") == evidence.CONTEXT_TOOL:
+            return True
+        message = event.get("message")
+        if (
+            isinstance(message, dict)
+            and message.get("role") == "toolResult"
+            and message.get("toolName") == evidence.CONTEXT_TOOL
+        ):
+            return True
+    return False
+
+
 def returned_from_capture(capture: Mapping[str, Any], workspace: Path) -> tuple[dict[str, coverage.Ranges], int]:
+    if _scoped_capture(capture):
+        raise Undetermined("the exact scoped review attempt cannot be reconstructed from the capture")
     known = _known(workspace)
     gathered: dict[str, list[coverage.Ranges]] = {}
     unresolved = 0
@@ -171,6 +192,8 @@ def _plan(args: argparse.Namespace, root: Path, work: Path) -> tuple[dict[str, A
 
 
 def report(plan: Mapping[str, Any], workspace: Path, capture: Mapping[str, Any]) -> dict[str, Any]:
+    if derived.is_validated_plan(plan):
+        raise Undetermined("the exact scoped review attempt cannot be reconstructed from the capture")
     found = coverage.targets(plan, workspace)
     protected = set(plan.get("evidence_protected_files") or ())
     needed = evidence.required_files(

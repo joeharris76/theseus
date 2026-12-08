@@ -23,6 +23,7 @@ from theseus_reviewer.evidence import (
     mark_citations,
     relative,
     returned,
+    scoped_trace,
     trace,
 )
 from theseus_reviewer.evidence import (
@@ -114,7 +115,7 @@ def _tool_events(
 ) -> str:
     details = (
         _read_details(*lines, total=total, truncated=truncated)
-        if name == "read" and not is_error
+        if name in {"read", "review_context"} and not is_error
         else {"files": ["pkg/unrelated.py"]}
     )
     text = _events(name, path, details, is_error=is_error, output=output)
@@ -762,6 +763,48 @@ def test_mark_citations_keeps_a_withdrawal_with_a_head_commit_citation(tmp_path:
         _withdrawn_verdict("never a defect: pkg/a.py:2 keeps the row"), workspace, read=_returned_lines("pkg/a.py")
     )
     assert marked.prior_defects[0].status == "withdrawn"
+
+
+@pytest.mark.parametrize(
+    ("citation", "expected"),
+    [
+        ("pkg/a.py:2", "withdrawn"),
+        ("pkg/a.py:7", "not_fixed"),
+        ("pkg/alias.py:2", "not_fixed"),
+        ("./pkg/a.py:2", "not_fixed"),
+        (f"{STAGED_DIFF_NAME}:2", "not_fixed"),
+    ],
+)
+def test_scoped_withdrawals_require_exact_returned_head_blob_lines(
+    tmp_path: Path, citation: str, expected: str
+) -> None:
+    _put(tmp_path, "pkg/a.py", "one\ntwo\nthree\n")
+    _put(tmp_path, STAGED_DIFF_NAME, "patch header\ncontext\n")
+    (tmp_path / "pkg/alias.py").symlink_to("a.py")
+    stream = _tool_events("review_context", "pkg/a.py", is_error=False, lines=(2, 2))
+    stream += _tool_events("review_context", STAGED_DIFF_NAME, is_error=False, lines=(2, 2), call_id="patch")
+    run = scoped_trace(stream, {"pkg/a.py"}, {STAGED_DIFF_NAME})
+    marked = mark_citations(
+        _withdrawn_verdict(f"never a defect: {citation}"),
+        tmp_path,
+        read=returned(run, tmp_path, head_only=True),
+        exact=True,
+    )
+    assert marked.prior_defects[0].status == expected
+
+
+def test_scoped_tool_execution_end_invalidates_even_without_a_completed_result() -> None:
+    event = {"type": "tool_execution_end", "toolCallId": "x", "toolName": "bash", "isError": False}
+    assert scoped_trace(json.dumps(event), {"a.py"}, ()).scope_violation
+
+
+def test_scoped_reader_credits_neither_a_refusal_nor_wrapper_truncated_lines(tmp_path: Path) -> None:
+    shown = _read_details(2, 2)
+    shown["meta"] = {"truncation": {"direction": "middle", "truncatedBy": "middle", "elidedBytes": 358987}}
+    stream = _events("review_context", "a.py", shown)
+    stream += _tool_events("review_context", "a.py", is_error=True, call_id="refused")
+    run = scoped_trace(stream, {"a.py"}, ())
+    assert not run.scope_violation and returned(run, tmp_path) == {}
 
 
 def test_mark_citations_reopens_a_withdrawal_without_a_verifiable_citation(tmp_path: Path) -> None:

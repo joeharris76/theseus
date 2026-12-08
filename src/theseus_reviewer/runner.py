@@ -27,7 +27,7 @@ from . import (
 )
 from .brief import create_exclusive
 from .commands import SCOPED_CONTEXT_SINCE, Invocation, build
-from .diff import STAGED_DIFF_NAME
+from .diff import SINCE_STAGED_NAME, STAGED_DIFF_NAME
 from .policy import Reviewer
 from .verdict import (
     INCOMPLETE,
@@ -210,7 +210,7 @@ def _terminal(stdout: str, secrets: tuple[str, ...]) -> dict[str, Any] | None:
     return {"status": error.status, "provider": error.provider, "message": message}
 
 
-def capture(reviewer: Reviewer, result: RunResult) -> dict[str, Any]:
+def capture(reviewer: Reviewer, result: RunResult, *, scoped: evidence.Trace | None = None) -> dict[str, Any]:
     secrets = _credentials()
     stdout = result.stdout if reviewer.harness == "omp" else ""
     parsed = [_event(line) for line in stdout.splitlines() if line.strip()]
@@ -226,7 +226,8 @@ def capture(reviewer: Reviewer, result: RunResult) -> dict[str, Any]:
             "terminal_error": _terminal(stdout, secrets),
             "stderr_excerpt": absence.excerpt("", result.stderr, secrets),
             "streaming_events_dropped": len(parsed) - len(events),
-            "reads": _ledger(evidence.trace(reviewer.harness, stdout)),
+            **({"scoped": True} if scoped is not None else {}),
+            "reads": _ledger(scoped if scoped is not None else evidence.trace(reviewer.harness, stdout)),
             "events": _scrubbed(redaction_check.redact(_withheld(events), secrets)),
         },
         secrets,
@@ -240,10 +241,9 @@ def _ledger(run: evidence.Trace) -> list[dict[str, Any]]:
     ]
 
 
-def _with_trace(diagnostic: str, harness: str, stdout: str, plan: Mapping[str, Any], workspace: Path) -> str:
+def _with_trace(diagnostic: str, harness: str, run: evidence.Trace, plan: Mapping[str, Any], workspace: Path) -> str:
     if harness not in evidence.TRACED:
         return diagnostic
-    run = evidence.trace(harness, stdout)
     required = plan.get("evidence_files", ())
     report = None
     if plan.get("brief_mode") != evidence.INLINE:
@@ -252,9 +252,9 @@ def _with_trace(diagnostic: str, harness: str, stdout: str, plan: Mapping[str, A
     return f"{diagnostic} | {summary}" if diagnostic else summary
 
 
-def _captured(reviewer: Reviewer, result: RunResult) -> dict[str, Any] | None:
+def _captured(reviewer: Reviewer, result: RunResult, scoped: evidence.Trace | None) -> dict[str, Any] | None:
     try:
-        return capture(reviewer, result)
+        return capture(reviewer, result, scoped=scoped)
     except Exception:
         return None
 
@@ -286,8 +286,17 @@ def review(
     scratch.mkdir(parents=True, exist_ok=True)
     index = None
     invocation = None
+    scoped = None
+    staged = workspace / STAGED_DIFF_NAME
     try:
         if derived.is_validated_plan(plan):
+            for name, target in (artifacts or {}).items():
+                if (
+                    name not in (STAGED_DIFF_NAME, SINCE_STAGED_NAME)
+                    or target.name != name
+                    or target.parent.resolve() != workspace.resolve()
+                ):
+                    raise projection.ProjectionError("the review index must use the pinned workspace patches")
             index = projection.write_review_index(
                 workspace,
                 scratch / "review-context.json",
@@ -295,13 +304,21 @@ def review(
                 omitted_paths=plan["derived"]["paths"],
                 artifacts=artifacts,
             )
+            inventory = json.loads(index.read_text(encoding="utf-8"))
+            patches = inventory["artifacts"]
+            since_patch = Path(patches[SINCE_STAGED_NAME]) if SINCE_STAGED_NAME in patches else None
+            since_before = _digest(since_patch) if since_patch is not None else None
         invocation = (
             build(reviewer, None, prompt, scratch, omp_version, context_view=index)
             if index is not None
             else build(reviewer, workspace, prompt, scratch, omp_version)
         )
-        staged_before = _digest(workspace / STAGED_DIFF_NAME)
+        staged_before = _digest(staged)
         result = execute(invocation, reviewer.timeout_minutes * 60)
+        if index is not None:
+            scoped = evidence.scoped_trace(result.stdout, inventory["files"], patches)
+            if since_patch is not None and _digest(since_patch) != since_before:
+                scoped = evidence.Trace(scoped=True, scope_violation=True)
     except projection.ProjectionError as exc:
         return ReviewOutcome(None, absence.Absence(absence.ERROR, str(exc)), "")
     finally:
@@ -317,8 +334,9 @@ def review(
         staged_before=staged_before,
         now=now,
         plan=plan,
+        scoped=scoped,
     )
-    return replace(outcome, capture=_captured(reviewer, result))
+    return replace(outcome, capture=_captured(reviewer, result, scoped))
 
 
 def _judge(
@@ -330,6 +348,7 @@ def _judge(
     staged_before: str | None,
     now: datetime,
     plan: Mapping[str, Any],
+    scoped: evidence.Trace | None = None,
 ) -> ReviewOutcome:
     output = result.stdout
     if invocation.output_file is not None:
@@ -348,14 +367,18 @@ def _judge(
     if _digest(workspace / STAGED_DIFF_NAME) != staged_before:
         reason = "the reviewer changed the staged pull request diff"
         return ReviewOutcome(None, absence.Absence(absence.INVALID, reason), diagnostic)
+    if scoped is not None and scoped.scope_violation:
+        reason = "the reviewer executed a tool outside the scoped context or changed a pinned patch"
+        return ReviewOutcome(None, absence.Absence(absence.INVALID, reason), diagnostic)
     if missing.absent:
         return ReviewOutcome(None, missing, diagnostic)
+    run = scoped if scoped is not None else evidence.trace(reviewer.harness, result.stdout)
     if evidence.compacted(reviewer.harness, result.stdout):
         reason = absence.Absence(absence.INCOMPLETE, COMPACTED_REASON)
-        return ReviewOutcome(None, reason, _with_trace(diagnostic, reviewer.harness, result.stdout, plan, workspace))
+        return ReviewOutcome(None, reason, _with_trace(diagnostic, reviewer.harness, run, plan, workspace))
     if reviewer.harness == "omp" and omp_stream_without_answer(output):
         missing = absence.Absence(absence.EMPTY, "the reviewer ended without a final answer")
-        return ReviewOutcome(None, missing, _with_trace(diagnostic, reviewer.harness, result.stdout, plan, workspace))
+        return ReviewOutcome(None, missing, _with_trace(diagnostic, reviewer.harness, run, plan, workspace))
     payload: Any = None
     parsed = False
     rewrites: tuple[str, ...] = ()
@@ -365,9 +388,7 @@ def _judge(
         normalized, rewrites = normalize_reviewer(payload)
         verdict = validate(normalized)
     except VerdictError as exc:
-        unparsed = _with_trace(
-            _unparsed(reviewer.harness, output, diagnostic), reviewer.harness, result.stdout, plan, workspace
-        )
+        unparsed = _with_trace(_unparsed(reviewer.harness, output, diagnostic), reviewer.harness, run, plan, workspace)
         if parsed:
             fingerprint = shape_fingerprint(payload, _credentials())
             unparsed = f"shape={fingerprint}\n{unparsed}"
@@ -375,15 +396,14 @@ def _judge(
             unparsed = f"rewrites={','.join(rewrites)}\n{unparsed}"
         detail = absence.redact_detail(str(exc), _credentials())
         return ReviewOutcome(None, absence.Absence(absence.INVALID, detail), unparsed)
-    traced = _with_trace(diagnostic, reviewer.harness, result.stdout, plan, workspace)
+    traced = _with_trace(diagnostic, reviewer.harness, run, plan, workspace)
     if rewrites:
         traced = f"rewrites={','.join(rewrites)}\n{traced}"
     if verdict.status == INCOMPLETE:
         reason = verdict.incomplete_reason or "the reviewer reported its review incomplete"
         return ReviewOutcome(None, absence.Absence(absence.INCOMPLETE, reason), traced)
-    run = evidence.trace(reviewer.harness, result.stdout)
-    read = evidence.returned(run, workspace)
-    verdict = evidence.mark_citations(verdict, workspace, protocol.disputed_claims(plan), read)
+    read = evidence.returned(run, workspace, head_only=run.scoped)
+    verdict = evidence.mark_citations(verdict, workspace, protocol.disputed_claims(plan), read, exact=run.scoped)
     problem = protocol.contradiction(verdict, plan, workspace=workspace)
     if problem is not None:
         shaped = f"shape={shape_fingerprint(verdict.to_json(), _credentials())}\n{traced}"
