@@ -292,9 +292,9 @@
     },
     "review-large-passive-payloads": {
       "claim": {
-        "expires_at": "2026-12-08T22:30:32Z",
-        "generation": "858248d804dc44e5bcd6d5f26828aaec",
-        "renewals": 0,
+        "expires_at": "2026-12-09T00:45:09Z",
+        "generation": "0aa6a437025f4f8287422b9885362463",
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1"
       },
       "needs": [],
