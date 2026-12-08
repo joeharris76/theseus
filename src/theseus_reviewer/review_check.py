@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any, TypeVar
 
 from . import status_text, transient_reads
-from .derived import DerivedEntry
+from .derived import DerivedEntry, recorded_entry
 from .matchers import Matchers
 from .policy import Binding, PromotionRules
 from .status_text import (
@@ -108,7 +108,7 @@ def scoped_history(
             and status_text.VALIDATED_NOTE in (status.get("description") or "")
         ):
             return True
-    legacy = {entry.name: entry for entry in legacy_entries}
+    legacy = tuple(legacy_entries)
     for review in reviews:
         if not _is_review(review.get("login"), review.get("user_type"), bot_login):
             continue
@@ -120,10 +120,8 @@ def scoped_history(
             # Invalid receipts already cannot back an ordinary verdict.
             continue
         held = record.get("derived") if record else None
-        if held is not None:
-            entry = legacy.get(held["entry"])
-            if entry is None or entry.digest() != held["digest"] or not all(map(entry.is_data, held["paths"])):
-                return True
+        if held is not None and recorded_entry(legacy, held) is None:
+            return True
     return False
 
 
