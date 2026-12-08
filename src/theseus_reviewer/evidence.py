@@ -337,7 +337,7 @@ def scoped_trace(stdout: str, files: Collection[str], artifacts: Collection[str]
             active.remove(call_id)
             ended[call_id] = status
         else:
-            if call_id in active or ended.pop(call_id, status) != status:
+            if call_id in active or ended.pop(call_id, None) is not status:
                 return violation
             del calls[call_id]
         if status:

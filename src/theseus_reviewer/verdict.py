@@ -487,7 +487,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _stream_result(text: str) -> Any:
-    for line in reversed(text.splitlines()):
+    for line in reversed(text.split("\n")):
         try:
             event = json.loads(line)
         except ValueError:
@@ -497,9 +497,8 @@ def _stream_result(text: str) -> Any:
     return None
 
 
-def extract_omp_text(stdout: str) -> str:
-    final = ""
-    for line in stdout.splitlines():
+def _last_omp_assistant(stdout: str) -> dict[str, Any] | None:
+    for line in reversed(stdout.split("\n")):
         try:
             event = json.loads(line)
         except ValueError:
@@ -507,17 +506,20 @@ def extract_omp_text(stdout: str) -> str:
         if not isinstance(event, dict) or event.get("type") != "message_end":
             continue
         message = event.get("message")
-        if not isinstance(message, dict) or message.get("role") != "assistant":
-            continue
-        content = message.get("content")
-        if not isinstance(content, list):
-            continue
-        final = "".join(
-            block["text"]
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)
-        )
-    return final
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            return message
+    return None
+
+
+def extract_omp_text(stdout: str) -> str:
+    content = (_last_omp_assistant(stdout) or {}).get("content")
+    if not isinstance(content, list):
+        return ""
+    return "".join(
+        block["text"]
+        for block in content
+        if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)
+    )
 
 
 @dataclass(frozen=True)
@@ -531,17 +533,7 @@ _PROVIDER = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 def omp_terminal_error(stdout: str) -> TerminalError | None:
-    last: dict[str, Any] | None = None
-    for line in stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(event, dict) or event.get("type") != "message_end":
-            continue
-        message = event.get("message")
-        if isinstance(message, dict) and message.get("role") == "assistant":
-            last = message
+    last = _last_omp_assistant(stdout)
     if last is None or last.get("stopReason") != "error":
         return None
     detail = last.get("errorMessage")
@@ -557,7 +549,7 @@ def omp_terminal_error(stdout: str) -> TerminalError | None:
 def omp_stream_without_answer(stdout: str) -> bool:
     if extract_omp_text(stdout).strip():
         return False
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         try:
             event = json.loads(line)
         except ValueError:

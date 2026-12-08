@@ -99,6 +99,11 @@ def _events(name: str, path: str, details: dict[str, Any], *, is_error: bool = F
             "details": details,
         },
     }
+    if name == "review_context":
+        identity = {"toolCallId": "c1", "toolName": name}
+        start = {"type": "tool_execution_start", **identity, "args": {"path": path}}
+        end = {"type": "tool_execution_end", **identity, "isError": is_error, "result": result["message"]}
+        return "".join(json.dumps(event) + "\n" for event in (call, start, end, result))
     return f"{json.dumps(call)}\n{json.dumps(result)}\n"
 
 
@@ -836,6 +841,11 @@ def test_scoped_unapproved_dispatch_is_invalid_regardless_of_status(event: dict[
     dispatch = json.dumps({**event, "toolCallId": "c1", "toolName": "read"})
     valid = _tool_events("review_context", "a.py", is_error=False, call_id="scoped")
     assert scoped_trace(f"{call}\n{dispatch}\n{valid}", {"a.py"}, ()).scope_violation
+
+
+def test_scoped_read_needs_a_completed_dispatch() -> None:
+    call, _, _, result = _tool_events("review_context", "metadata.json", is_error=False).splitlines()
+    assert scoped_trace(f"{call}\n{result}", {"metadata.json"}, ()).scope_violation
 
 
 def test_scoped_reader_credits_neither_a_refusal_nor_wrapper_truncated_lines(tmp_path: Path) -> None:

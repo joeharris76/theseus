@@ -208,6 +208,15 @@ def test_extract_omp_text_keeps_only_the_final_assistant_message() -> None:
     assert extract_omp_text(stdout) == '{"verdict": "SHIP"}'
 
 
+@pytest.mark.parametrize("separator", ["\u2028", "\u0085"])
+def test_unicode_in_the_final_assistant_message_cannot_restore_an_earlier_answer(separator: str) -> None:
+    final = {"decision": "DO_NOT_SHIP", "summary": f"wrong result{separator}missing rows"}
+    message = {"role": "assistant", "content": [{"type": "text", "text": json.dumps(final, ensure_ascii=False)}]}
+    terminal = json.dumps({"type": "message_end", "message": message}, ensure_ascii=False)
+    stdout = _omp_line('{"decision":"SHIP"}') + "\n" + terminal
+    assert parse_output("omp", stdout) == final
+
+
 def test_extract_omp_text_ignores_thinking_tool_and_non_assistant_blocks() -> None:
     stdout = "\n".join(
         [

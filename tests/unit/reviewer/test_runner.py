@@ -89,6 +89,11 @@ def _reads(*paths: str, tool: str = "read", is_error: bool = False, count: int =
             "content": [{"type": "text", "text": text}],
             "details": shown,
         }
+        if tool == "review_context":
+            identity = {"toolCallId": call["id"], "toolName": tool}
+            lines.append(json.dumps({"type": "tool_execution_start", **identity, "args": call["arguments"]}))
+            end = {"type": "tool_execution_end", **identity, "isError": is_error, "result": result}
+            lines.append(json.dumps(end, ensure_ascii=False))
         lines.append(json.dumps({"type": "message_end", "message": result}, ensure_ascii=False))
     return "\n".join(lines)
 
@@ -237,15 +242,7 @@ def test_scoped_unicode_read_counts_without_disclosing_tool_output(
     workspace, head = _workspace(tmp_path, {path: (line + "\n").encode(), "bulk.json": b"omitted\n"})
     verdict = {**VERDICT, "files_examined": [path]}
     read = _reads(path, tool="review_context", text=line)
-    call, completed = read.split("\n")
-    result = json.loads(completed)["message"]
-    lifecycle = {"toolCallId": result["toolCallId"], "toolName": result["toolName"]}
-    start = json.dumps({"type": "tool_execution_start", "args": {"path": path}, **lifecycle})
-    end = json.dumps(
-        {"type": "tool_execution_end", "isError": False, "result": result, **lifecycle},
-        ensure_ascii=False,
-    )
-    stdout = "\n".join((call, start, end, completed, _envelope(json.dumps(verdict))))
+    stdout = "\n".join((read, _envelope(json.dumps(verdict))))
     _fake_omp(tmp_path, monkeypatch, f"print({stdout!r})")
     outcome = _review(
         policy, tmp_path, workspace, head, brief_mode="file-list", required=(path,), omitted=("bulk.json",)

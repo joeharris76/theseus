@@ -216,6 +216,10 @@ def _artifact_refusal(
     with tempfile.TemporaryDirectory(prefix="validated-receipt-") as scratch:
         api.download(subject.repo, str(run["id"]), name, scratch)
         receipt = _read_receipt(Path(scratch), entry.verifier.receipt)
+    # A rerun reuses the run ID and artifact name, but its attempt number only increases.
+    observed = api.get_json(f"repos/{subject.repo}/actions/runs/{run['id']}")
+    if not isinstance(observed, dict) or observed.get("id") != run["id"] or _run_refusal(observed, entry, subject):
+        return "the verifier run changed while the receipt was downloaded"
     refusal = _receipt_refusal(receipt, subject)
     if refusal is not None:
         return refusal

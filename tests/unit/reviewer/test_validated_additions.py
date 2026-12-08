@@ -876,6 +876,8 @@ class Github:
     def get_json(self, path: str) -> Any:
         if "/runs?" in path:
             return {"workflow_runs": [self.run] if self.runs is None else self.runs}
+        if path.endswith("/actions/runs/99"):
+            return self.run
         if path.endswith("/pulls/7"):
             repo = {"full_name": REPO}
             return {
@@ -1079,3 +1081,15 @@ def test_a_base_advance_during_receipt_download_invalidates_the_observation(monk
 
     monkeypatch.setattr(fake, "download", move_base)
     assert _prove(fake) == "the base moved while the receipt was read"
+
+
+def test_a_rerun_during_download_invalidates_the_receipt(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = Github()
+    download = fake.download
+
+    def rerun(repo: str, run: str, name: str, directory: str) -> None:
+        download(repo, run, name, directory)
+        fake.run["run_attempt"] = 2
+
+    monkeypatch.setattr(fake, "download", rerun)
+    assert "verifier run changed" in _prove(fake)
