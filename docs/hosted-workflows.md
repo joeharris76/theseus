@@ -104,6 +104,8 @@ If the gate pin cannot be resolved (no lock at the tip, a hash mismatch, a block
 
 The `gate.yml` workflow has a single pin: the gate runs from the lock at the tip of the pull request's own base, read at the time the job starts. It never checks out candidate code.
 
+**Dark scoped observations.** A standalone observation does not call the publisher or dispatch the gate. In the ordinary hosted workflow, a scoped candidate skips review and verdict publication, but the post-review gate and the standalone gate both evaluate the PR against trusted policy and post non-success for a requested scope, regardless of the observation or verifier outcome. A prior scoped `SHIP` or repost on the head is not a pass. This does not enable scoped review for production or prove merge-time enforcement; see [validated additions](consumer-policy.md#validated-additions-reviewing-added-data-by-its-metadata).
+
 ## What to require, and what the job exit means
 
 Branch protection and rulesets MUST require the App-posted commit status context (`review-gate`), never the `gate / gate` check-run. The check-run is the workflow job's own result: it reports whether the job ran without error, not whether the review passed, and a refresh run can leave a stale check-run on a different SHA. The App-posted status is the only authoritative verdict; it is `pending` while the head has no review-verdict status yet, `failure` for every other not-yet-passing outcome (a pending, failed, refused or escalated verdict, open findings, a refused bump or promotion, a gate error), and `success` only on a pass.
@@ -123,7 +125,7 @@ The required `review-gate` context MUST be restricted to the review App as its s
 
 The job treats exit 3 as waiting only when the gate's result file (`REVIEW_GATE_RESULT_FILE`) also records 3, exactly as the sweep does; an unreported 3, or a failed summary write, fails the job.
 
-The status the App posts does not depend on the job result: a waiting gate still posts a non-success state on the required context (`pending` for a head with no verdict yet, otherwise `failure`). The hourly sweep applies the same rule (exit 0 and 3 are accepted).
+The status the App posts does not depend on the job result: a waiting gate still posts a non-success state on the required context (`pending` when awaiting a verdict, `failure` when a verdict or another rule, such as a requested payload scope, blocks it). The hourly sweep applies the same rule (exit 0 and 3 are accepted).
 
 Concurrency stays with the caller. The example `review-gate.yml` still cancels an in-progress gate when a newer event arrives for the same pull request, because that guarantees the newest head's gate is the one that runs and posts; a cancelled run is grey, not red, and never posts a status.
 

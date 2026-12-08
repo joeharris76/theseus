@@ -25,6 +25,7 @@ from . import (
     omp_pin,
     protocol,
     providers,
+    report,
     unavailable,
 )
 from ._vendor import yaml
@@ -575,6 +576,12 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
     sink = _credentialed_sink(env)
     if sink is None:
         return 1
+    if report.scoped_observation(plan):
+        # This is the ordinary production entry point, not the nonposting runner.
+        # Refresh the independent gate without publishing the observation or retry state.
+        cli._output({"scope_observation": "true"})
+        _post_gate(env, sink, plan)
+        return 0
     code, skip = cli.guard_decision(plan)
     if code == 0:
         cli._output({"skip": "true" if skip else "false"})

@@ -12,8 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import bases, status_text
+from . import bases, derived, status_text
 from ._vendor import yaml
+from .classifier import ChangedFile
 from .matchers import Matchers, load_matchers
 from .policy import Binding, Consumer, Policy, PromotionRules, load_policy, parse_policy
 from .review_check import (
@@ -38,6 +39,7 @@ from .review_check import (
     fetch_statuses,
     fetch_text,
     path_matcher,
+    scoped_history,
 )
 
 GATE_CONTEXT = "review-gate"
@@ -211,13 +213,20 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
         items = fetch_files(token, repo, pr)
         files = changed_paths(items)
         classifier = config.policy.classifier
+        evidence = config.policy.evidence
+        if evidence.validated_additions and derived.requested(
+            evidence.validated_additions, [ChangedFile.from_api(item) for item in items]
+        ):
+            return head_sha, WAITING, status_text.GATE_SCOPE_OBSERVATION
         matcher = path_matcher(
             len(items), pull["changed_files"], config.matchers, classifier.exempt_paths, classifier.gate_paths
         )
         statuses = fetch_statuses(token, repo, head_sha)
+        reviews = fetch_reviews(token, repo, pr)
+        if scoped_history(head_sha, config.binding.bot_login, evidence.derived_paths, statuses, reviews):
+            return head_sha, WAITING, status_text.GATE_SCOPE_OBSERVATION
         base_date = fetch_base_change_date(token, repo, pr)
         comments = fetch_comments(token, repo, pr)
-        reviews = fetch_reviews(token, repo, pr)
         annotate_receipt(token, reviews, head_sha, config.binding.bot_login, base_date)
         bump = fetch_bump_refusals(
             token,

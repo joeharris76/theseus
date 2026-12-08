@@ -91,6 +91,23 @@ def _unmarked_receipt(**over: Any) -> dict[str, Any]:
     return _receipt_review(body=f"### review-verdict: success for `{HEAD}`\n\nDetails.", **over)
 
 
+@pytest.mark.parametrize("historical", [False, True], ids=["known-legacy", "unknown-v1-digest"])
+def test_same_head_v1_derived_history_needs_a_known_legacy_entry(historical: bool) -> None:
+    from theseus_reviewer import derived, protocol
+
+    entry = derived.DerivedEntry("example", ("reports/*.json",), "summary.md", "example")
+    record = protocol.decode_marker(_marked_body())
+    assert record is not None
+    record["derived"] = {
+        "entry": entry.name,
+        "digest": "a" * 64 if historical else entry.digest(),
+        "paths": ["reports/sample.json"],
+    }
+    receipt = _receipt_review(body=protocol.encode_marker(record))
+    assert review_check.scoped_history(HEAD, BINDING.bot_login, (entry,), (), (receipt,)) is historical
+    assert not review_check.scoped_history(OLDER, BINDING.bot_login, (entry,), (), (receipt,))
+
+
 def _alpha_matcher(listed_files: int, changed_files: int) -> Any:
     classifier = CONFIG.policy.classifier
     return review_check.path_matcher(

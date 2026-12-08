@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from theseus_reviewer import protocol, status_text
+from theseus_reviewer import protocol, status_text, validated
 
 from .fake_github import ACCOUNTS, APP_TOKEN, JOB_TOKEN, now_text
 from .harness import CHECKER, GATEWAY_TOKEN, POLICY, RECORDED_STREAM, Harness
@@ -48,36 +48,108 @@ def test_first_review_ships_posts_success_and_the_gate_passes(harness: Harness) 
     assert [item["state"] for item in harness.github.gate_statuses(head)] == ["success", "success"]
 
 
-def test_a_failed_independent_verifier_cannot_clear_a_scoped_review(harness: Harness) -> None:
+@pytest.mark.parametrize("verified", [False, True], ids=["verifier-hold", "scoped-observation"])
+def test_scoped_intake_does_not_clear_on_either_hosted_gate_route(harness: Harness, verified: bool) -> None:
     metadata = "publication/inventory.json"
-    policy = harness.policy_file.read_text(encoding="utf-8").replace(
-        "evidence:\n",
-        "evidence:\n"
-        "  validated_additions:\n"
-        "    - name: seed-corpus\n"
-        "      added: ['results-data/bundles/*.json']\n"
-        f"      reviewed: ['{metadata}']\n"
-        "      verifier:\n"
-        "        workflow: .github/workflows/ci.yml\n"
-        "        artifact: 'receipt-{head}'\n"
-        "        receipt: receipt.json\n",
+    bundle = "results-data/bundles/new.json"
+    policy = (
+        harness.policy_file.read_text(encoding="utf-8")
+        .replace(
+            "  exempt_paths:\n",
+            f"  exempt_paths:\n    - {metadata}\n    - {bundle}\n",
+        )
+        .replace(
+            "evidence:\n",
+            "evidence:\n"
+            "  validated_additions:\n"
+            "    - name: seed-corpus\n"
+            "      added: ['results-data/bundles/*.json']\n"
+            f"      reviewed: ['{metadata}']\n"
+            "      verifier:\n"
+            "        workflow: .github/workflows/ci.yml\n"
+            "        artifact: 'receipt-{head}'\n"
+            "        receipt: receipt.json\n",
+        )
     )
     harness.policy_file.write_text(policy, encoding="utf-8")
-    harness.write({POLICY: policy, metadata: '{"count":0}\n'}, "configure trusted verifier")
+    base = harness.write({POLICY: policy, metadata: '{"count":0}\n'}, "configure trusted verifier")
     branch = "chore/seed-intake"
-    head = harness.branch(branch, {"results-data/bundles/new.json": "{}\n", metadata: '{"count":1}\n'}, "add bundle")
-    harness.github.open_pull(44, branch)
-    verifier = harness.github.add_run("ci.yml", event="pull_request_target", pr=44, head_sha=head, head_branch=branch)
-    harness.github.complete_run(verifier, "failure")
+    head = harness.branch(branch, {bundle: "{}\n", metadata: '{"count":1}\n'}, "add bundle")
+    pull = harness.github.open_pull(44, branch)
+    slug = harness.github.slug
+    identity = {
+        "full_name": slug,
+        "id": 1234,
+        "url": f"https://api.github.com/repos/{slug}",
+        "owner": {"login": slug.split("/", 1)[0]},
+    }
+    verifier = harness.github.add_run(
+        "ci.yml",
+        event="pull_request_target",
+        pr=44,
+        head_sha=head,
+        head_branch=branch,
+        repository=identity,
+        head_repository=identity,
+        pull_requests=[
+            {**pull, "head": {**pull["head"], "repo": identity}, "base": {**pull["base"], "repo": identity}}
+        ],
+    )
+    harness.github.complete_run(verifier, "success" if verified else "failure")
+    if verified:
+        receipt = {
+            "repository": slug,
+            "pr_number": 44,
+            "head": head,
+            "base": base,
+            "validator_sha": base,
+            "producer_sha": base,
+            "added_sha256": validated.added_digest([bundle]),
+        }
+        harness.github.upload_artifact(verifier, f"receipt-{head}", {"receipt.json": json.dumps(receipt).encode()})
 
-    run = harness.review(44)
+    run = harness.review(44, installable=False)
 
-    assert run.plan["decision"] == "hold", run.plan
-    assert "not a successful completed run" in run.plan["decision_reason"]
-    assert harness.omp_calls() == 0
-    harness.gate(44, head)
-    for statuses in (harness.github.review_statuses(head), harness.github.gate_statuses(head)):
-        assert statuses and all(status["state"] in {"failure", "pending", "error"} for status in statuses)
+    if verified:
+        assert run.plan["decision"] == "review", run.plan["decision_reason"]
+        assert run.plan["derived"]["proof"]["run"] == verifier["id"]
+        assert run.steps["publish"].outputs["scope_observation"] == "true"
+        assert not any(item["name"] == "review-verdict-state-attempt-44" for item in harness.github.artifacts)
+        assert not harness.github.review_statuses(head)
+        assert not harness.github.reviews[44]
+    else:
+        assert run.plan["decision"] == "hold", run.plan
+        assert "not a successful completed run" in run.plan["decision_reason"]
+        assert harness.omp_calls() == 0
+        assert not any(status["state"] == "success" for status in harness.github.review_statuses(head))
+    expected = ("failure", status_text.GATE_SCOPE_OBSERVATION)
+    assert [(item["state"], item["description"]) for item in harness.github.gate_statuses(head)] == [expected]
+    assert harness.github.dispatches[-1]["inputs"] == {"pr": "44", "head_sha": head}
+    gate = harness.gate(44, head)
+    assert gate.code == 3, gate.stderr
+    assert [(item["state"], item["description"]) for item in harness.github.gate_statuses(head)] == [expected] * 2
+
+
+def test_stale_same_head_scoped_verdict_cannot_clear_an_exempt_gate(harness: Harness) -> None:
+    head = harness.branch("docs/notes", {"docs/notes.md": "New notes.\n"}, "add notes")
+    harness.github.open_pull(45, "docs/notes")
+    harness.github.statuses[head].append(
+        {
+            "id": 1,
+            "context": "review-verdict",
+            "state": "success",
+            "description": status_text.repost(f"SHIP · {status_text.VALIDATED_NOTE}"),
+            "creator": REVIEW_BOT,
+            "created_at": now_text(),
+        }
+    )
+
+    gate = harness.gate(45, head)
+
+    assert gate.code == 3, gate.stderr
+    assert [(item["state"], item["description"]) for item in harness.github.gate_statuses(head)] == [
+        ("failure", status_text.GATE_SCOPE_OBSERVATION)
+    ]
 
 
 def test_every_status_is_also_posted_under_its_legacy_context_with_the_same_state_and_description(

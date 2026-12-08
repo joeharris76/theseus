@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any, TypeVar
 
 from . import status_text, transient_reads
+from .derived import DerivedEntry
 from .matchers import Matchers
 from .policy import Binding, PromotionRules
 from .status_text import (
@@ -88,6 +89,42 @@ def _login(value: str | None) -> str:
 
 def _is_review(login: str | None, account_type: str | None, bot_login: str) -> bool:
     return _login(login) == bot_login and account_type == "Bot"
+
+
+def scoped_history(
+    head_sha: str,
+    bot_login: str,
+    legacy_entries: Iterable[DerivedEntry],
+    statuses: Iterable[dict[str, Any]],
+    reviews: Iterable[dict[str, Any]],
+) -> bool:
+    """Same-head scoped history cannot become clearance when the base policy changes."""
+    from .protocol import MarkerError, decode_marker
+
+    for status in statuses:
+        if (
+            status.get("context") == REVIEW_CONTEXT
+            and _is_review(status.get("login"), status.get("user_type"), bot_login)
+            and status_text.VALIDATED_NOTE in (status.get("description") or "")
+        ):
+            return True
+    legacy = {entry.name: entry for entry in legacy_entries}
+    for review in reviews:
+        if not _is_review(review.get("login"), review.get("user_type"), bot_login):
+            continue
+        if review.get("commit_id") != head_sha or review.get("state") == "PENDING":
+            continue
+        try:
+            record = decode_marker(review.get("body") or "")
+        except MarkerError:
+            # Invalid receipts already cannot back an ordinary verdict.
+            continue
+        held = record.get("derived") if record else None
+        if held is not None:
+            entry = legacy.get(held["entry"])
+            if entry is None or entry.digest() != held["digest"] or not all(map(entry.is_data, held["paths"])):
+                return True
+    return False
 
 
 DECISIVE_VERDICTS = frozenset({"success", "failure"})

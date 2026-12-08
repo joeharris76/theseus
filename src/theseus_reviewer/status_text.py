@@ -86,6 +86,7 @@ GATE_UNMATCHED_SUCCESS = SEP.join(
 )
 GATE_PASS_VERDICT = SEP.join((GATE_PASS, f"review-verdict: {SHIP_LABEL}"))
 GATE_PASS_EXEMPT = SEP.join((GATE_PASS, EXEMPT_SUCCESS_DESCRIPTION))
+GATE_SCOPE_OBSERVATION = SEP.join((GATE_BLOCKED, "payload scope is advisory only; no merge clearance"))
 
 _URL = re.compile(r"\s*https?://\S+")
 _REQUEST_FAILURE = re.compile(r"GitHub request to\s+https?://[^/\s]+(?P<path>/[^?\s]*)\S*\s+failed")
@@ -237,6 +238,7 @@ DERIVED_FLOOR = 20
 
 VALIDATED_NOTE = f"validated, not reproduced{SEP}added data not read"
 PAYLOAD_ADVISORY = "payload scope identified; no review ran and no payload bytes were validated"
+SCOPE_OBSERVATION = "Payload scope observation · no merge clearance"
 
 
 class Validated:

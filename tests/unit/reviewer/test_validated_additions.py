@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import cli, derived, github, local, protocol, status_text, validated
+from theseus_reviewer import cli, derived, github, local, protocol, report, status_text, validated
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
@@ -785,9 +785,27 @@ def test_status_and_verdict_say_validated_not_reproduced(policy: Policy, tmp_pat
     }
     final = _final(policy, tmp_path, {**_protocol_plan(policy), "derived": held}, _v("fine"))
     expected = "validated, not reproduced · added data not read"
-    assert final.description == f"SHIP · no open findings · {expected}"
+    assert final.judgement is not None and final.judgement.decision == protocol.SHIP
+    assert final.state == "pending" and final.description == f"{status_text.SCOPE_OBSERVATION} · {expected}"
     assert final.review is not None and f"\n{expected}\n" in final.review["body"]
+    assert "no merge clearance" in final.review["body"]
+    assert "<!-- review-verdict:" not in final.review["body"]
     assert _record(final)["derived"] == {"entry": "seed-corpus", "digest": entry.digest(), "paths": [BUNDLE_A]}
+
+
+def test_reposting_a_scoped_ship_keeps_the_rendered_result_nonclearing() -> None:
+    plan = {
+        "head_sha": HEAD,
+        "status_context": "review-verdict",
+        "repost": {"label": "SHIP", "state": "success", "description": f"SHIP · {status_text.VALIDATED_NOTE}"},
+    }
+
+    final = report.reposted(plan)
+    status = report.status_payload(plan, final, "https://example.invalid")
+
+    assert final.state == status["state"] == "pending"
+    assert status_text.SCOPE_OBSERVATION in status["description"]
+    assert "<!-- review-verdict:" not in final.body
 
 
 def test_a_finding_on_a_reviewed_metadata_file_stays_there(policy: Policy, tmp_path: Path) -> None:

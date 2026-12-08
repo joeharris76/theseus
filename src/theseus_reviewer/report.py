@@ -372,8 +372,22 @@ def _section(title: str, lines: list[str]) -> list[str]:
     return [f"**{title}**", "", *lines, ""] if lines else []
 
 
+def scoped_observation(plan: Mapping[str, Any]) -> bool:
+    if plan.get("scope_requested") or derived.is_validated_plan(plan):
+        return True
+    if status_text.VALIDATED_NOTE in ((plan.get("repost") or {}).get("description") or ""):
+        return True
+    previous = (plan.get("protocol") or {}).get("previous") or {}
+    return bool(plan.get("decision") == "carry" and previous.get("derived") and _attestation(plan, previous) is None)
+
+
 def _head(plan: Mapping[str, Any], mark: str, text: str) -> list[str]:
-    shadow = " · shadow (advisory)" if plan.get("mode") == "shadow" else ""
+    if scoped_observation(plan):
+        if mark == status_text.SHIP_LABEL:
+            return [f"### {status_text.SCOPE_OBSERVATION}", ""]
+        shadow = " · payload scope observation (advisory)"
+    else:
+        shadow = " · shadow (advisory)" if plan.get("mode") == "shadow" else ""
     icon = layout.DECISION_MARKS.get(mark)
     return [f"### {icon + ' ' if icon else ''}{text}{shadow}", ""]
 
@@ -412,7 +426,7 @@ def _close(
     receipt for the gate.
     """
     body = "\n".join(lines).rstrip()
-    if plan.get("status_context") == layout.VERDICT_CONTEXT:
+    if plan.get("status_context") == layout.VERDICT_CONTEXT and not scoped_observation(plan):
         body += "\n\n" + layout.verdict_marker(state, plan["head_sha"])
     for part in (unavailable_marker, record):
         if part:
@@ -934,6 +948,9 @@ def finalize(
         ids, advisory_ids = {}, {}
         opened = []
         state, pending_cause = PENDING, MARKER_LIMIT
+    scoped_clear = state == SUCCESS and scoped_observation(plan)
+    if scoped_clear:
+        state = PENDING
     degraded = _degraded(plan, attempts)
     gone = (
         unavailable.gateway_cause(str(plan["served_error"])).reason
@@ -942,6 +959,8 @@ def finalize(
     )
     if unrecorded:
         description = MARKER_LIMIT_DESCRIPTION
+    elif scoped_clear:
+        description = status_text.SCOPE_OBSERVATION
     elif judgement is None:
         description = _pending_description(pending_cause, attempts, plan, degraded)
     else:
@@ -1095,6 +1114,8 @@ def carried(plan: Mapping[str, Any]) -> Final:
         strike_limit=rules.get("max_do_not_ship") or None,
         tail=status_text.carried_tail(reviewed_head),
     )
+    if outcome == SUCCESS and scoped_observation(plan):
+        outcome, description = PENDING, status_text.SCOPE_OBSERVATION
     attested = _attestation(plan, previous)
     if attested is not None:
         description = status_text.with_derived(description, attested, _decision_limit(outcome))
@@ -1236,6 +1257,8 @@ def reposted(plan: Mapping[str, Any]) -> Final:
     )
     base = repost["description"]
     if repost["state"] == SUCCESS:
+        if scoped_observation(plan):
+            return Final(PENDING, status_text.SCOPE_OBSERVATION, body, None, None)
         base = status_text.fit(base, status_text.SUCCESS_LIMIT)
     return Final(repost["state"], status_text.repost(base), body, None, None, None, None)
 
@@ -1282,12 +1305,14 @@ def bound_run(plan: Mapping[str, Any]) -> Any:
 
 
 def status_payload(plan: Mapping[str, Any], final: Final, target_url: str) -> dict[str, Any]:
-    description = final.description
-    run_id = bound_run(plan)
-    if final.state == SUCCESS and run_id:
-        description = status_text.with_run_suffix(description, run_id)
+    state, description = final.state, final.description
+    if state == SUCCESS:
+        if scoped_observation(plan):
+            state, description = PENDING, status_text.SCOPE_OBSERVATION
+        elif run_id := bound_run(plan):
+            description = status_text.with_run_suffix(description, run_id)
     return {
-        "state": final.state,
+        "state": state,
         "context": plan["status_context"],
         "description": description,
         "target_url": target_url,
