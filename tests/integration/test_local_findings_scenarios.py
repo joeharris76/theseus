@@ -138,10 +138,10 @@ def test_a_second_maintain_escalates_and_further_rebuttals_are_not_rejudged(harn
     assert harness.omp_calls() == 0
 
 
-def test_an_owner_adjudication_before_escalation_is_refused(harness: Harness) -> None:
+def test_a_maintain_before_escalation_is_refused(harness: Harness) -> None:
     _blocked_round(harness)
 
-    review = harness.local_review("feat/checker", adjudicate="WITHDRAW D1 - the owner said so")
+    review = harness.local_review("feat/checker", adjudicate="MAINTAIN D1 - the owner said so")
 
     assert review.code == 1, review.stdout + review.stderr
     assert "not escalated" in review.stderr
@@ -173,6 +173,43 @@ def test_a_maintain_adjudication_keeps_the_finding_blocking(harness: Harness) ->
     assert review.code == 1, review.stdout + review.stderr
     [record] = harness.local_records()
     assert record["findings"][0]["status"] == findings.ADJUDICATED_MAINTAINED
+
+
+def test_a_withdrawal_before_escalation_is_recorded_with_the_owner_reason(harness: Harness) -> None:
+    _blocked_round(harness)
+    reason = "the owner confirmed the loader interns every value"
+
+    review = harness.local_review("feat/checker", adjudicate=f"WITHDRAW D1 - {reason}")
+
+    assert review.code == 0, review.stdout + review.stderr
+    [record] = harness.local_records()
+    [item] = record["findings"]
+    assert item["status"] == findings.ADJUDICATED_WITHDRAWN
+    assert item["adjudication"] == {"action": "WITHDRAW", "instruction": reason}
+
+
+def test_a_duplicate_raised_in_the_last_forced_round_is_withdrawn_after_the_first_ruling(harness: Harness) -> None:
+    _blocked_round(harness)
+    assert _dispute(harness, REBUTTAL, _maintained(REBUTTAL)).code == 1
+    duplicate = {**DEFECT, "title": "Identity comparison replaces equality again"}
+    harness.script_omp(
+        [_reply("SHIP_WITH_FIXES", duplicate, priors={"D1": _maintained(SECOND)})],
+    )
+    last = harness.local_review("feat/checker", rebuttals={"c1-D1": SECOND})
+    assert last.code == 1, last.stdout + last.stderr
+    calls = harness.omp_calls()
+    refused = harness.local_review("feat/checker", rebuttals={"c1-D1": THIRD})
+    assert "already had 2 dispute re-reviews" in refused.stdout
+
+    first = harness.local_review("feat/checker", adjudicate="WITHDRAW D1 - the owner confirmed the loader interns")
+    assert first.code == 1, first.stdout + first.stderr
+    second = harness.local_review("feat/checker", adjudicate="WITHDRAW D2 - the same finding, already ruled on")
+
+    assert second.code == 0, second.stdout + second.stderr
+    [record] = harness.local_records()
+    assert [item["status"] for item in record["findings"]] == [findings.ADJUDICATED_WITHDRAWN] * 2
+    assert record["findings"][1]["adjudication"]["instruction"] == "the same finding, already ruled on"
+    assert harness.omp_calls() == calls
 
 
 def test_an_unknown_rebuttal_key_or_a_missing_dispute_line_is_refused_before_any_review(harness: Harness) -> None:

@@ -496,7 +496,7 @@ def _ruling(
     ruling, problem = adjudication.assess(view, found.latest_at, attesters)
     if ruling is None:
         return None, f"the adjudication cannot apply: {problem}"
-    problem = protocol.ruling_problem(latest, head_sha, ruling.defect_id)
+    problem = protocol.ruling_problem(latest, head_sha, ruling)
     if problem:
         return None, problem
     return ruling, ""
@@ -1090,7 +1090,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
                 "decision_reason": (
                     f"open finding(s) {', '.join(retired)} are on Theseus source, which this reviewer can no longer"
                     " review, so no round can clear or drop them. An owner adjudication"
-                    f" ({adjudication.GRAMMAR}) clears a finding only if it is escalated or a claimed prior and open"
+                    f" ({adjudication.GRAMMAR}) WITHDRAW clears any open finding"
                     f" on the latest review record, whose decision is {status_text.OPEN_FINDINGS_LABEL}, on that"
                     " record's head (this"
                     " hold posts no record); otherwise, or after a new push, restore that head or close this pull"
