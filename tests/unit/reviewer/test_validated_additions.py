@@ -14,7 +14,7 @@ from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
 from theseus_reviewer.matchers import load_matchers
 from theseus_reviewer.policy import Policy, PolicyError, parse_policy
-from theseus_reviewer.render import VALIDATED_FILES_HEADER
+from theseus_reviewer.render import ATTESTED_ADDITIONS_FILES_HEADER, VALIDATED_FILES_HEADER
 
 from .conftest import POLICY_PATH
 from .test_attempts import _v
@@ -89,12 +89,44 @@ def test_the_digest_follows_every_field_and_is_not_a_derived_digest() -> None:
     assert base.digest() == reordered.digest()
 
 
-@pytest.mark.parametrize("field", ["name", "added", "reviewed", "verifier"])
+@pytest.mark.parametrize("field", ["name", "added", "reviewed"])
 def test_an_entry_requires_every_field(field: str) -> None:
     entry = _entry()
     entry.pop(field)
     with pytest.raises(PolicyError, match=f"missing '{field}'"):
         _policy(entry)
+
+
+CHECK = "Verify the seed corpus"
+
+
+def _attested_entry(**over: Any) -> dict[str, Any]:
+    entry = {**_entry(), "attested_by": CHECK, **over}
+    entry.pop("verifier")
+    return entry
+
+
+def test_a_policy_parses_an_attested_entry() -> None:
+    (entry,) = _policy(_attested_entry()).evidence.validated_additions
+    assert entry.verifier is None and entry.attested_by == CHECK
+    (other,) = _policy(_attested_entry(attested_by="Another check")).evidence.validated_additions
+    (verified,) = _policy().evidence.validated_additions
+    assert len({entry.digest(), other.digest(), verified.digest()}) == 3
+
+
+def test_an_entry_needs_exactly_one_of_verifier_and_attested_by() -> None:
+    with pytest.raises(PolicyError, match="exactly one of 'verifier' and 'attested_by'"):
+        _policy(_entry(attested_by=CHECK))
+    neither = _entry()
+    neither.pop("verifier")
+    with pytest.raises(PolicyError, match="exactly one of 'verifier' and 'attested_by'"):
+        _policy(neither)
+
+
+@pytest.mark.parametrize("text", ["", "  ", " padded", "padded ", "two\nlines", "bell\x07", "x" * 201, 5, None])
+def test_attested_by_is_one_clean_line(text: Any) -> None:
+    with pytest.raises(PolicyError, match="attested_by must be one line"):
+        _policy(_attested_entry(attested_by=text))
 
 
 def test_an_entry_refuses_unknown_keys() -> None:
@@ -361,6 +393,95 @@ def test_a_change_that_does_not_fit_is_a_full_review_and_asks_for_no_proof(
     plan = _plan(scenario, _policy(), tmp_path, monkeypatch, prove=prove)
     assert "derived" not in plan
     assert asked == []
+
+
+def _attested_prove(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> str:
+    raise AssertionError("an attested entry must not ask for a proof")
+
+
+def test_an_attested_change_is_planned_without_any_proof(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    policy = _policy(_attested_entry())
+    (entry,) = policy.evidence.validated_additions
+    for name, prove in (("a", _attested_prove), ("b", None)):
+        plan = _plan(Scenario(), policy, tmp_path / name, monkeypatch, prove=prove)
+        assert plan["decision"] == "review"
+        held = plan["derived"]
+        assert held["kind"] == "validated" and held["digest"] == entry.digest() and held["check"] == CHECK
+        assert held["paths"] == [BUNDLE_A, BUNDLE_B] and "proof" not in held
+        text = (tmp_path / name / cli.DIFF_FILE).read_text(encoding="utf-8")
+        assert BUNDLE_A not in text and BUNDLE_B not in text and '"data"' not in text
+        assert all(f"new metadata for {path}" in text for path in REVIEWED)
+    refused = _plan(Scenario(), policy, tmp_path / "c", monkeypatch, allow_derived=False)
+    assert "derived" not in refused
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        _modified_payload,
+        _missing_metadata,
+        _code,
+        _policy_file,
+        _other_file,
+        _nested_bundle,
+        _non_json_added,
+        _renamed,
+        _deleted_metadata,
+        _only_metadata,
+        _symlink,
+        _unknown_modes,
+    ],
+)
+def test_an_attested_change_that_does_not_fit_is_a_full_review(
+    mutate: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    mutate(scenario)
+    plan = _plan(scenario, _policy(_attested_entry()), tmp_path, monkeypatch, prove=_attested_prove)
+    assert "derived" not in plan
+
+
+def test_an_attested_entry_does_not_hide_a_later_verifier_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    narrow = _attested_entry(name="narrow", added=["results-data/other/*.json"])
+    plan = _plan(Scenario(), _policy(narrow, _entry()), tmp_path, monkeypatch)
+    assert plan["derived"]["entry"] == "seed-corpus" and plan["derived"]["proof"] == PROOF
+
+
+def test_the_attested_brief_names_the_check_and_keeps_the_metadata_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _plan(Scenario(), _policy(_attested_entry()), tmp_path, monkeypatch)
+    classification = Classification("small", "routine", "standard", 1.0, (), ())
+    brief = cli.compose_brief(plan, tmp_path, classification, (), (), None, False, 400_000)
+    assert f"attested by the project check `{CHECK}`" in brief and "validated by a trusted" not in brief
+    assert all(f"`{path}`" in brief for path in REVIEWED)
+    plan["brief_mode"], plan["diff_inline"] = "file-list", None
+    listed = cli.compose_brief(plan, tmp_path, classification, (), (), None, False, 400_000)
+    assert BUNDLE_A in listed[listed.index(ATTESTED_ADDITIONS_FILES_HEADER) :]
+
+
+def test_attested_status_and_verdict_name_the_check(policy: Policy, tmp_path: Path) -> None:
+    (entry,) = _policy(_attested_entry()).evidence.validated_additions
+    held = {
+        "kind": "validated",
+        "entry": "seed-corpus",
+        "digest": entry.digest(),
+        "paths": [BUNDLE_A],
+        "summary": INVENTORY,
+        "required": REVIEWED,
+        "attested_by": "seed-corpus",
+        "check": CHECK,
+    }
+    final = _final(policy, tmp_path, {**_protocol_plan(policy), "derived": held}, _v("fine"))
+    expected = f"metadata reviewed · data attested by {CHECK}, not read"
+    assert status_text.derived_note(status_text.AttestedAdditions(CHECK)) == expected
+    assert "summary only" not in expected
+    assert final.description == f"SHIP · {expected}"
+    assert final.review is not None and f"\n{expected}\n" in final.review["body"]
+    assert "validated, not reproduced" not in final.review["body"]
+    assert _record(final)["derived"] == {"entry": "seed-corpus", "digest": entry.digest(), "paths": [BUNDLE_A]}
 
 
 def test_a_gate_path_may_be_a_reviewed_file_but_never_unread_payload(
@@ -728,3 +849,11 @@ def test_a_newer_run_for_an_older_head_is_skipped() -> None:
 def test_the_artifact_name_is_bound_to_the_head() -> None:
     fake = Github(artifact={"name": f"verified-seed-{BASE}"})
     assert isinstance(_prove(fake, head=HEAD), str)
+
+
+@pytest.mark.parametrize("limit", [140, 84, 60, 50])
+def test_the_attested_note_keeps_its_lead_at_every_status_length(limit: int) -> None:
+    text = "DO NOT SHIP · 3 open findings · owner ruling needed D1,D2,D3,D4,D5,D6"
+    fitted = status_text.with_derived(text, status_text.AttestedAdditions("n" * 150), limit)
+    assert "metadata reviewed" in fitted and "summary only" not in fitted and len(fitted) <= limit
+    assert status_text.fit(fitted, limit) == fitted
