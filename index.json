@@ -399,10 +399,15 @@
       "title": "Theseus neutralize: a heading indented 4+ spaces inside a list item still renders as a heading"
     },
     "theseus-owner-ruling-not-carried-to-reraised-finding-20261205": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-10T20:15:43Z",
+        "generation": "00e86b124e024025a7498afc10ab03a8",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:72da41d384acf928f0e2050c"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Theseus: let the owner adjudicate an open finding on the latest head without first escalating it"
     },
     "theseus-pr-46-owner-full-diff-review-20261109": {
