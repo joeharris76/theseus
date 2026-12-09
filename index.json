@@ -401,7 +401,7 @@
     "theseus-owner-ruling-not-carried-to-reraised-finding-20261205": {
       "claim": null,
       "needs": [],
-      "priority": "medium",
+      "priority": "high",
       "status": "open",
       "title": "Theseus: let the owner adjudicate an open finding on the latest head without first escalating it"
     },
