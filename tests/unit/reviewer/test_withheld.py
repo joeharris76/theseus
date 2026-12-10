@@ -34,7 +34,7 @@ def repo(tmp_path: Path) -> tuple[Path, str]:
     _git(tmp_path, "init", "-q")
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "bar.md").write_text(f"# Bar\n\n{DECISION}\n", encoding="utf-8")
-    (tmp_path / "ascii.py").write_text("import os\nvalue = 1\n", encoding="utf-8")
+    (tmp_path / "ascii.py").write_text("@cache\n@wraps(f)\nvalue = 1\n", encoding="utf-8")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-q", "-m", "base")
     return tmp_path, _git(tmp_path, "rev-parse", "HEAD")
@@ -212,7 +212,7 @@ def test_an_ascii_file_that_can_encode_an_invisible_character_keeps_the_claim(
     repo: tuple[Path, str], content: str
 ) -> None:
     root, base = repo
-    (root / "enc.txt").write_text(content, encoding="utf-8")
+    (root / "enc.txt").write_text(f"@x\n{content}", encoding="utf-8")
     claim = _flagged("Invalid invisible character", file="enc.txt", line=1)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
@@ -229,6 +229,66 @@ def test_figurative_and_whitespace_claims_are_kept(repo: tuple[Path, str], title
     root, base = repo
     claim = _flagged(title, detail=detail)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+def test_cited_lines_without_a_mention_keep_the_claim(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claim = _flagged("Invalid invisible character", line=3)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+def test_a_nested_exception_stays_with_its_list_item(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(
+        "# Bar\n\n- Medium findings about corpus note wording are accepted.\n"
+        "  - Not when the results collector parses the note.\n- Resource fields need no corpus note.\n",
+        encoding="utf-8",
+    )
+    _git(root, "commit", "-qam", "nested")
+    base = _git(root, "rev-parse", "HEAD")
+    parent = "Medium findings about corpus note wording are accepted."
+    whole = f"- {parent}\n  - Not when the results collector parses the note."
+    sibling = "- Resource fields need no corpus note."
+    assert (
+        withhold(
+            _verdict(
+                _flagged(detail="The corpus note wording is accepted by the owner.", settled_by=("docs/bar.md", parent))
+            ),
+            root,
+            base,
+            RECORDS,
+        ).defects
+        != ()
+    )
+    assert (
+        withhold(
+            _verdict(
+                _flagged(detail="The corpus note wording is accepted by the owner.", settled_by=("docs/bar.md", whole))
+            ),
+            root,
+            base,
+            RECORDS,
+        ).defects
+        == ()
+    )
+    assert (
+        withhold(
+            _verdict(_flagged(settled_by=("docs/bar.md", sibling))),
+            root,
+            base,
+            RECORDS,
+        ).defects
+        == ()
+    )
+
+
+def test_a_heading_is_not_a_decision(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text("## Corpus notes on resource fields are optional\n\nOnly for bundles.\n")
+    _git(root, "commit", "-qam", "heading")
+    base = _git(root, "rev-parse", "HEAD")
+    quote = "Corpus notes on resource fields are optional"
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", quote))), root, base, RECORDS).defects != ()
 
 
 def test_a_path_with_a_non_ascii_character_keeps_the_claim(repo: tuple[Path, str]) -> None:

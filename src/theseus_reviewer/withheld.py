@@ -22,10 +22,11 @@ INVISIBLE_CLAIM = re.compile(
 )
 WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
 ENCODABLE = re.compile(
-    rb"\\|&#|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|U&'|\b(?:N?CHAR|CHR|fromCharCode|fromCodePoint|unhex|decode)\b"
-    rb"|\b0x[0-9A-Fa-f]{3,}",
+    rb"\\|&#|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
+    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode)\b|\b0x[0-9A-Fa-f]{2}",
     re.IGNORECASE,
 )
+MENTION_MARK = re.compile(rb"@[^@\s]")
 PRESENCE = re.compile(
     r"\b(?:invalid|contains?|containing|has|have|found|unexpected|stray|embedded|present|includes?)\b", re.I
 )
@@ -33,9 +34,10 @@ HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
-_STATEMENT_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)")
+_MARKER = re.compile(r"^(\s*)(?:[-*+]|(\d+)[.)])\s")
+_HEADING = re.compile(r"^\s*#{1,6}(?:\s|$)")
 _QUOTE_MARKS = re.compile(r"^(?:\s*>)+")
-_LEADING_MARKS = re.compile(r"^[\s>*#+\-]*(?:\d+[.)]\s+)?")
+_LEADING_MARKS = re.compile(r"^[\s>*+\-]*(?:\d+[.)]\s+)?")
 _TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
 STOPWORDS = frozenset(
     "that this these those with from have must should would could will shall when then than into onto upon over "
@@ -56,21 +58,31 @@ def _significant(text: str) -> frozenset[str]:
     return frozenset(_SIGNIFICANT.findall(text.casefold())) - STOPWORDS
 
 
-def _paragraphs(text: str) -> list[str]:
-    paragraphs: list[str] = []
+def _units(text: str) -> list[str]:
+    units: list[str] = []
     current = ""
+    item_indent: int | None = None
     for raw in text.splitlines():
         line = _QUOTE_MARKS.sub("", raw)
-        if not line.strip() or _STATEMENT_START.match(line):
-            paragraphs.append(current)
-            current = line if line.strip() else ""
+        marker = _MARKER.match(line)
+        if not line.strip() or _HEADING.match(line):
+            units.append(current)
+            current, item_indent = "", None
+        elif marker and (
+            item_indent is None
+            and (not current or marker.group(2) in (None, "1"))
+            or item_indent is not None
+            and len(marker.group(1)) <= item_indent
+        ):
+            units.append(current)
+            current, item_indent = line.strip(), len(marker.group(1))
         else:
-            current = f"{current} {line.strip()}" if current else line
-    return [*paragraphs, current]
+            current = f"{current} {line.strip()}" if current else line.strip()
+    return [*units, current]
 
 
 def _statements(text: str) -> str:
-    parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", paragraph))) for paragraph in _paragraphs(text))
+    parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", unit))) for unit in _units(text))
     return "\n" + "\n".join(part for part in parts if part) + "\n"
 
 
@@ -105,10 +117,13 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
     if not target.is_relative_to(root) or not target.is_file() or target.stat().st_size > MAX_SCANNED_BYTES:
         return False
     data = target.read_bytes()
+    lines = data.split(b"\n")
+    cited = lines[finding.line - 1 : finding.end_line or finding.line]
     return (
         _PRINTABLE_ASCII.issuperset(data)
         and ENCODABLE.search(data) is None
-        and (finding.end_line or finding.line) <= data.count(b"\n") + 1
+        and (finding.end_line or finding.line) <= len(lines)
+        and all(MENTION_MARK.search(line) for line in cited)
     )
 
 
@@ -150,7 +165,7 @@ def _absent_invisible_character(workspace: Path) -> Reason:
             return None
         if not _printable_ascii_file(workspace, finding):
             return None
-        return "its file holds only printable ASCII with no escape that could encode one, so it contains no invisible character"
+        return "its cited lines carry an @ that the review brief prefixes with a zero-width space, and the file holds only printable ASCII"
 
     return reason
 
