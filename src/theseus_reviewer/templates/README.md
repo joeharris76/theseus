@@ -79,3 +79,14 @@ follow-up, `prior_defects` lists the actual prior ids from
 `evidence` and `claim` strings and `concedes` null, which a disputed defect's reply sets to a boolean. The slot never carries prior titles, paths or author text.
 Ingress rejects any reply that leaves a placeholder in place. Callers pass the
 ids to `render_review(prior_ids=...)`; the renderer does not parse `prior_block`.
+
+## Withheld findings
+
+After validation the review drops, and names in the summary, two kinds of defect (`withheld.py`):
+
+- A defect carrying the optional `settled_by` key (`file`, `quote`) whose quote appears in that file on the base
+  branch. An owner decision recorded in the reviewed repository binds the review; a decision stated only in chat, in
+  the pull request text or in a file the change adds does not, because only the base branch is read. Defects that
+  contradict the evidence carry no `settled_by` and still surface.
+- A defect that claims an invisible, zero-width or control character when every cited line holds only printable
+  ASCII. A real zero-width or control character is still reported.
