@@ -1044,14 +1044,11 @@ def _derived_eligibility(
     classifier = policy.classifier
     classified = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
 
-    def _classified(path: str) -> bool:
-        return bool(matching([path], classified))
-
     def _held_payload(path: str) -> bool:
-        return _classified(path) or matchers.is_protected(path)
+        return bool(matching([path], classified)) or matchers.is_protected(path)
 
     for candidate in derived.assess_validated(
-        policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload, _classified
+        policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
     ):
         if candidate.entry.verifier is None:
             if inputs.attest is None:

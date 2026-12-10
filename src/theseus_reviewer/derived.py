@@ -411,7 +411,6 @@ def assess_validated(
     states: Sequence[FileState] | None,
     full_diff: str | None,
     is_held: Callable[[str], bool],
-    is_classified: Callable[[str], bool],
 ) -> list[ValidatedEligible]:
     if states is None or full_diff is None or not files or binary_notice_count(full_diff):
         return []
@@ -427,7 +426,7 @@ def assess_validated(
         paths = tuple(sorted([*added, *regenerated]))
         if len(paths) > DERIVED_PATHS_MAX or any(len(path) > MAX_PATH for path in paths):
             continue
-        if any(is_held(path) for path in added) or any(is_classified(path) for path in regenerated):
+        if any(is_held(path) for path in paths):
             continue
         stripped = drop_files(full_diff, frozenset(paths))
         if set(hunk_index(stripped)) & set(paths):

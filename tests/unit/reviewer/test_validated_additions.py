@@ -979,17 +979,20 @@ def test_the_attested_note_keeps_its_lead_at_every_status_length(limit: int) -> 
 
 
 def _derived_entry(**over: Any) -> dict[str, Any]:
-    return _attested_entry(**{"reviewed": [COMPLIANCE], "derived": [INVENTORY, LEDGER], **over})
+    return _attested_entry(**{"reviewed": [COMPLIANCE, LEDGER], "derived": [INVENTORY], **over})
 
 
 def test_a_policy_parses_derived_files_and_the_digest_follows_them() -> None:
     (entry,) = _policy(_derived_entry()).evidence.validated_additions
-    assert entry.derived == (INVENTORY, LEDGER) and entry.reviewed == (COMPLIANCE,)
-    (narrow,) = _policy(_derived_entry(derived=[INVENTORY])).evidence.validated_additions
-    (reordered,) = _policy(_derived_entry(derived=[LEDGER, INVENTORY])).evidence.validated_additions
-    (plain,) = _policy(_attested_entry(reviewed=[COMPLIANCE])).evidence.validated_additions
-    assert entry.digest() == reordered.digest()
-    assert len({entry.digest(), narrow.digest(), plain.digest()}) == 3
+    assert entry.derived == (INVENTORY,) and entry.reviewed == (COMPLIANCE, LEDGER)
+    other = "results-data/other.json"
+    (two,) = _policy(_derived_entry(derived=[INVENTORY, other])).evidence.validated_additions
+    (reordered,) = _policy(_derived_entry(derived=[other, INVENTORY])).evidence.validated_additions
+    (narrow,) = _policy(_derived_entry(derived=[])).evidence.validated_additions
+    (plain,) = _policy(_attested_entry(reviewed=[COMPLIANCE, LEDGER])).evidence.validated_additions
+    assert two.digest() == reordered.digest()
+    assert narrow.digest() == plain.digest()
+    assert len({entry.digest(), two.digest(), plain.digest()}) == 3
     assert plain.derived == ()
 
 
@@ -1022,21 +1025,21 @@ def test_derived_files_are_planned_as_unread_data_while_reviewed_files_stay_read
     plan = _plan(Scenario(), policy, tmp_path, monkeypatch, prove=None)
     assert plan["decision"] == "review"
     held = plan["derived"]
-    assert held["digest"] == entry.digest() and held["required"] == [COMPLIANCE]
-    assert held["paths"] == sorted([BUNDLE_A, BUNDLE_B, INVENTORY, LEDGER])
-    assert plan["evidence_files"] == [COMPLIANCE]
+    assert held["digest"] == entry.digest() and held["required"] == [COMPLIANCE, LEDGER]
+    assert held["paths"] == sorted([BUNDLE_A, BUNDLE_B, INVENTORY])
+    assert plan["evidence_files"] == sorted([COMPLIANCE, LEDGER])
     text = (tmp_path / cli.DIFF_FILE).read_text(encoding="utf-8")
-    assert f"new metadata for {COMPLIANCE}" in text
-    for path in (INVENTORY, LEDGER, BUNDLE_A, BUNDLE_B):
+    assert all(f"new metadata for {path}" in text for path in (COMPLIANCE, LEDGER))
+    for path in (INVENTORY, BUNDLE_A, BUNDLE_B):
         assert path not in text
     assert derived.record_of(plan)["paths"] == held["paths"]
 
 
 def test_derived_files_may_be_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     scenario = Scenario()
-    scenario.drop(LEDGER)
+    scenario.drop(INVENTORY)
     plan = _plan(scenario, _policy(_derived_entry()), tmp_path, monkeypatch, prove=None)
-    assert plan["derived"]["paths"] == sorted([BUNDLE_A, BUNDLE_B, INVENTORY])
+    assert plan["derived"]["paths"] == sorted([BUNDLE_A, BUNDLE_B])
 
 
 def _added_derived(scenario: Scenario) -> None:
@@ -1071,7 +1074,13 @@ def test_a_derived_change_that_does_not_fit_is_a_full_review(
 
 
 def test_an_unlisted_metadata_file_is_still_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    plan = _plan(Scenario(), _policy(_derived_entry(derived=[INVENTORY])), tmp_path, monkeypatch, prove=None)
+    plan = _plan(Scenario(), _policy(_derived_entry(derived=[])), tmp_path, monkeypatch, prove=None)
+    assert "derived" not in plan
+
+
+def test_a_derived_file_on_a_soundness_path_is_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    entry = _derived_entry(reviewed=[COMPLIANCE], derived=[INVENTORY, LEDGER])
+    plan = _plan(Scenario(), _policy(entry), tmp_path, monkeypatch, prove=None)
     assert "derived" not in plan
 
 
@@ -1130,7 +1139,7 @@ def _symlinked_derived(scenario: Scenario) -> None:
 def _executable_derived(scenario: Scenario) -> None:
     assert scenario.states is not None
     scenario.states = [
-        protocol.file_state(LEDGER, None, ("100755", "1" * 40), NEW) if state.new_path == LEDGER else state
+        protocol.file_state(INVENTORY, None, ("100755", "1" * 40), NEW) if state.new_path == INVENTORY else state
         for state in scenario.states
     ]
 
@@ -1154,10 +1163,10 @@ def test_added_and_changed_derived_files_together_are_capped_at_the_derived_limi
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     over = Scenario()
-    _bulk_added(over, derived.DERIVED_PATHS_MAX - 3)
+    _bulk_added(over, derived.DERIVED_PATHS_MAX - 2)
     assert "derived" not in _plan(over, _policy(_derived_entry()), tmp_path / "over", monkeypatch, prove=None)
     at_limit = Scenario()
-    at_limit.drop(LEDGER)
-    _bulk_added(at_limit, derived.DERIVED_PATHS_MAX - 3)
+    at_limit.drop(INVENTORY)
+    _bulk_added(at_limit, derived.DERIVED_PATHS_MAX - 2)
     plan = _plan(at_limit, _policy(_derived_entry()), tmp_path / "at", monkeypatch, prove=None)
     assert len(plan["derived"]["paths"]) == derived.DERIVED_PATHS_MAX
