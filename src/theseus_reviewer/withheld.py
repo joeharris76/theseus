@@ -33,7 +33,7 @@ HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
-_HEADING = re.compile(r"^\s*#{1,6}(?:\s|$)")
+_HEADING = re.compile(r"^\s*(#{1,6})(?:\s|$)")
 _TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
 STOPWORDS = frozenset(
     "that this these those with from have must should would could will shall when then than into onto upon over "
@@ -54,23 +54,33 @@ def _significant(text: str) -> frozenset[str]:
     return frozenset(_SIGNIFICANT.findall(text.casefold())) - STOPWORDS
 
 
-def _sections(text: str) -> frozenset[str]:
-    sections: set[str] = set()
-    heading = ""
-    body: list[str] = []
-
-    def close() -> None:
-        content = _TRAILING_MARKS.sub("", _words("\n".join(body)))
-        if content:
-            sections.update((content, _TRAILING_MARKS.sub("", _words(f"{heading} {content}"))))
-
+def _outline(text: str) -> list[tuple[int, str, list[str]]]:
+    nodes: list[tuple[int, str, list[str]]] = [(0, "", [])]
     for line in text.splitlines():
-        if _HEADING.match(line):
-            close()
-            heading, body = line, []
+        match = _HEADING.match(line)
+        if match:
+            nodes.append((len(match.group(1)), line, []))
         else:
-            body.append(line)
-    close()
+            nodes[-1][2].append(line)
+    return nodes
+
+
+def _sections(text: str) -> frozenset[str]:
+    nodes = _outline(text)
+    sections: set[str] = set()
+    for index, (level, heading, _) in enumerate(nodes):
+        end = next((j for j in range(index + 1, len(nodes)) if nodes[j][0] <= level), len(nodes))
+        lines = [line for _, head, body in nodes[index:end] for line in (*([head] if head else []), *body)]
+        if index and lines and lines[0] == heading:
+            lines = lines[1:]
+        content = _TRAILING_MARKS.sub("", _words("\n".join(lines)))
+        floor, alone = level, True
+        for j in range(index - 1, -1, -1):
+            if nodes[j][0] < floor:
+                floor = nodes[j][0]
+                alone = alone and not any(line.strip() for line in nodes[j][2])
+        if content and alone:
+            sections.update((content, _TRAILING_MARKS.sub("", _words(f"{heading} {content}"))))
     return frozenset(sections)
 
 
@@ -133,7 +143,7 @@ def _recorded_decision(workspace: Path, records: Mapping[str, str]) -> Reason:
             documents[path] = _sections(base_text) if _head_text(workspace, path) == base_text else frozenset()
         if _TRAILING_MARKS.sub("", _words(quote)) not in documents[path]:
             return None
-        return f"it argues against an owner decision recorded in {display_path(path)} on the base branch"
+        return f"it argues against an owner decision recorded in {display_path(path)[:80]} on the base branch"
 
     return reason
 
@@ -164,6 +174,8 @@ def withhold(
     *,
     verify_invisible: bool = False,
 ) -> Verdict:
+    if verdict.listed > len(verdict.defects):
+        return verdict
     checks = [_absent_invisible_character(workspace)] if verify_invisible else []
     if records:
         checks.append(_recorded_decision(workspace, records))

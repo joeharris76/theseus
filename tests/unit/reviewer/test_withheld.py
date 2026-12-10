@@ -256,7 +256,9 @@ def test_only_a_whole_section_binds_so_no_nested_item_or_sibling_can_be_split_of
         "  - Not when the results collector parses the note.\n"
         "- Resource fields need no corpus note at all.\n"
     )
-    (root / "docs" / "bar.md").write_text(f"# Bar\n\n{body}\n## Not accepted\n\n- Wrong corpus note resource fields.\n")
+    (root / "docs" / "bar.md").write_text(
+        f"## Accepted\n\n{body}\n## Not accepted\n\n- Wrong corpus note resource fields.\n"
+    )
     _git(root, "commit", "-qam", "sections")
     base = _git(root, "rev-parse", "HEAD")
     detail = "The corpus note wording is accepted; resource fields need no corpus note at all."
@@ -266,7 +268,7 @@ def test_only_a_whole_section_binds_so_no_nested_item_or_sibling_can_be_split_of
         return withhold(_verdict(claimed), root, base, RECORDS).defects == ()
 
     assert held(body)
-    assert held(f"# Bar\n{body}")
+    assert held(f"## Accepted\n{body}")
     assert not held("- Medium findings about corpus note wording are accepted.")
     assert not held("- Resource fields need no corpus note at all.")
     assert not held("- Wrong corpus note resource fields.")
@@ -617,3 +619,47 @@ def test_a_token_followed_by_a_full_stop_still_matches(repo: tuple[Path, str]) -
     }
     claim = _finding(raw)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
+
+
+def test_a_subsection_under_a_negating_parent_does_not_bind_alone(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(
+        f"# Bar\n\n## Never acceptable\n\nEverything below always blocks:\n\n### Corpus notes\n\n{DECISION}\n",
+        encoding="utf-8",
+    )
+    _git(root, "commit", "-qam", "levels")
+    base = _git(root, "rev-parse", "HEAD")
+    sub = _flagged(settled_by=("docs/bar.md", DECISION))
+    assert withhold(_verdict(sub), root, base, RECORDS).defects == (sub,)
+    whole = f"Everything below always blocks:\n\n### Corpus notes\n\n{DECISION}"
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", whole))), root, base, RECORDS).defects == ()
+
+
+def test_a_subsection_binds_when_its_parents_have_no_text_of_their_own(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(f"# Bar\n\n## Accepted\n\n### Corpus notes\n\n{DECISION}\n", encoding="utf-8")
+    _git(root, "commit", "-qam", "plain levels")
+    base = _git(root, "rev-parse", "HEAD")
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", DECISION))), root, base, RECORDS).defects == ()
+
+
+def test_a_verdict_with_unlisted_overflow_is_never_rewritten(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claimed = tuple(_flagged(settled_by=("docs/bar.md", DECISION)) for _ in range(3))
+    verdict = replace(_verdict(*claimed), defect_count=60)
+    assert withhold(verdict, root, base, RECORDS) == verdict
+
+
+def test_a_long_record_path_cannot_push_the_finding_out_of_its_note(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    long = "d/" * 190 + "bar.md"
+    (root / "d").mkdir()
+    target = root / long
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f"# Bar\n\n{DECISION}\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "long")
+    base = _git(root, "rev-parse", "HEAD")
+    claimed = _flagged("Corpus note missing", settled_by=(long, DECISION))
+    verdict = withhold(_verdict(claimed), root, base, (long,))
+    assert "ascii.py:2" in verdict.summary and "Corpus note missing" in verdict.summary
