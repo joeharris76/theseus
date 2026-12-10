@@ -199,7 +199,14 @@ def test_a_wrapped_sentence_quoted_by_its_first_line_does_not_bind(repo: tuple[P
 
 @pytest.mark.parametrize(
     "content",
-    ['{"answer": "x\\u200b"}\n', "SELECT CHR(8203);\n", "SELECT U&'\\200B';\n", "<p>a&ZeroWidthSpace;b</p>\n"],
+    [
+        '{"answer": "x\\u200b"}\n',
+        "SELECT CHR(8203);\n",
+        "SELECT CHAR(8203);\n",
+        "s = String.fromCharCode(0x200b)\n",
+        "SELECT U&'\\200B';\n",
+        "<p>a&ZeroWidthSpace;b</p>\n",
+    ],
 )
 def test_an_ascii_file_that_can_encode_an_invisible_character_keeps_the_claim(
     repo: tuple[Path, str], content: str
@@ -224,6 +231,26 @@ def test_figurative_and_whitespace_claims_are_kept(repo: tuple[Path, str], title
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
+def test_a_path_with_a_non_ascii_character_keeps_the_claim(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    name = "caf\u00e9.py"
+    (root / name).write_text("a = 1\n", encoding="utf-8")
+    claim = _flagged("Invalid invisible character", file=name, line=1)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+def test_a_quote_ending_at_an_abbreviation_does_not_bind(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(
+        "# Bar\n\nCorpus notes are optional on resource fields, e.g. for compact bundles, but required otherwise.\n",
+        encoding="utf-8",
+    )
+    _git(root, "commit", "-qam", "abbreviation")
+    base = _git(root, "rev-parse", "HEAD")
+    head = "Corpus notes are optional on resource fields, e.g."
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", head))), root, base, RECORDS).defects != ()
+
+
 def test_a_fragment_of_a_sentence_does_not_settle_a_finding(repo: tuple[Path, str]) -> None:
     root, base = repo
     claimed = _flagged(settled_by=("docs/bar.md", "bundles carry no corpus note on resource fields."))
@@ -238,7 +265,7 @@ def test_a_quote_may_span_whole_consecutive_lines_and_ignore_markup(repo: tuple[
     )
     _git(root, "commit", "-qam", "record")
     base = _git(root, "rev-parse", "HEAD")
-    quote = "corpus bundles carry no corpus note. resource fields stay unannotated by design"
+    quote = "- Corpus bundles carry no corpus note.\n- Resource fields stay unannotated by design."
     assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", quote))), root, base, RECORDS).defects == ()
 
 
@@ -289,7 +316,7 @@ def test_a_real_invisible_or_control_character_is_still_flagged(repo: tuple[Path
 def test_a_span_containing_a_real_character_is_still_flagged(repo: tuple[Path, str]) -> None:
     root, base = repo
     (root / "bad.py").write_text("a = 1\nb = 2\nc = 3\u200b\n", encoding="utf-8")
-    claim = _flagged("Zero-width character", file="bad.py", line=1, end_line=3)
+    claim = _flagged("Invalid zero-width character", file="bad.py", line=1, end_line=3)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 

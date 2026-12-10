@@ -16,13 +16,16 @@ MIN_SHARED_WORDS = 3
 NOTE_BUDGET = 3000
 MAX_NOTE = 240
 INVISIBLE_CLAIM = re.compile(
-    r"\b(?:(?:invisible|non[- ]?printing|unprintable|hidden)\s+(?:unicode\s+)?(?:characters?|chars?|joiners?|code ?points?)"
-    r"|(?:bidi(?:rectional)?|non[- ]?printing|unprintable)\s+(?:unicode\s+)?controls?"
-    r"|zero[- ]?width\s+(?:unicode\s+)?(?:characters?|chars?|spaces?|joiners?|code ?points?))\b",
+    r"(?:invalid|unexpected|stray)\s+(?:invisible|hidden|zero[- ]?width|non[- ]?printing|unprintable)\s+"
+    r"(?:unicode\s+)?(?:characters?|chars?|code ?points?)\b",
     re.IGNORECASE,
 )
 WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
-ENCODABLE = re.compile(rb"\\[uUxXN0-7]|&#|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|U&'|CHR\s*\(|NCHAR\s*\(", re.I)
+ENCODABLE = re.compile(
+    rb"\\|&#|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|U&'|\b(?:N?CHAR|CHR|fromCharCode|fromCodePoint|unhex|decode)\b"
+    rb"|\b0x[0-9A-Fa-f]{3,}",
+    re.IGNORECASE,
+)
 PRESENCE = re.compile(
     r"\b(?:invalid|contains?|containing|has|have|found|unexpected|stray|embedded|present|includes?)\b", re.I
 )
@@ -30,8 +33,8 @@ HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-_STATEMENT_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>)")
+_STATEMENT_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)")
+_QUOTE_MARKS = re.compile(r"^(?:\s*>)+")
 _LEADING_MARKS = re.compile(r"^[\s>*#+\-]*(?:\d+[.)]\s+)?")
 _TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
 STOPWORDS = frozenset(
@@ -56,7 +59,8 @@ def _significant(text: str) -> frozenset[str]:
 def _paragraphs(text: str) -> list[str]:
     paragraphs: list[str] = []
     current = ""
-    for line in text.splitlines():
+    for raw in text.splitlines():
+        line = _QUOTE_MARKS.sub("", raw)
         if not line.strip() or _STATEMENT_START.match(line):
             paragraphs.append(current)
             current = line if line.strip() else ""
@@ -66,11 +70,7 @@ def _paragraphs(text: str) -> list[str]:
 
 
 def _statements(text: str) -> str:
-    parts = (
-        _TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", sentence)))
-        for paragraph in _paragraphs(text)
-        for sentence in _SENTENCE_END.split(paragraph)
-    )
+    parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", paragraph))) for paragraph in _paragraphs(text))
     return "\n" + "\n".join(part for part in parts if part) + "\n"
 
 
@@ -98,6 +98,8 @@ def _head_text(workspace: Path, path: str) -> str | None:
 
 
 def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
+    if not _PRINTABLE_ASCII.issuperset(finding.file.encode("utf-8")):
+        return False
     root = workspace.resolve()
     target = (root / finding.file).resolve()
     if not target.is_relative_to(root) or not target.is_file() or target.stat().st_size > MAX_SCANNED_BYTES:
