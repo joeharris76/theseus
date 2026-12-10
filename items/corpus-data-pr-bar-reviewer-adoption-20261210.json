@@ -1,12 +1,13 @@
 {
   "acceptance": [
-    "Replay of #4814 produces no finding demanding a corpus note about the resource fields",
-    "A data PR lacking the ranking-effect section is flagged",
-    "Theseus unit tests pass and hosted theseus-review SHIP on the PR",
-    "Owner choice recorded here"
+    "Fixture: a finding contradicting a repository-recorded owner decision is suppressed or downgraded and the verdict says why",
+    "Fixture: an evidence-contradicting finding on the same PR still surfaces",
+    "Fixture: a decision absent from the repository does not suppress any finding",
+    "Replay of BenchBox #4814 gives no corpus-note finding on the resource fields",
+    "Theseus tests pass; hosted theseus-review SHIP on the PR"
   ],
-  "context": "Filed 2026-12-10. No existing Theseus item covered it (searched corpus, adoption, bar).",
-  "description": "## Problem\nBenchBox now documents the five-point acceptance bar for pull requests that add result bundles (docs/agent/maintainer-bundles.md, BenchBox #4887). The hosted reviewer does not know it, so it invented its own bar on BenchBox #4814 (finding D1 demanded a corpus note contrary to the owner's recorded decision; cleared by dispute and re-review).\n\n## Change\nDecide how a consumer policy points the reviewer at a repository document for data PRs (the five points: byte identity to canonical staging, regenerated inventory/compliance/ledger with checks green, ranking-effect section, known-limitation section without editing bundles, run-manifest exclusions explained), and implement it in the consumer-policy mechanism.\n\n## Decision gates\n- Owner chooses whether the reviewer may treat a documented owner decision as binding (no finding contradicting it) or only the bar's five points. If only the five points, owner-decision contradictions stay with theseus-owner-ruling-not-carried-to-reraised-finding-20261205.\n- If the policy mechanism cannot reference repository docs, record that and stop.\n\n## Verification\nA replay of the #4814 case yields no corpus-note finding while a PR missing the ranking-effect section is still flagged; Theseus tests pass; the bar's text is cited from its BenchBox location, not copied.\n\n## Guardrails\nNo secrets; no review, lock or ruleset overrides; one PR per change; hosted review SHIP before merge; never edit stored bundles.",
+  "context": "Filed 2026-12-10. No existing Theseus item covered it (searched corpus, adoption, bar).\n\nOwner decisions 2026-12-10 (choice dialog): post_edits = apply_now (the three TPC-DS sentence edits go into #340 now; wording only; figures, charts and TL;DR unchanged); scope of this delivery includes this item's PR; the 2.2.0 study and its site PR are not in scope. Unblocked: reviewer_binding = decision_binding (decisions must be recorded in the repository to bind; chat-only decisions do not).",
+  "description": "## Problem\nBenchBox documents a five-point acceptance bar for pull requests that add result bundles (docs/agent/maintainer-bundles.md, BenchBox #4887). The hosted reviewer does not know it and invented its own bar on BenchBox #4814 (finding D1 demanded a corpus note contrary to the owner's recorded decision; cleared by dispute and re-review).\n\n## Decision (owner, 2026-12-10: decision_binding)\nThe hosted reviewer treats an owner decision recorded in the repository (a decision record or the acceptance-bar document) as binding and may raise only findings that contradict the evidence, not the decision. Decisions recorded only in chat do not bind.\n\n## Verification\nA reviewer test or fixture: a finding that contradicts a recorded decision is suppressed or downgraded, while a finding that contradicts the evidence still surfaces; a data PR missing the ranking-effect section is still flagged; a decision given only in chat does not suppress a finding.\n\n## Guardrails\nNo platform-named exceptions; no review, lock, admission or ruleset bypass; no secrets; plain-English durable text; commit as Joe Harris with no agent attribution; one PR in its own repository; hosted review SHIP before merge.",
   "links": [
     "https://github.com/BenchBox-dev/benchbox/pull/4887"
   ],
@@ -17,6 +18,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "ff6ec50ca4cb402e87bf72f053d06c7d",
+      "session_id": "ab1c48a3c238498bbb57b985f1df8574"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:62f5d087a74cdd4243369a23",
+      "at": "2026-12-10T16:42:25Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "a1d0b3b889894ca491b36345f56bc747",
       "session_id": "ab1c48a3c238498bbb57b985f1df8574"
     }
   ]
