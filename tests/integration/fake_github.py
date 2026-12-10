@@ -506,6 +506,7 @@ class FakeGitHub:
                             "state": "success",
                             "creator": {"login": "theseus-review[bot]", "type": "Bot"},
                             "created_at": "2026-12-03T09:00:00Z",
+                            "description": "Pass · review-verdict: SHIP",
                         }
                     ]
             if merged:
