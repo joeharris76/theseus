@@ -40,7 +40,7 @@ from . import (
 )
 from .classifier import ChangedFile, soundness_scope
 from .commands import LOOPBACK_PROXY
-from .matchers import load_matchers
+from .matchers import MAX_RECORD_BYTES, load_matchers
 from .policy import Policy, PolicyError, load_policy, parse_policy
 from .status_text import EXEMPT_SUCCESS_DESCRIPTION, SEP
 from .verdict import DO_NOT_SHIP, Finding
@@ -161,17 +161,31 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout
 
 
-def _base_guidance(root: Path, base_ref: str, path: str) -> str:
+def _base_blob(root: Path, base_ref: str, path: str) -> bytes:
     entry = _git(root, "ls-tree", "--full-tree", base_ref, "--", path).split("\t", 1)[0].split()
     if len(entry) < 3 or entry[0] not in ("100644", "100755") or entry[1] != "blob":
         raise Unavailable(f"{path} at {base_ref} must be a regular file")
     result = subprocess.run(["git", "-C", str(root), "cat-file", "blob", f"{base_ref}:{path}"], capture_output=True)
     if result.returncode != 0:
         raise Unavailable(f"git cat-file failed: {result.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    return result.stdout
+
+
+def _base_guidance(root: Path, base_ref: str, path: str) -> str:
     try:
-        return guidance.check(result.stdout, path)
+        return guidance.check(_base_blob(root, base_ref, path), path)
     except guidance.GuidanceError as exc:
         raise Unavailable(str(exc)) from exc
+
+
+def _base_record(root: Path, base_ref: str, path: str) -> str:
+    data = _base_blob(root, base_ref, path)
+    if len(data) > MAX_RECORD_BYTES:
+        raise Unavailable(f"decision record {path} is over {MAX_RECORD_BYTES} bytes, the limit")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise Unavailable(f"decision record {path} is not valid UTF-8") from exc
 
 
 def _repository(root: Path, explicit: str = "") -> str:
@@ -632,6 +646,7 @@ class Trusted:
         files = [(path, _git(root, "show", f"{base_ref}:{path}")) for path in paths if path]
         if consumer.review_guidance:
             files.append((consumer.review_guidance, _base_guidance(root, base_ref, consumer.review_guidance)))
+        files.extend((path, _base_record(root, base_ref, path)) for path in consumer.decision_records)
         return cls(policy_text, tuple(files))
 
     def write(self, directory: Path) -> Path:

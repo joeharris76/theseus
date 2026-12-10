@@ -497,15 +497,17 @@ def test_a_symlinked_or_non_ascii_resolved_target_keeps_the_claim(repo: tuple[Pa
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
-def test_the_trusted_checkout_supplies_the_records_and_skips_unsafe_ones(tmp_path: Path) -> None:
+def test_the_trusted_checkout_supplies_the_records_and_refuses_unsafe_ones(tmp_path: Path) -> None:
     from theseus_reviewer.matchers import _records
 
-    (tmp_path / "ok.md").write_text("fine\n", encoding="utf-8")
+    (tmp_path / "ok.md").write_bytes(b"fine\r\n")
     (tmp_path / "big.md").write_bytes(b"x" * 70000)
     (tmp_path / "bad.md").write_bytes(b"\xff\xfe")
     (tmp_path / "link.md").symlink_to("ok.md")
-    found = _records(("ok.md", "big.md", "bad.md", "link.md", "missing.md"), tmp_path)
-    assert found == {"ok.md": "fine\n"}
+    assert _records(("ok.md",), tmp_path) == {"ok.md": "fine\r\n"}
+    for unsafe in ("big.md", "bad.md", "link.md", "missing.md"):
+        with pytest.raises(PolicyError):
+            _records((unsafe,), tmp_path)
 
 
 def test_the_judge_passes_the_plan_records_to_the_withholding_step(

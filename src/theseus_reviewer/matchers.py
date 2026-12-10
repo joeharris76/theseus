@@ -37,12 +37,16 @@ def _records(paths: tuple[str, ...], root: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     for path in paths:
         target = root / path
-        if target.is_symlink() or not target.is_file() or target.stat().st_size > MAX_RECORD_BYTES:
-            continue
+        if target.is_symlink() or not target.is_file():
+            raise PolicyError(
+                f"decision record {path} must be a regular file in the trusted checkout (see trusted_paths)"
+            )
+        if target.stat().st_size > MAX_RECORD_BYTES:
+            raise PolicyError(f"decision record {path} is over {MAX_RECORD_BYTES} bytes, the limit")
         try:
-            found[path] = target.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
+            found[path] = target.read_bytes().decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise PolicyError(f"decision record {path} is not valid UTF-8") from exc
     return found
 
 
@@ -51,6 +55,8 @@ def load_matchers(consumer: Consumer, root: Path) -> Matchers:
         soundness = Matcher(load_rules(root / consumer.soundness_manifest))
         inert = InertMatcher.from_file(root / consumer.inert_manifest) if consumer.inert_manifest else None
         text = guidance.read(root, consumer.review_guidance) if consumer.review_guidance else None
+    except PolicyError:
+        raise
     except (OSError, ValueError) as exc:
         raise PolicyError(f"cannot load the consumer path manifests under {root}: {exc}") from exc
     return Matchers(soundness, inert, text, _records(consumer.decision_records, root))
