@@ -241,14 +241,14 @@ def test_a_nested_exception_stays_with_its_list_item(repo: tuple[Path, str]) -> 
     root, base = repo
     (root / "docs" / "bar.md").write_text(
         "# Bar\n\n- Medium findings about corpus note wording are accepted.\n"
-        "  - Not when the results collector parses the note.\n- Resource fields need no corpus note.\n",
+        "  - Not when the results collector parses the note.\n- Resource fields need no corpus note at all.\n",
         encoding="utf-8",
     )
     _git(root, "commit", "-qam", "nested")
     base = _git(root, "rev-parse", "HEAD")
     parent = "Medium findings about corpus note wording are accepted."
     whole = f"- {parent}\n  - Not when the results collector parses the note."
-    sibling = "- Resource fields need no corpus note."
+    sibling = "- Resource fields need no corpus note at all."
     assert (
         withhold(
             _verdict(
