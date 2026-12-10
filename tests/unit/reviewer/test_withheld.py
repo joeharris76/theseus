@@ -34,12 +34,13 @@ def repo(tmp_path: Path) -> tuple[Path, str]:
     _git(tmp_path, "init", "-q")
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "bar.md").write_text(f"# Bar\n\n{DECISION}\n", encoding="utf-8")
-    (tmp_path / "ascii.py").write_text("@cache\n@wraps(f)\nvalue = 1\n", encoding="utf-8")
+    (tmp_path / "ascii.py").write_text("@cache\n@cache\nvalue = 1\n", encoding="utf-8")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-q", "-m", "base")
     return tmp_path, _git(tmp_path, "rev-parse", "HEAD")
 
 
+ABOUT_CACHE = "The @cache decorator line has an invalid invisible character."
 ON_TOPIC = "The bundle needs a corpus note on its resource fields."
 
 
@@ -349,7 +350,7 @@ def test_shared_stopwords_do_not_tie_a_quote_to_a_finding(repo: tuple[Path, str]
 
 def test_invisible_claims_are_only_verified_when_the_consumer_opts_in(repo: tuple[Path, str]) -> None:
     root, base = repo
-    claim = _flagged("Invalid invisible character")
+    claim = _flagged("Invalid invisible character", detail=ABOUT_CACHE)
     assert withhold(_verdict(claim), root, base).defects == (claim,)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
 
@@ -369,7 +370,7 @@ def test_a_do_not_ship_decision_is_not_softened(repo: tuple[Path, str]) -> None:
 @pytest.mark.parametrize("line", [1, 2])
 def test_an_invisible_character_claim_on_ascii_only_lines_is_withheld(repo: tuple[Path, str], line: int) -> None:
     root, base = repo
-    claim = _flagged("Invalid invisible character", line=line)
+    claim = _flagged("Invalid invisible character", line=line, detail=ABOUT_CACHE)
     verdict = withhold(_verdict(claim), root, base, verify_invisible=True)
     assert verdict.defects == ()
     assert verdict.decision == "SHIP"
@@ -557,3 +558,34 @@ def test_a_lead_in_paragraph_does_not_bind_without_its_list(repo: tuple[Path, st
     base = _git(root, "rev-parse", "HEAD")
     quote = "Corpus notes on resource fields are optional in these cases:"
     assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", quote))), root, base, RECORDS).defects != ()
+
+
+def test_a_claim_that_does_not_name_the_at_token_keeps_the_finding(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claim = _flagged("Invalid invisible character", detail="The loader emits a zero-width joiner into answers.")
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+@pytest.mark.parametrize("call", ["codecs.lookup(x)", "bytes.fromhex(x)"])
+def test_more_encoding_functions_keep_the_claim(repo: tuple[Path, str], call: str) -> None:
+    root, base = repo
+    (root / "enc.py").write_text(f"@cache\n{call}\n", encoding="utf-8")
+    claim = _flagged("Invalid invisible character", file="enc.py", line=1, detail=ABOUT_CACHE)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+@pytest.mark.parametrize("blank", ["", "\n"])
+def test_a_list_item_under_a_negating_lead_in_does_not_bind_alone(repo: tuple[Path, str], blank: str) -> None:
+    root, base = repo
+    lead = "These corpus note wordings are never acceptable and always block:"
+    (root / "docs" / "bar.md").write_text(
+        f"{lead}\n{blank}- Omitting the corpus note on resource fields.\n- Wrong note wording.\n", encoding="utf-8"
+    )
+    _git(root, "commit", "-qam", "lead")
+    base = _git(root, "rev-parse", "HEAD")
+    item = "- Omitting the corpus note on resource fields."
+    detail = "Omitting the corpus note on resource fields is acceptable wording."
+    alone = _flagged(detail=detail, settled_by=("docs/bar.md", item))
+    assert withhold(_verdict(alone), root, base, RECORDS).defects == (alone,)
+    with_lead = _flagged(detail=detail, settled_by=("docs/bar.md", f"{lead}\n{item}\n- Wrong note wording."))
+    assert withhold(_verdict(with_lead), root, base, RECORDS).defects == ()

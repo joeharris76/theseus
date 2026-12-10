@@ -22,10 +22,11 @@ INVISIBLE_CLAIM = re.compile(
 WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
 ENCODABLE = re.compile(
     rb"\\|&#|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
-    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode)\b|\b0x[0-9A-Fa-f]{2}",
+    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode|lookup|fromhex)\b|\b0x[0-9A-Fa-f]{2}",
     re.IGNORECASE,
 )
 MENTION_MARK = re.compile(rb"@[^@\s]")
+MENTION_TOKEN = re.compile(r"@([^@\s]+)")
 PRESENCE = re.compile(
     r"\b(?:invalid|contains?|containing|has|have|found|unexpected|stray|embedded|present|includes?)\b", re.I
 )
@@ -80,8 +81,24 @@ def _units(text: str) -> list[str]:
     return [*units, current]
 
 
+def _joined(units: list[str]) -> list[str]:
+    joined: list[str] = []
+    index = 0
+    while index < len(units):
+        unit = units[index]
+        index += 1
+        if unit.rstrip().endswith(":"):
+            ahead = index + 1 if index < len(units) and not units[index] and index + 1 < len(units) else index
+            while ahead < len(units) and _MARKER.match(units[ahead]):
+                unit = f"{unit} {units[ahead]}"
+                ahead += 1
+                index = ahead
+        joined.append(unit)
+    return joined
+
+
 def _statements(text: str) -> str:
-    units = (unit for unit in _units(text) if not unit.rstrip().endswith(":"))
+    units = (unit for unit in _joined(_units(text)) if not unit.rstrip().endswith(":"))
     parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", unit))) for unit in units)
     return "\n" + "\n".join(part for part in parts if part) + "\n"
 
@@ -95,6 +112,12 @@ def _head_text(workspace: Path, path: str) -> str | None:
         return target.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         return None
+
+
+def _names_a_mention(cited: list[bytes], text: str) -> bool:
+    lowered = text.casefold()
+    tokens = {token.casefold() for line in cited for token in MENTION_TOKEN.findall(line.decode("ascii"))}
+    return any(token in lowered for token in tokens)
 
 
 def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
@@ -119,6 +142,7 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
         and ENCODABLE.search(data) is None
         and (finding.end_line or finding.line) <= len(lines)
         and all(MENTION_MARK.search(line) for line in cited)
+        and _names_a_mention(cited, f"{finding.title} {finding.detail}")
     )
 
 
