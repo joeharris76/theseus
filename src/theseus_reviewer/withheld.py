@@ -10,11 +10,14 @@ from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, displ
 
 MAX_RECORD_BYTES = 262144
 MIN_QUOTE = 40
+SETTLEABLE = ("Medium", "Low")
 MIN_SHARED_WORDS = 3
 NOTE_BUDGET = 3000
 MAX_NOTE = 240
 INVISIBLE_CLAIM = re.compile(
-    r"invisible|zero[- ]?width|non[- ]?printing|unprintable|hidden (?:unicode|character)|bidi", re.IGNORECASE
+    r"\b(?:invisible|zero[- ]?width|non[- ]?printing|unprintable|hidden|bidi(?:rectional)?)\s+"
+    r"(?:unicode\s+)?(?:characters?|chars?|spaces?|joiners?|code ?points?|controls?)\b",
+    re.IGNORECASE,
 )
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
@@ -83,7 +86,7 @@ def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) 
     documents: dict[str, str] = {}
 
     def reason(finding: Finding) -> str | None:
-        if finding.settled_by is None:
+        if finding.settled_by is None or finding.severity not in SETTLEABLE:
             return None
         path, quote = finding.settled_by
         if path not in records:

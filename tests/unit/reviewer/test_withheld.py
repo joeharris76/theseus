@@ -138,6 +138,23 @@ def test_withheld_findings_lead_the_summary_and_never_exceed_its_room(repo: tupl
     assert verdict.decision == "SHIP_WITH_FIXES"
 
 
+@pytest.mark.parametrize("severity", ["Critical", "High"])
+def test_a_severe_finding_is_never_withheld_on_the_reviewers_claim(repo: tuple[Path, str], severity: str) -> None:
+    root, base = repo
+    claimed = replace(_flagged(settled_by=("docs/bar.md", DECISION)), severity=severity)
+    assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Invisible failure: validator swallows mismatch", "Error made invisible by bare except", "Morbidity check"],
+)
+def test_a_figurative_invisible_title_is_kept(repo: tuple[Path, str], title: str) -> None:
+    root, base = repo
+    claim = _flagged(title)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
 def test_a_fragment_of_a_sentence_does_not_settle_a_finding(repo: tuple[Path, str]) -> None:
     root, base = repo
     claimed = _flagged(settled_by=("docs/bar.md", "bundles carry no corpus note on resource fields."))

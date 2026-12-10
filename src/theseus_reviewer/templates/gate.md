@@ -78,8 +78,9 @@ when this change leaves that file untouched; a decision stated anywhere else (ch
 file, or a record this change edits) does not. Never leave a defect out because you think a decision settles it:
 list it as usual and add settled_by {{"file": <the listed path>, "quote": <the decision's exact words, at least 40
 characters, which must bear on this defect>}}. The review checks the quote against that file on the base branch and
-withholds the defect only when the quote is found, the record is unchanged and the quote shares its subject with the
-defect; every withheld defect is named in the summary. A defect that settled_by does not clear still blocks. Judge
+withholds a Medium or Low defect only when the quote is found, the record is unchanged and the quote shares its subject
+with the defect; every withheld defect is named in the summary. A Critical or High defect is never withheld, and a
+defect that settled_by does not clear still blocks. Judge
 whether the change's own evidence contradicts a recorded decision; that defect carries no settled_by.
 
 Set status to complete when you have read what the review needs and decided. If you could not read the files
