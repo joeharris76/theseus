@@ -364,6 +364,13 @@
       "status": "dropped",
       "title": "Review large passive payloads without exposing bulk bytes to models"
     },
+    "reviewer-false-positive-invisible-character-on-ascii-files-20261210": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Stop the reviewer reporting invisible characters in ASCII-only files"
+    },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
       "claim": null,
       "needs": [],
