@@ -241,6 +241,7 @@ def _plan(
     out_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     prove: Any = lambda entry, paths: dict(PROOF),
+    attest: Any = lambda entry, paths: True,
     **over: Any,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -262,6 +263,7 @@ def _plan(
         base_changed_at=None,
         base_change_unreadable=False,
         prove=prove,
+        attest=attest,
         **over,
     )
     assert cli.plan_decision(plan, policy, out_dir, inputs, matchers) == 0
@@ -439,6 +441,123 @@ def test_an_attested_change_that_does_not_fit_is_a_full_review(
     mutate(scenario)
     plan = _plan(scenario, _policy(_attested_entry()), tmp_path, monkeypatch, prove=_attested_prove)
     assert "derived" not in plan
+
+
+@pytest.mark.parametrize("answer", ["check has not succeeded", False, None])
+def test_an_attested_change_without_a_green_check_is_a_full_review(
+    answer: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[tuple[str, tuple[str, ...]]] = []
+
+    def attest(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> Any:
+        asked.append((entry.attested_by, paths))
+        return answer
+
+    plan = _plan(Scenario(), _policy(_attested_entry()), tmp_path, monkeypatch, attest=attest)
+    assert "derived" not in plan
+    assert asked == [(CHECK, (BUNDLE_A, BUNDLE_B))]
+    none = _plan(Scenario(), _policy(_attested_entry()), tmp_path / "n", monkeypatch, attest=None)
+    assert "derived" not in none
+
+
+def test_a_refused_attestation_does_not_hide_a_later_verifier_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    narrow = _attested_entry(name="narrow")
+    plan = _plan(Scenario(), _policy(narrow, _entry()), tmp_path, monkeypatch, attest=lambda entry, paths: "no")
+    assert plan["derived"]["entry"] == "seed-corpus"
+
+
+def _subject() -> validated.Subject:
+    return validated.Subject(REPO, 7, HEAD, "seed", BASE, "develop", BASE, (BUNDLE_A,))
+
+
+def _checks_api(
+    jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, Any]] | None = None
+) -> validated.Api:
+    listed = [_workflow_run()] if runs is None else runs
+
+    def get_json(path: str) -> Any:
+        if path.startswith(f"repos/{REPO}/actions/runs?head_sha={HEAD}&per_page=100&page="):
+            return {"workflow_runs": listed, "total_count": len(listed)}
+        if path.startswith(f"repos/{REPO}/actions/runs/") and "/jobs?filter=latest&per_page=100&page=" in path:
+            return {"jobs": jobs, "total_count": len(jobs)}
+        if path == f"repos/{REPO}/pulls/7":
+            return {"head": {"sha": head}}
+        raise AssertionError(path)
+
+    return validated.Api(get_json=get_json)
+
+
+def _workflow_run(**over: Any) -> dict[str, Any]:
+    return {"id": 11, "head_sha": HEAD, "repository": {"full_name": REPO}, **over}
+
+
+def _run(**over: Any) -> dict[str, Any]:
+    return {"name": CHECK, "head_sha": HEAD, "status": "completed", "conclusion": "success", **over}
+
+
+def _attest(jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, Any]] | None = None) -> Any:
+    (entry,) = _policy(_attested_entry()).evidence.validated_additions
+    return validated.attest(entry, _subject(), _checks_api(jobs, head, runs))
+
+
+def test_attest_accepts_only_a_completed_successful_check_for_the_head() -> None:
+    assert _attest([_run()]) is True
+    for run in (
+        _run(conclusion="failure"),
+        _run(conclusion=None, status="in_progress"),
+        _run(conclusion="skipped"),
+    ):
+        assert isinstance(_attest([run]), str)
+
+
+def test_attest_refuses_a_failure_beside_a_success() -> None:
+    assert isinstance(_attest([_run(), _run(conclusion="failure")]), str)
+
+
+@pytest.mark.parametrize("job", [_run(name="Other"), _run(head_sha="f" * 40)])
+def test_attest_ignores_a_job_that_is_not_the_named_job_for_the_head(job: dict[str, Any]) -> None:
+    assert "no workflow job named" in _attest([job])
+    assert "no workflow job named" in _attest([])
+
+
+@pytest.mark.parametrize(
+    "run",
+    [_workflow_run(head_sha="f" * 40), _workflow_run(repository={"full_name": "fork/repo"}), _workflow_run(id=True)],
+)
+def test_attest_ignores_a_workflow_run_for_another_head_or_repository(run: dict[str, Any]) -> None:
+    assert "no workflow job named" in _attest([_run()], runs=[run])
+
+
+def test_attest_reads_every_page_and_refuses_what_it_cannot_read_in_full() -> None:
+    (entry,) = _policy(_attested_entry()).evidence.validated_additions
+    first = [_run(name="Other") for _ in range(100)]
+    second = [_run(conclusion="failure")]
+
+    def paged(total: int) -> validated.Api:
+        def get_json(path: str) -> Any:
+            if "/actions/runs?" in path:
+                return {"workflow_runs": [_workflow_run()], "total_count": 1}
+            if path == f"repos/{REPO}/pulls/7":
+                return {"head": {"sha": HEAD}}
+            page = int(path.rsplit("page=", 1)[1])
+            return {"jobs": {1: first, 2: second}.get(page, []), "total_count": total}
+
+        return validated.Api(get_json=get_json)
+
+    assert "has not succeeded" in validated.attest(entry, _subject(), paged(101))
+    assert "more than" in validated.attest(entry, _subject(), paged(10_000))
+
+
+def test_attest_refuses_when_the_head_moved_or_the_api_fails() -> None:
+    assert "head moved" in _attest([_run()], head="e" * 40)
+
+    def boom(path: str) -> Any:
+        raise github.GitHubError("down")
+
+    (entry,) = _policy(_attested_entry()).evidence.validated_additions
+    assert "could not be read" in validated.attest(entry, _subject(), validated.Api(get_json=boom))
 
 
 def test_an_attested_entry_does_not_hide_a_later_verifier_entry(

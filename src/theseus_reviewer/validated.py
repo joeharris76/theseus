@@ -15,6 +15,7 @@ from .derived import ValidatedEntry
 
 RECEIPT_MAX_BYTES = 200_000
 RUNS_SEEN = 30
+ATTEST_PAGES = 5
 SHA = re.compile(r"[0-9a-f]{40}")
 RECEIPT_KEYS = ("repository", "pr_number", "head", "base", "producer_sha", "validator_sha", "added_sha256")
 TRUSTED_EVENT = "pull_request_target"
@@ -174,6 +175,50 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
         return "; ".join(refusals[:3])
     except (github.GitHubError, OSError, ValueError, KeyError, TypeError) as exc:
         return f"the receipt could not be read: {exc}"
+
+
+def _paged(api: Api, path: str, key: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for page in range(1, ATTEST_PAGES + 1):
+        listing = api.get_json(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+        items.extend(item for item in listing.get(key) or [] if isinstance(item, dict))
+        total = listing.get("total_count")
+        if isinstance(total, int) and not isinstance(total, bool) and len(items) >= total:
+            return items
+        if not listing.get(key):
+            break
+    raise ValueError(f"more than {ATTEST_PAGES * 100} {key.replace('_', ' ')} to read")
+
+
+def attest(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> bool | str:
+    api = api or Api()
+    name = entry.attested_by
+    repo = subject.repo.casefold()
+    try:
+        runs = [
+            run
+            for run in _paged(api, f"repos/{subject.repo}/actions/runs?head_sha={subject.head}", "workflow_runs")
+            if run.get("head_sha") == subject.head
+            and isinstance(run.get("id"), int)
+            and not isinstance(run["id"], bool)
+            and _text((run.get("repository") or {}).get("full_name")).casefold() == repo
+        ]
+        jobs = [
+            job
+            for run in runs
+            for job in _paged(api, f"repos/{subject.repo}/actions/runs/{run['id']}/jobs?filter=latest", "jobs")
+            if job.get("name") == name and job.get("head_sha") == subject.head
+        ]
+        if api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")["head"]["sha"] != subject.head:
+            return "the head moved while the check was read"
+    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return f"the check could not be read: {exc}"
+    if not jobs:
+        return f"no workflow job named {name!r} for this head"
+    bad = [job for job in jobs if job.get("status") != "completed" or job.get("conclusion") != "success"]
+    if bad:
+        return f"job {name!r} has not succeeded for this head ({bad[0].get('status')}/{bad[0].get('conclusion')})"
+    return True
 
 
 def _artifact_refusal(
