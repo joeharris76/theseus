@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
 
 from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, display_path, sanitize
 
 MAX_RECORD_BYTES = 262144
-MIN_QUOTE = 12
+MIN_QUOTE = 40
 INVISIBLE_CLAIM = re.compile(
     r"invisible|zero[- ]?width|non[- ]?printing|unprintable|hidden (?:unicode|character)|bidi|control character",
     re.IGNORECASE,
@@ -36,6 +36,17 @@ def _base_text(workspace: Path, base_sha: str, path: str) -> str:
         return ""
 
 
+def _head_text(workspace: Path, path: str) -> str | None:
+    root = workspace.resolve()
+    target = (root / path).resolve()
+    if not target.is_relative_to(root) or not target.is_file() or target.stat().st_size > MAX_RECORD_BYTES:
+        return None
+    try:
+        return target.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def _cited_lines(workspace: Path, finding: Finding) -> list[bytes] | None:
     root = workspace.resolve()
     target = (root / finding.file).resolve()
@@ -46,17 +57,21 @@ def _cited_lines(workspace: Path, finding: Finding) -> list[bytes] | None:
     return lines[finding.line - 1 : last] if last <= len(lines) else None
 
 
-def _recorded_decision(workspace: Path, base_sha: str) -> Reason:
+def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) -> Reason:
     documents: dict[str, str] = {}
 
     def reason(finding: Finding) -> str | None:
         if finding.settled_by is None:
             return None
         path, quote = finding.settled_by
-        if len(_words(quote)) < MIN_QUOTE:
+        if path not in records:
+            return None
+        if len(quote.strip()) < MIN_QUOTE:
             return None
         if path not in documents:
-            documents[path] = _words(_base_text(workspace, base_sha, path))
+            base_text = _base_text(workspace, base_sha, path)
+            unchanged = _head_text(workspace, path) == base_text
+            documents[path] = _words(base_text) if unchanged else ""
         if _words(quote) not in documents[path]:
             return None
         return f"it argues against an owner decision recorded in {display_path(path)} on the base branch"
@@ -76,10 +91,11 @@ def _absent_invisible_character(workspace: Path) -> Reason:
     return reason
 
 
-def withhold(verdict: Verdict, workspace: Path, base_sha: str | None) -> Verdict:
+def withhold(verdict: Verdict, workspace: Path, base_sha: str | None, records: Iterable[str] = ()) -> Verdict:
     checks = [_absent_invisible_character(workspace)]
-    if base_sha:
-        checks.append(_recorded_decision(workspace, base_sha))
+    recorded = frozenset(records)
+    if base_sha and recorded:
+        checks.append(_recorded_decision(workspace, base_sha, recorded))
     kept: list[Finding] = []
     notes: list[str] = []
     for finding in verdict.defects:

@@ -159,6 +159,7 @@ class Consumer:
     inert_manifest: str | None = None
     omp_fixture_prefix: str | None = None
     review_guidance: str | None = None
+    decision_records: tuple[str, ...] = ()
 
     @property
     def primary_base(self) -> str:
@@ -355,6 +356,7 @@ def _consumer(data: Any) -> Consumer:
         "inert_manifest",
         "omp_fixture_prefix",
         "review_guidance",
+        "decision_records",
     }
     _require(not unknown, f"consumer has unknown keys {sorted(unknown)}")
     raw_bases = data.get("gated_base")
@@ -375,6 +377,11 @@ def _consumer(data: Any) -> Consumer:
     inert = data.get("inert_manifest")
     fixtures = data.get("omp_fixture_prefix")
     guidance = data.get("review_guidance")
+    records = data.get("decision_records", ())
+    _require(
+        isinstance(records, (list, tuple)) and len(set(records)) == len(records),
+        "consumer decision_records must be a list of distinct repository-relative paths",
+    )
     return Consumer(
         gated_bases=gated_bases,
         attesters=attesters,
@@ -385,6 +392,7 @@ def _consumer(data: Any) -> Consumer:
         if fixtures is None
         else _relative_path(fixtures.rstrip("/"), "consumer omp_fixture_prefix") + "/",
         review_guidance=None if guidance is None else _relative_path(guidance, "consumer review_guidance"),
+        decision_records=tuple(_relative_path(item, "consumer decision_records") for item in records),
     )
 
 
