@@ -33,7 +33,7 @@ SLOT_MAX_BYTES = {
     "max_defects": 4,
     "prior_rule": 5120,
     "retry_note": 512,
-    "reviewer_guidance": 16384,
+    "reviewer_guidance": 32768,
     "change_data": BRIEF_MAX_BYTES,
     "response_template": 16384,
 }

@@ -55,7 +55,7 @@ Decide whether this pull request can merge, and set decision to one of:
   listed. List no defects; say why in the summary, in at most 1500 characters.
 List only defects that must be fixed before merge: every listed defect blocks the merge, so leave out
 suggestions, optional improvements and style. Rate each defect Critical, High, Medium or Low; the rating orders
-the list and never decides the outcome. Every defect names a repository-relative file and a line number that
+the list, and a Critical or High defect always blocks while a Medium or Low one may be withheld as described below. Every defect names a repository-relative file and a line number that
 exist in the head commit. When the defect spans several lines, set end_line to the last line of the span;
 otherwise set end_line to null.
 When one defect class recurs at several places, report each location as a separate defect with its own path and

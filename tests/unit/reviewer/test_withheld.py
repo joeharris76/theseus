@@ -176,6 +176,23 @@ def test_a_severe_invisible_claim_is_never_withheld(repo: tuple[Path, str], seve
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
+def test_a_real_character_on_an_uncited_line_keeps_the_claim(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "bad.py").write_text("a = 1\nb = 2\nc = 3\u200b\n", encoding="utf-8")
+    claim = _flagged("Invalid invisible character", file="bad.py", line=1)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+@pytest.mark.parametrize("title", ["Invisible spaces in the key", "Hidden characters trailing"])
+def test_a_whitespace_claim_is_judged_by_the_normal_rules_when_ascii_cannot_hold_it(
+    repo: tuple[Path, str], title: str
+) -> None:
+    root, base = repo
+    claim = _flagged(title, detail="The key has trailing spaces.")
+    kept = withhold(_verdict(claim), root, base, verify_invisible=True).defects
+    assert (kept == (claim,)) == (title == "Invisible spaces in the key")
+
+
 def test_a_fragment_of_a_sentence_does_not_settle_a_finding(repo: tuple[Path, str]) -> None:
     root, base = repo
     claimed = _flagged(settled_by=("docs/bar.md", "bundles carry no corpus note on resource fields."))
@@ -302,7 +319,17 @@ def test_decision_records_are_a_policy_list_of_distinct_relative_paths() -> None
     raw["consumer"]["decision_records"] = ["docs/bar.md"]
     with pytest.raises(PolicyError, match="gate_paths"):
         parse_policy(raw)
-    for bad in (".github/review.yml", ["/abs.md"], ["../up.md"], [".github/review.yml", ".github/review.yml"], [4]):
+    raw["consumer"]["decision_records"] = [".github/review.yml"] * 2
+    with pytest.raises(PolicyError):
+        parse_policy(raw)
+    for bad in (
+        ".github/review.yml",
+        ["/abs.md"],
+        ["x/" + "y" * 500],
+        ["../up.md"],
+        [".github/review.yml", ".github/review.yml"],
+        [4],
+    ):
         raw["consumer"]["decision_records"] = bad
         with pytest.raises(PolicyError):
             parse_policy(raw)

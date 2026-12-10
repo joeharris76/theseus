@@ -8,6 +8,7 @@ from typing import Any
 
 from . import bases, derived, omp_pin
 from .globs import glob_match
+from .limits import MAX_PATH
 
 SIZE_BUCKETS = ("trivial", "small", "medium", "large", "huge", "max")
 SEVERITIES = ("Critical", "High", "Medium", "Low")
@@ -149,6 +150,9 @@ class RetryRules:
     daily_budget: int
     backoff_start_minutes: int
     sweep_max_dispatches: int
+
+
+MAX_DECISION_RECORDS = 20
 
 
 @dataclass(frozen=True)
@@ -382,8 +386,10 @@ def _consumer(data: Any) -> Consumer:
     guidance = data.get("review_guidance")
     records = data.get("decision_records", ())
     _require(
-        isinstance(records, (list, tuple)) and len(set(records)) == len(records),
-        "consumer decision_records must be a list of distinct repository-relative paths",
+        isinstance(records, (list, tuple))
+        and len(set(records)) == len(records) <= MAX_DECISION_RECORDS
+        and all(isinstance(item, str) and len(item) <= MAX_PATH for item in records),
+        f"consumer decision_records must be a list of at most {MAX_DECISION_RECORDS} distinct repository-relative paths",
     )
     verify = data.get("verify_invisible_claims", False)
     _require(isinstance(verify, bool), "consumer verify_invisible_claims must be true or false")

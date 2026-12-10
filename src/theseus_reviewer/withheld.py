@@ -9,14 +9,16 @@ from pathlib import Path
 from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, display_path, sanitize
 
 MAX_RECORD_BYTES = 262144
+MAX_SCANNED_BYTES = 4 * 1024 * 1024
 MIN_QUOTE = 40
 SETTLEABLE = ("Medium", "Low")
 MIN_SHARED_WORDS = 3
 NOTE_BUDGET = 3000
 MAX_NOTE = 240
 INVISIBLE_CLAIM = re.compile(
-    r"\b(?:invisible|zero[- ]?width|non[- ]?printing|unprintable|hidden|bidi(?:rectional)?)\s+"
-    r"(?:unicode\s+)?(?:characters?|chars?|spaces?|joiners?|code ?points?|controls?)\b",
+    r"\b(?:(?:invisible|non[- ]?printing|unprintable|hidden|bidi(?:rectional)?)\s+(?:unicode\s+)?"
+    r"(?:characters?|chars?|joiners?|code ?points?|controls?)"
+    r"|zero[- ]?width\s+(?:unicode\s+)?(?:characters?|chars?|spaces?|joiners?|code ?points?))\b",
     re.IGNORECASE,
 )
 PRESENCE = re.compile(
@@ -35,7 +37,7 @@ STOPWORDS = frozenset(
     "their there they them your about after before because change changes changed file files code line lines "
     "never always about through without within against".split()
 )
-_PRINTABLE_ASCII = frozenset([9, *range(0x20, 0x7F)])
+_PRINTABLE_ASCII = frozenset([9, 10, *range(0x20, 0x7F)])
 
 Reason = Callable[[Finding], str | None]
 
@@ -76,14 +78,13 @@ def _head_text(workspace: Path, path: str) -> str | None:
         return None
 
 
-def _cited_lines(workspace: Path, finding: Finding) -> list[bytes] | None:
+def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
     root = workspace.resolve()
     target = (root / finding.file).resolve()
-    if not target.is_relative_to(root) or not target.is_file():
-        return None
-    lines = target.read_bytes().split(b"\n")
-    last = finding.end_line or finding.line
-    return lines[finding.line - 1 : last] if last <= len(lines) else None
+    if not target.is_relative_to(root) or not target.is_file() or target.stat().st_size > MAX_SCANNED_BYTES:
+        return False
+    data = target.read_bytes()
+    return _PRINTABLE_ASCII.issuperset(data) and (finding.end_line or finding.line) <= data.count(b"\n") + 1
 
 
 def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) -> Reason:
@@ -121,10 +122,9 @@ def _absent_invisible_character(workspace: Path) -> Reason:
             or HANDLING.search(text)
         ):
             return None
-        lines = _cited_lines(workspace, finding)
-        if not lines or any(not _PRINTABLE_ASCII.issuperset(line) for line in lines):
+        if not _printable_ascii_file(workspace, finding):
             return None
-        return "its cited lines hold only printable ASCII, so they contain no invisible character"
+        return "its file holds only printable ASCII, so it contains no invisible character"
 
     return reason
 

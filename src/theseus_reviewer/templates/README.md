@@ -56,7 +56,7 @@ instruction prose of the template itself.
 | `max_defects` | integer | 4 | protocol defect cap from policy |
 | `prior_rule` | prose | 5120 | first / ship / follow-up prior-defect rule, then the finding-format rules the policy's `brief.structured_findings` and `brief.suggestions` switch on |
 | `retry_note` | prose | 512 | `none`, or a fixed note carrying only counts: the required files an earlier attempt of the same reviewer left unread, or, when some of them are binaries, the unread binaries and the other files with unseen hunks; the files and the diff lines of their unseen hunks are marked inside the fenced `change_data` |
-| `reviewer_guidance` | prose | 16384 | the consumer's `review_guidance` file read from the trusted base checkout, or `none`; trusted text placed outside the fences, under the template rules |
+| `reviewer_guidance` | prose | 32768 | the consumer's `review_guidance` file read from the trusted base checkout, or `none`; trusted text placed outside the fences, under the template rules |
 | `change_data` | prose+diff | 400000 | optional Author statement (pull request title, description and linked tracker text, only when the policy sets `brief.include_intent`), then file list, then inline diff or read instructions per brief mode; in file-list mode the list names the required reads and marks every other file not required; fenced |
 | `response_template` | JSON | 16384 | JSON template to populate, rendered after `change_data`; see below |
 
@@ -91,5 +91,5 @@ After validation the review drops, and names in the summary, two kinds of defect
   named at the head of the summary. Only an owner decision in a listed record the change leaves untouched binds the review;
   chat, pull request text, other files and edited records bind nothing. Defects that contradict the evidence carry no
   `settled_by` and still surface.
-- With `consumer.verify_invisible_claims`, a Medium or Low defect that claims an invisible, zero-width or control character when every cited line holds only printable
+- With `consumer.verify_invisible_claims`, a Medium or Low defect that claims an invisible, zero-width or control character when the cited file holds only printable
   ASCII. A real zero-width or control character is still reported.
