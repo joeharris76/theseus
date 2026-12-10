@@ -1,0 +1,13 @@
+{
+  "description": "After #168, promotion provenance requires the review-gate description 'Pass · review-verdict: SHIP'. An attested metadata-only verdict (for example an omp pin-only PR) also produces that description, though no model read the changed files. Today such PRs change only the omp pin, not Theseus code, so a tag on one would pin no unreviewed code; confirm that holds for every metadata-only path, or distinguish the two passes.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:72da41d384acf928f0e2050c",
+      "at": "2026-12-10T14:12:14Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "78d6555f94464411855877e5b7999bcd",
+      "session_id": "878092c31f4a4a19a53d3962e8aa36bd"
+    }
+  ]
+}

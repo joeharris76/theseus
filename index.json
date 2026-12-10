@@ -298,6 +298,13 @@
       "status": "open",
       "title": "A pull request compared against a stale GitHub base is planned as a much larger change than it is"
     },
+    "promotion-proof-metadata-only-verdict-20261210": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Decide whether an attested metadata-only gate pass should prove Theseus source was reviewed"
+    },
     "release-0-3-0-20261205": {
       "claim": null,
       "needs": [
