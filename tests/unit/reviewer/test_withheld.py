@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import subprocess
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -38,7 +40,12 @@ def repo(tmp_path: Path) -> tuple[Path, str]:
     return tmp_path, _git(tmp_path, "rev-parse", "HEAD")
 
 
-def _flagged(title: str = "title", file: str = "ascii.py", line: int = 2, detail: str = "detail", **extra) -> Finding:
+ON_TOPIC = "The bundle needs a corpus note on its resource fields."
+
+
+def _flagged(
+    title: str = "title", file: str = "ascii.py", line: int = 2, detail: str = ON_TOPIC, **extra: Any
+) -> Finding:
     return Finding("Medium", file, line, title, detail, **extra)
 
 
@@ -112,6 +119,25 @@ def test_a_file_the_policy_does_not_list_does_not_bind(repo: tuple[Path, str]) -
     assert withhold(_verdict(claimed), root, base, ("docs/other.md",)).defects == (claimed,)
 
 
+def test_a_quote_unrelated_to_the_finding_suppresses_nothing(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claimed = _flagged("Off by one", detail="The loop bound skips the last row.", settled_by=("docs/bar.md", DECISION))
+    assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)
+
+
+def test_withheld_findings_lead_the_summary_and_never_exceed_its_room(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    many = tuple(
+        _flagged(f"Corpus note missing {index} " + "x" * 150, settled_by=("docs/bar.md", DECISION))
+        for index in range(40)
+    )
+    verdict = withhold(replace(_verdict(*many), summary="reviewer summary " * 200), root, base, RECORDS)
+    assert verdict.summary.startswith("ascii.py")
+    assert 0 < len(verdict.defects) < 40
+    assert verdict.summary.count("withheld") + len(verdict.defects) == 40
+    assert verdict.decision == "SHIP_WITH_FIXES"
+
+
 def test_without_a_base_nothing_is_bound_by_a_record(repo: tuple[Path, str]) -> None:
     root, _ = repo
     claimed = _flagged(settled_by=("docs/bar.md", DECISION))
@@ -149,6 +175,16 @@ def test_a_span_containing_a_real_character_is_still_flagged(repo: tuple[Path, s
     assert withhold(_verdict(claim), root, base).defects == (claim,)
 
 
+def test_a_finding_about_escaped_or_handled_characters_is_kept(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    for title, detail in (
+        ("Zero-width space is not stripped", 'ZERO = "\\u200b" is never removed from the input.'),
+        ("Control character handling", "the sanitizer leaves control characters in place."),
+    ):
+        claim = _flagged(title, detail=detail)
+        assert withhold(_verdict(claim), root, base).defects == (claim,)
+
+
 def test_an_unrelated_finding_on_ascii_lines_is_untouched(repo: tuple[Path, str]) -> None:
     root, base = repo
     other = _flagged("Off by one", detail="loop bound is wrong")
@@ -184,9 +220,12 @@ def test_settled_by_is_read_from_the_reviewer_and_malformed_values_are_ignored()
 def test_decision_records_are_a_policy_list_of_distinct_relative_paths() -> None:
     raw = yaml.safe_load(ALPHA_POLICY.read_text(encoding="utf-8"))
     assert parse_policy(raw).consumer.decision_records == ()
+    raw["consumer"]["decision_records"] = [".github/review.yml"]
+    assert parse_policy(raw).consumer.decision_records == (".github/review.yml",)
     raw["consumer"]["decision_records"] = ["docs/bar.md"]
-    assert parse_policy(raw).consumer.decision_records == ("docs/bar.md",)
-    for bad in ("docs/bar.md", ["/abs.md"], ["../up.md"], ["docs/bar.md", "docs/bar.md"], [4]):
+    with pytest.raises(PolicyError, match="gate_paths"):
+        parse_policy(raw)
+    for bad in (".github/review.yml", ["/abs.md"], ["../up.md"], [".github/review.yml", ".github/review.yml"], [4]):
         raw["consumer"]["decision_records"] = bad
         with pytest.raises(PolicyError):
             parse_policy(raw)

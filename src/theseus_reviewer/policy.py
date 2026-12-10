@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from . import bases, derived, omp_pin
+from .globs import glob_match
 
 SIZE_BUCKETS = ("trivial", "small", "medium", "large", "huge", "max")
 SEVERITIES = ("Critical", "High", "Medium", "Low")
@@ -431,6 +432,10 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
     _require(isinstance(evidence, Mapping), "evidence must be a mapping")
     unknown_evidence = sorted(str(key) for key in set(evidence) - EVIDENCE_KEYS)
     _require(not unknown_evidence, f"evidence has unknown key {unknown_evidence[0] if unknown_evidence else ''!r}")
+    _require(
+        all(any(glob_match(item, gate) for gate in classifier.gate_paths) for item in consumer.decision_records),
+        "consumer decision_records must each match a classifier gate_paths pattern, so editing one is gate-reviewed",
+    )
     try:
         derived_paths = derived.parse_entries(evidence.get("derived_paths", []), classifier.gate_paths)
         validated_additions = derived.parse_validated(
