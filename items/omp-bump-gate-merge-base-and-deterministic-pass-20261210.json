@@ -7,7 +7,7 @@
     "When all deterministic pin invariants and unedited attester darwin-arm64 evidence pass with zero refusals, review_check.decide returns PASS without requiring an LLM review-verdict; any non-pin edit, invalid URL/host/dir/suffix/hash, incomplete file list, or missing/edited/non-attester evidence fails closed.",
     "uv run -- ruff check ., uv run -- ruff format --check ., and uv run -- pytest pass with new unit tests covering merge-base drift, decoupled config= attestation, legacy head= compatibility, every deterministic pin invariant, and deterministic PASS vs fail-closed refusal."
   ],
-  "context": "Owner decisions (2026-12-10): A1=local Mac execution (no GitHub macOS runners), decoupled from head_sha; A2=clear strictly pin-only PRs deterministically in review-gate without an LLM review round; A5=diagnose 19.4.9/19.4.11 first — diagnosis confirmed omp 19.4.9-19.4.11 have a real upstream auth-gateway snapshot-cache staleness bug (cached generation 1 auth-broker-snapshot.enc skips snapshot sync when broker is at generation 2), so 19.4.8 remains the newest safe build and candidate_chain.py must NOT mask this bug.",
+  "context": "Owner decisions (2026-12-10): A1=local Mac execution (no GitHub macOS runners), decoupled from head_sha; A2=clear strictly pin-only PRs deterministically in review-gate without an LLM review round; A5=diagnose 19.4.9/19.4.11 first — diagnosis confirmed omp 19.4.9-19.4.11 have a real upstream auth-gateway snapshot-cache staleness bug (cached generation 1 auth-broker-snapshot.enc skips snapshot sync when broker is at generation 2), so 19.4.8 remains the newest safe build and candidate_chain.py must NOT mask this bug.\n\nL2 review refinements: (1) Deterministic LLM-free gate PASS applies ONLY to same-repo PRs (not forks) whose changed files equal [policy_path] strictly (bump PRs that also modify *.jsonl fixtures still pass omp_bump_gate refusals with owner evidence and go through normal review-verdict). (2) URL invariance is consumer-agnostic: https scheme, hostname matching merge-base pin build hosts, single shared parent URL directory across builds, and filename matching merge-base filename per platform (or ending in -<platform> for newly added platforms). (3) Config-bound evidence format uses config=<sha256 of trusted base omp_config UTF-8 bytes> while preserving backwards-compatible acceptance of legacy head=<40-hex> comments.",
   "description": "Fix two structural deadlocks in Theseus's OMP pin-bump gate and enable deterministic pin-only clearance without an LLM review round.\n\nProblem:\n1. review_check.fetch_bump_refusals reads live pull['base']['ref'] instead of the PR merge-base, so any unrelated merge editing .github/review.yml (e.g. BenchBox #4900) flips an open pin-bump PR's review-gate to failure ('also changes other reviewer policy settings').\n2. omp_bump_gate binds owner Mac evidence to head_sha, so updating a branch wipes out valid darwin-arm64 attestation and forces manual re-runs.\n3. Strictly pin-only PRs still wait on an LLM review-verdict even though every rule in review-guidance.md (HTTPS, unchanged host, shared build directory, platform-to-filename match, 64-hex SHA-256) is 100% deterministic.\n\nGuardrails:\n- Fail closed on unreadable merge-base, policy, or omp_config, on incomplete PR file listings, or on any edit outside omp: (and optional omp_fixture_prefix *.jsonl).\n- Preserve docs/decisions/0001-separation-of-concerns.md (no consumer-specific names, paths, or CI checks).\n- Follow CONTRIBUTING.md (no explanatory comments or docstrings in maintained source; 120-col ruff formatting; offline unit tests; independent review required before merge).",
   "links": [
     "src/theseus_reviewer/review_check.py",
@@ -26,6 +26,14 @@
       "client": "antigravity-client",
       "op": "create",
       "op_id": "a1b2c3d4e5f60718293a4b5c6d7e8f01",
+      "session_id": "6d086efcabcf4109bda5fe3250ace979"
+    },
+    {
+      "actor": "mcp:antigravity-client:joe@joe-mac-mini.local:e903824e465a3f7378ccb111",
+      "at": "2026-12-10T13:54:03Z",
+      "client": "antigravity-client",
+      "op": "update",
+      "op_id": "a1b2c3d4e5f60718293a4b5c6d7e8f05",
       "session_id": "6d086efcabcf4109bda5fe3250ace979"
     }
   ]
