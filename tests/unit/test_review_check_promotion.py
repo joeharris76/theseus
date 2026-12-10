@@ -861,7 +861,7 @@ def test_the_gate_reads_the_merged_pull_and_its_head_status_with_the_token(monke
         "state": "success",
         "creator": app,
         "created_at": "2026-12-03T09:00:00Z",
-        "description": "Pass · review-verdict: SHIP",
+        "description": status_text.GATE_PASS_VERDICT,
     }
     fake = _FakeGitHub(
         {
@@ -912,7 +912,7 @@ def test_the_gate_pages_through_the_statuses_to_the_pre_merge_success(monkeypatc
         "context": "review-gate",
         "state": "success",
         "creator": app,
-        "description": "Pass · review-verdict: SHIP",
+        "description": status_text.GATE_PASS_VERDICT,
     }
     later = [
         {**success, "id": 1000 - number, "state": "failure", "created_at": "2026-12-03T11:00:00Z"}

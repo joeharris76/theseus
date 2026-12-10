@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
+from theseus_reviewer import status_text
+
 JOB_TOKEN = "ghs_jobtoken" + "J" * 28
 APP_TOKEN = "ghs_apptoken" + "A" * 28
 OWNER_TOKEN = "gho_ownertoken" + "O" * 26
@@ -506,7 +508,7 @@ class FakeGitHub:
                             "state": "success",
                             "creator": {"login": "theseus-review[bot]", "type": "Bot"},
                             "created_at": "2026-12-03T09:00:00Z",
-                            "description": "Pass · review-verdict: SHIP",
+                            "description": status_text.GATE_PASS_VERDICT,
                         }
                     ]
             if merged:
