@@ -1,0 +1,32 @@
+{
+  "acceptance": [
+    "review_check.fetch_bump_refusals compares head .github/review.yml against the PR merge-base commit (not live base ref) and fails closed if merge-base or policy text is unreadable.",
+    "An unrelated commit editing .github/review.yml on base after a pin bump PR opens no longer triggers a false 'changes other reviewer policy settings' refusal.",
+    "omp_bump_gate validates strictly pin-only diffs (omp: section plus optional omp_fixture_prefix *.jsonl files) against deterministic invariants: https URLs, unchanged host matching merge-base pin, single shared /d/omp/<build-id>/ directory across builds, platform key matching omp-<platform> suffix, and 64-hex lowercase SHA-256 on every build.",
+    "Omp candidate check evidence binds to (version, platform=darwin-arm64, sha256, pin_digest, config=<omp_config_sha256>) verified against trusted base consumer.omp_config SHA-256, while retaining backwards-compatible acceptance of legacy head=<40-hex> comments; omp_candidate emits config=<sha256>.",
+    "When all deterministic pin invariants and unedited attester darwin-arm64 evidence pass with zero refusals, review_check.decide returns PASS without requiring an LLM review-verdict; any non-pin edit, invalid URL/host/dir/suffix/hash, incomplete file list, or missing/edited/non-attester evidence fails closed.",
+    "uv run -- ruff check ., uv run -- ruff format --check ., and uv run -- pytest pass with new unit tests covering merge-base drift, decoupled config= attestation, legacy head= compatibility, every deterministic pin invariant, and deterministic PASS vs fail-closed refusal."
+  ],
+  "context": "Owner decisions (2026-12-10): A1=local Mac execution (no GitHub macOS runners), decoupled from head_sha; A2=clear strictly pin-only PRs deterministically in review-gate without an LLM review round; A5=diagnose 19.4.9/19.4.11 first — diagnosis confirmed omp 19.4.9-19.4.11 have a real upstream auth-gateway snapshot-cache staleness bug (cached generation 1 auth-broker-snapshot.enc skips snapshot sync when broker is at generation 2), so 19.4.8 remains the newest safe build and candidate_chain.py must NOT mask this bug.",
+  "description": "Fix two structural deadlocks in Theseus's OMP pin-bump gate and enable deterministic pin-only clearance without an LLM review round.\n\nProblem:\n1. review_check.fetch_bump_refusals reads live pull['base']['ref'] instead of the PR merge-base, so any unrelated merge editing .github/review.yml (e.g. BenchBox #4900) flips an open pin-bump PR's review-gate to failure ('also changes other reviewer policy settings').\n2. omp_bump_gate binds owner Mac evidence to head_sha, so updating a branch wipes out valid darwin-arm64 attestation and forces manual re-runs.\n3. Strictly pin-only PRs still wait on an LLM review-verdict even though every rule in review-guidance.md (HTTPS, unchanged host, shared build directory, platform-to-filename match, 64-hex SHA-256) is 100% deterministic.\n\nGuardrails:\n- Fail closed on unreadable merge-base, policy, or omp_config, on incomplete PR file listings, or on any edit outside omp: (and optional omp_fixture_prefix *.jsonl).\n- Preserve docs/decisions/0001-separation-of-concerns.md (no consumer-specific names, paths, or CI checks).\n- Follow CONTRIBUTING.md (no explanatory comments or docstrings in maintained source; 120-col ruff formatting; offline unit tests; independent review required before merge).",
+  "links": [
+    "src/theseus_reviewer/review_check.py",
+    "src/theseus_reviewer/omp_bump_gate.py",
+    "src/theseus_reviewer/omp_candidate.py",
+    "src/theseus_reviewer/gate.py",
+    "src/theseus_reviewer/status_text.py",
+    "tests/unit/test_review_check_omp_bump.py",
+    "tests/unit/test_gate.py",
+    "docs/decisions/0001-separation-of-concerns.md"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:antigravity-client:joe@joe-mac-mini.local:e903824e465a3f7378ccb111",
+      "at": "2026-12-10T13:53:05Z",
+      "client": "antigravity-client",
+      "op": "create",
+      "op_id": "a1b2c3d4e5f60718293a4b5c6d7e8f01",
+      "session_id": "6d086efcabcf4109bda5fe3250ace979"
+    }
+  ]
+}
