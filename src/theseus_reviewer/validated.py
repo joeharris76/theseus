@@ -15,6 +15,7 @@ from .derived import ValidatedEntry
 
 RECEIPT_MAX_BYTES = 200_000
 RUNS_SEEN = 30
+ATTEST_PAGES = 5
 SHA = re.compile(r"[0-9a-f]{40}")
 RECEIPT_KEYS = ("repository", "pr_number", "head", "base", "producer_sha", "validator_sha", "added_sha256")
 TRUSTED_EVENT = "pull_request_target"
@@ -176,17 +177,28 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
         return f"the receipt could not be read: {exc}"
 
 
+def _paged(api: Api, path: str, key: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for page in range(1, ATTEST_PAGES + 1):
+        listing = api.get_json(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+        items.extend(item for item in listing.get(key) or [] if isinstance(item, dict))
+        total = listing.get("total_count")
+        if isinstance(total, int) and not isinstance(total, bool) and len(items) >= total:
+            return items
+        if not listing.get(key):
+            break
+    raise ValueError(f"more than {ATTEST_PAGES * 100} {key.replace('_', ' ')} to read")
+
+
 def attest(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> bool | str:
     api = api or Api()
     name = entry.attested_by
     repo = subject.repo.casefold()
     try:
-        listing = api.get_json(f"repos/{subject.repo}/actions/runs?head_sha={subject.head}&per_page={RUNS_SEEN}")
         runs = [
             run
-            for run in listing.get("workflow_runs") or []
-            if isinstance(run, dict)
-            and run.get("head_sha") == subject.head
+            for run in _paged(api, f"repos/{subject.repo}/actions/runs?head_sha={subject.head}", "workflow_runs")
+            if run.get("head_sha") == subject.head
             and isinstance(run.get("id"), int)
             and not isinstance(run["id"], bool)
             and _text((run.get("repository") or {}).get("full_name")).casefold() == repo
@@ -194,11 +206,8 @@ def attest(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> b
         jobs = [
             job
             for run in runs
-            for job in api.get_json(
-                f"repos/{subject.repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"
-            ).get("jobs")
-            or []
-            if isinstance(job, dict) and job.get("name") == name and job.get("head_sha") == subject.head
+            for job in _paged(api, f"repos/{subject.repo}/actions/runs/{run['id']}/jobs?filter=latest", "jobs")
+            if job.get("name") == name and job.get("head_sha") == subject.head
         ]
         if api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")["head"]["sha"] != subject.head:
             return "the head moved while the check was read"

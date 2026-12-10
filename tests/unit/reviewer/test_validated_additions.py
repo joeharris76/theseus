@@ -478,10 +478,10 @@ def _checks_api(
     listed = [_workflow_run()] if runs is None else runs
 
     def get_json(path: str) -> Any:
-        if path.startswith(f"repos/{REPO}/actions/runs?head_sha={HEAD}&"):
-            return {"workflow_runs": listed}
-        if path.startswith(f"repos/{REPO}/actions/runs/") and path.endswith("/jobs?filter=latest&per_page=100"):
-            return {"jobs": jobs}
+        if path.startswith(f"repos/{REPO}/actions/runs?head_sha={HEAD}&per_page=100&page="):
+            return {"workflow_runs": listed, "total_count": len(listed)}
+        if path.startswith(f"repos/{REPO}/actions/runs/") and "/jobs?filter=latest&per_page=100&page=" in path:
+            return {"jobs": jobs, "total_count": len(jobs)}
         if path == f"repos/{REPO}/pulls/7":
             return {"head": {"sha": head}}
         raise AssertionError(path)
@@ -528,6 +528,26 @@ def test_attest_ignores_a_job_that_is_not_the_named_job_for_the_head(job: dict[s
 )
 def test_attest_ignores_a_workflow_run_for_another_head_or_repository(run: dict[str, Any]) -> None:
     assert "no workflow job named" in _attest([_run()], runs=[run])
+
+
+def test_attest_reads_every_page_and_refuses_what_it_cannot_read_in_full() -> None:
+    (entry,) = _policy(_attested_entry()).evidence.validated_additions
+    first = [_run(name="Other") for _ in range(100)]
+    second = [_run(conclusion="failure")]
+
+    def paged(total: int) -> validated.Api:
+        def get_json(path: str) -> Any:
+            if "/actions/runs?" in path:
+                return {"workflow_runs": [_workflow_run()], "total_count": 1}
+            if path == f"repos/{REPO}/pulls/7":
+                return {"head": {"sha": HEAD}}
+            page = int(path.rsplit("page=", 1)[1])
+            return {"jobs": {1: first, 2: second}.get(page, []), "total_count": total}
+
+        return validated.Api(get_json=get_json)
+
+    assert "has not succeeded" in validated.attest(entry, _subject(), paged(101))
+    assert "more than" in validated.attest(entry, _subject(), paged(10_000))
 
 
 def test_attest_refuses_when_the_head_moved_or_the_api_fails() -> None:
