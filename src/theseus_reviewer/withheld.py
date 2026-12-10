@@ -33,10 +33,7 @@ HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
-_MARKER = re.compile(r"^(\s*)(?:[-*+]|(\d+)[.)])\s")
 _HEADING = re.compile(r"^\s*#{1,6}(?:\s|$)")
-_QUOTE_MARKS = re.compile(r"^(?:\s*>)+")
-_LEADING_MARKS = re.compile(r"^[\s>*+\-]*(?:\d+[.)]\s+)?")
 _TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
 STOPWORDS = frozenset(
     "that this these those with from have must should would could will shall when then than into onto upon over "
@@ -57,50 +54,24 @@ def _significant(text: str) -> frozenset[str]:
     return frozenset(_SIGNIFICANT.findall(text.casefold())) - STOPWORDS
 
 
-def _units(text: str) -> list[str]:
-    units: list[str] = []
-    current = ""
-    item_indent: int | None = None
-    for raw in text.splitlines():
-        line = _QUOTE_MARKS.sub("", raw)
-        marker = _MARKER.match(line)
-        if not line.strip() or _HEADING.match(line):
-            units.append(current)
-            current, item_indent = "", None
-        elif marker and (
-            item_indent is None
-            and (not current or marker.group(2) in (None, "1"))
-            or item_indent is not None
-            and len(marker.group(1)) <= item_indent
-        ):
-            units.append(current)
-            current, item_indent = line.strip(), len(marker.group(1))
+def _sections(text: str) -> frozenset[str]:
+    sections: set[str] = set()
+    heading = ""
+    body: list[str] = []
+
+    def close() -> None:
+        content = _TRAILING_MARKS.sub("", _words("\n".join(body)))
+        if content:
+            sections.update((content, _TRAILING_MARKS.sub("", _words(f"{heading} {content}"))))
+
+    for line in text.splitlines():
+        if _HEADING.match(line):
+            close()
+            heading, body = line, []
         else:
-            current = f"{current} {line.strip()}" if current else line.strip()
-    return [*units, current]
-
-
-def _joined(units: list[str]) -> list[str]:
-    joined: list[str] = []
-    index = 0
-    while index < len(units):
-        unit = units[index]
-        index += 1
-        if unit.rstrip().endswith(":"):
-            ahead = index
-            while ahead < len(units) and (not units[ahead] or _MARKER.match(units[ahead])):
-                if units[ahead]:
-                    unit = f"{unit} {units[ahead]}"
-                ahead += 1
-            index = ahead
-        joined.append(unit)
-    return joined
-
-
-def _statements(text: str) -> str:
-    units = (unit for unit in _joined(_units(text)) if not unit.rstrip().endswith(":"))
-    parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", unit))) for unit in units)
-    return "\n" + "\n".join(part for part in parts if part) + "\n"
+            body.append(line)
+    close()
+    return frozenset(sections)
 
 
 def _head_text(workspace: Path, path: str) -> str | None:
@@ -145,7 +116,7 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
 
 
 def _recorded_decision(workspace: Path, records: Mapping[str, str]) -> Reason:
-    documents: dict[str, str] = {}
+    documents: dict[str, frozenset[str]] = {}
 
     def reason(finding: Finding) -> str | None:
         if finding.settled_by is None or finding.severity not in SETTLEABLE:
@@ -159,11 +130,8 @@ def _recorded_decision(workspace: Path, records: Mapping[str, str]) -> Reason:
             return None
         if path not in documents:
             base_text = records[path]
-            documents[path] = _statements(base_text) if _head_text(workspace, path) == base_text else ""
-        wanted = _statements(quote)
-        if not wanted.strip() or not documents[path].strip():
-            return None
-        if wanted not in documents[path]:
+            documents[path] = _sections(base_text) if _head_text(workspace, path) == base_text else frozenset()
+        if _TRAILING_MARKS.sub("", _words(quote)) not in documents[path]:
             return None
         return f"it argues against an owner decision recorded in {display_path(path)} on the base branch"
 
@@ -204,10 +172,9 @@ def withhold(
     used = 0
     for finding in verdict.defects:
         reasons = [reason for check in checks if (reason := check(finding)) is not None]
-        note = (
-            f"{display_path(finding.file)}:{finding.line} {finding.title!r} withheld: {reasons[0]}." if reasons else ""
-        )
-        note = sanitize(note, MAX_NOTE)
+        label = f"Withheld, {reasons[0]}: " if reasons else ""
+        tail = f"{display_path(finding.file)}:{finding.line} {finding.title!r}"
+        note = sanitize(f"{label}{tail[: max(MAX_NOTE - len(label), 0)]}.", 2 * MAX_NOTE)
         if reasons and used + len(note) + 1 <= NOTE_BUDGET:
             notes.append(note)
             used += len(note) + 1
@@ -216,6 +183,6 @@ def withhold(
     if not notes:
         return verdict
     remaining = verdict.listed - len(notes)
-    decision = SHIP if verdict.decision == SHIP_WITH_FIXES and remaining <= 0 else verdict.decision
+    decision = SHIP if verdict.decision == SHIP_WITH_FIXES and remaining <= 0 and not kept else verdict.decision
     summary = sanitize(" ".join((*notes, verdict.summary)).strip(), MAX_SUMMARY)
     return replace(verdict, defects=tuple(kept), defect_count=max(remaining, 0), decision=decision, summary=summary)

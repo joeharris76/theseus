@@ -38,7 +38,7 @@ PRIOR_STATUSES = (FIXED, NOT_FIXED, WITHDRAWN)
 FINDING_KEYS = ("severity", "file", "line", "end_line", "title", "detail", "origin", "suggestion", "settled_by")
 OPTIONAL_FINDING_KEYS = frozenset({"end_line", "origin", "suggestion", "settled_by"})
 SETTLED_BY_KEYS = frozenset({"file", "quote"})
-MAX_SETTLED_QUOTE = 1000
+MAX_SETTLED_QUOTE = 4000
 SUGGESTION_KEYS = frozenset({"mechanical", "replacement"})
 MAX_SUGGESTION = 2000
 ORIGINS = ("introduced", "pre-existing")
@@ -176,7 +176,7 @@ class Verdict:
 
 
 def mentions_of(text: str) -> frozenset[str]:
-    return frozenset(token.casefold() for token in _AT_TOKEN.findall(text))
+    return frozenset(token.rstrip(".").casefold() for token in _AT_TOKEN.findall(text))
 
 
 def display_path(path: str) -> str:

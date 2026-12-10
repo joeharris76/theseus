@@ -144,9 +144,9 @@ def test_withheld_findings_lead_the_summary_and_never_exceed_its_room(repo: tupl
         for index in range(40)
     )
     verdict = withhold(replace(_verdict(*many), summary="reviewer summary " * 200), root, base, RECORDS)
-    assert verdict.summary.startswith("ascii.py")
+    assert verdict.summary.startswith("Withheld")
     assert 0 < len(verdict.defects) < 40
-    assert verdict.summary.count("withheld") + len(verdict.defects) == 40
+    assert verdict.summary.count("Withheld") + len(verdict.defects) == 40
     assert verdict.decision == "SHIP_WITH_FIXES"
 
 
@@ -249,49 +249,27 @@ def test_cited_lines_without_a_mention_keep_the_claim(repo: tuple[Path, str]) ->
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
-def test_a_nested_exception_stays_with_its_list_item(repo: tuple[Path, str]) -> None:
+def test_only_a_whole_section_binds_so_no_nested_item_or_sibling_can_be_split_off(repo: tuple[Path, str]) -> None:
     root, base = repo
-    (root / "docs" / "bar.md").write_text(
-        "# Bar\n\n- Medium findings about corpus note wording are accepted.\n"
-        "  - Not when the results collector parses the note.\n- Resource fields need no corpus note at all.\n",
-        encoding="utf-8",
+    body = (
+        "- Medium findings about corpus note wording are accepted.\n\n"
+        "  - Not when the results collector parses the note.\n"
+        "- Resource fields need no corpus note at all.\n"
     )
-    _git(root, "commit", "-qam", "nested")
+    (root / "docs" / "bar.md").write_text(f"# Bar\n\n{body}\n## Not accepted\n\n- Wrong corpus note resource fields.\n")
+    _git(root, "commit", "-qam", "sections")
     base = _git(root, "rev-parse", "HEAD")
-    parent = "Medium findings about corpus note wording are accepted."
-    whole = f"- {parent}\n  - Not when the results collector parses the note."
-    sibling = "- Resource fields need no corpus note at all."
-    assert (
-        withhold(
-            _verdict(
-                _flagged(detail="The corpus note wording is accepted by the owner.", settled_by=("docs/bar.md", parent))
-            ),
-            root,
-            base,
-            RECORDS,
-        ).defects
-        != ()
-    )
-    assert (
-        withhold(
-            _verdict(
-                _flagged(detail="The corpus note wording is accepted by the owner.", settled_by=("docs/bar.md", whole))
-            ),
-            root,
-            base,
-            RECORDS,
-        ).defects
-        == ()
-    )
-    assert (
-        withhold(
-            _verdict(_flagged(settled_by=("docs/bar.md", sibling))),
-            root,
-            base,
-            RECORDS,
-        ).defects
-        == ()
-    )
+    detail = "The corpus note wording is accepted; resource fields need no corpus note at all."
+
+    def held(quote: str) -> bool:
+        claimed = _flagged(detail=detail, settled_by=("docs/bar.md", quote))
+        return withhold(_verdict(claimed), root, base, RECORDS).defects == ()
+
+    assert held(body)
+    assert held(f"# Bar\n{body}")
+    assert not held("- Medium findings about corpus note wording are accepted.")
+    assert not held("- Resource fields need no corpus note at all.")
+    assert not held("- Wrong corpus note resource fields.")
 
 
 def test_a_heading_is_not_a_decision(repo: tuple[Path, str]) -> None:
@@ -626,3 +604,16 @@ def test_a_claim_written_by_the_reviewer_is_matched_after_sanitizing(repo: tuple
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
     bare = _finding({**raw, "detail": "The cache line has an invalid invisible character."})
     assert withhold(_verdict(bare), root, base, verify_invisible=True).defects == (bare,)
+
+
+def test_a_token_followed_by_a_full_stop_still_matches(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    raw = {
+        "severity": "Medium",
+        "file": "ascii.py",
+        "line": 2,
+        "title": "Invalid invisible character",
+        "detail": "It sits before `@cache`. The line has an invalid invisible character before @cache.",
+    }
+    claim = _finding(raw)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
