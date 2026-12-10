@@ -51,10 +51,15 @@
       "title": "Let a local-review rebuttal carry to a new head when the disputed finding's file and lines are unchanged"
     },
     "omp-bump-gate-merge-base-and-deterministic-pass-20261210": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-11T13:54:08Z",
+        "generation": "bc0278a626c3454ebd6105da79fc079e",
+        "renewals": 0,
+        "worker": "mcp:antigravity-client:joe@joe-mac-mini.local:e903824e465a3f7378ccb111"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Use PR merge-base, config-bound Mac attestation, and deterministic gate clearance for OMP pin-only PRs"
     },
     "omp-bundled-fixtures-and-attest-cli-20261210": {
