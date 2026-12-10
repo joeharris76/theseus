@@ -161,6 +161,7 @@ class Consumer:
     omp_fixture_prefix: str | None = None
     review_guidance: str | None = None
     decision_records: tuple[str, ...] = ()
+    verify_invisible_claims: bool = False
 
     @property
     def primary_base(self) -> str:
@@ -358,6 +359,7 @@ def _consumer(data: Any) -> Consumer:
         "omp_fixture_prefix",
         "review_guidance",
         "decision_records",
+        "verify_invisible_claims",
     }
     _require(not unknown, f"consumer has unknown keys {sorted(unknown)}")
     raw_bases = data.get("gated_base")
@@ -383,6 +385,8 @@ def _consumer(data: Any) -> Consumer:
         isinstance(records, (list, tuple)) and len(set(records)) == len(records),
         "consumer decision_records must be a list of distinct repository-relative paths",
     )
+    verify = data.get("verify_invisible_claims", False)
+    _require(isinstance(verify, bool), "consumer verify_invisible_claims must be true or false")
     return Consumer(
         gated_bases=gated_bases,
         attesters=attesters,
@@ -394,6 +398,7 @@ def _consumer(data: Any) -> Consumer:
         else _relative_path(fixtures.rstrip("/"), "consumer omp_fixture_prefix") + "/",
         review_guidance=None if guidance is None else _relative_path(guidance, "consumer review_guidance"),
         decision_records=tuple(_relative_path(item, "consumer decision_records") for item in records),
+        verify_invisible_claims=verify,
     )
 
 

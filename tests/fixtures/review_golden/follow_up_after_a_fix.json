@@ -372,7 +372,8 @@
       "c1-D1"
     ],
     "unchanged_files": [],
-    "untracked_files": []
+    "untracked_files": [],
+    "verify_invisible_claims": false
   },
   "posted": {
     "artifacts": [

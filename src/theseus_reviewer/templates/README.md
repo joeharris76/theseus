@@ -85,11 +85,11 @@ ids to `render_review(prior_ids=...)`; the renderer does not parse `prior_block`
 After validation the review drops, and names in the summary, two kinds of defect (`withheld.py`):
 
 - A defect carrying the optional `settled_by` key (`file`, `quote`) whose file is listed in `consumer.decision_records`,
-  is byte-identical at the head and the base, and holds the quote (at least 40 characters, whitespace and case
+  is byte-identical at the head and the base, and holds the quote (at least 40 characters, whole sentences or lines, whitespace and case
   folded) on the base branch, with at least three significant words shared between the quote and the defect's
   title and detail. The reviewer is told to list every such defect, never to omit it, so each withheld defect is
   named at the head of the summary. Only an owner decision in a listed record the change leaves untouched binds the review;
   chat, pull request text, other files and edited records bind nothing. Defects that contradict the evidence carry no
   `settled_by` and still surface.
-- A defect that claims an invisible, zero-width or control character when every cited line holds only printable
+- With `consumer.verify_invisible_claims`, a defect that claims an invisible, zero-width or control character when every cited line holds only printable
   ASCII. A real zero-width or control character is still reported.

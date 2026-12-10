@@ -425,7 +425,8 @@
     "status_context": "review-verdict",
     "threaded": [],
     "unchanged_files": [],
-    "untracked_files": []
+    "untracked_files": [],
+    "verify_invisible_claims": false
   },
   "posted": {
     "artifacts": [

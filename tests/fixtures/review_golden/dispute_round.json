@@ -399,7 +399,8 @@
     "unchanged_files": [
       "benchbox/core/equivalence/checker.py"
     ],
-    "untracked_files": []
+    "untracked_files": [],
+    "verify_invisible_claims": false
   },
   "posted": {
     "artifacts": [

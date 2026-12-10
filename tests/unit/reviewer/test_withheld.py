@@ -138,6 +138,38 @@ def test_withheld_findings_lead_the_summary_and_never_exceed_its_room(repo: tupl
     assert verdict.decision == "SHIP_WITH_FIXES"
 
 
+def test_a_fragment_of_a_sentence_does_not_settle_a_finding(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claimed = _flagged(settled_by=("docs/bar.md", "bundles carry no corpus note on resource fields."))
+    assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)
+
+
+def test_a_quote_may_span_whole_consecutive_lines_and_ignore_markup(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(
+        "# Bar\n\n- Corpus bundles carry no corpus note.\n- Resource fields stay unannotated by design.\n",
+        encoding="utf-8",
+    )
+    _git(root, "commit", "-qam", "record")
+    base = _git(root, "rev-parse", "HEAD")
+    quote = "corpus bundles carry no corpus note. resource fields stay unannotated by design"
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", quote))), root, base, RECORDS).defects == ()
+
+
+def test_shared_stopwords_do_not_tie_a_quote_to_a_finding(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claimed = _flagged("Missing check", detail="This change must never skip that check with those files.")
+    claimed = replace(claimed, settled_by=("docs/bar.md", DECISION))
+    assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)
+
+
+def test_invisible_claims_are_only_verified_when_the_consumer_opts_in(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claim = _flagged("Invalid invisible character")
+    assert withhold(_verdict(claim), root, base).defects == (claim,)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
+
+
 def test_without_a_base_nothing_is_bound_by_a_record(repo: tuple[Path, str]) -> None:
     root, _ = repo
     claimed = _flagged(settled_by=("docs/bar.md", DECISION))
@@ -154,7 +186,7 @@ def test_a_do_not_ship_decision_is_not_softened(repo: tuple[Path, str]) -> None:
 def test_an_invisible_character_claim_on_ascii_only_lines_is_withheld(repo: tuple[Path, str], line: int) -> None:
     root, base = repo
     claim = _flagged("Invalid invisible character", line=line)
-    verdict = withhold(_verdict(claim), root, base)
+    verdict = withhold(_verdict(claim), root, base, verify_invisible=True)
     assert verdict.defects == ()
     assert verdict.decision == "SHIP"
     assert "printable ASCII" in verdict.summary
@@ -165,14 +197,14 @@ def test_a_real_invisible_or_control_character_is_still_flagged(repo: tuple[Path
     root, base = repo
     (root / "bad.py").write_text(f"ok = 1\nvalue = 1{char}\n", encoding="utf-8")
     claim = _flagged("Invalid invisible character", file="bad.py", line=2)
-    assert withhold(_verdict(claim), root, base).defects == (claim,)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
 def test_a_span_containing_a_real_character_is_still_flagged(repo: tuple[Path, str]) -> None:
     root, base = repo
     (root / "bad.py").write_text("a = 1\nb = 2\nc = 3\u200b\n", encoding="utf-8")
     claim = _flagged("Zero-width character", file="bad.py", line=1, end_line=3)
-    assert withhold(_verdict(claim), root, base).defects == (claim,)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
 def test_a_finding_about_escaped_or_handled_characters_is_kept(repo: tuple[Path, str]) -> None:
@@ -182,19 +214,19 @@ def test_a_finding_about_escaped_or_handled_characters_is_kept(repo: tuple[Path,
         ("Control character handling", "the sanitizer leaves control characters in place."),
     ):
         claim = _flagged(title, detail=detail)
-        assert withhold(_verdict(claim), root, base).defects == (claim,)
+        assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
 def test_an_unrelated_finding_on_ascii_lines_is_untouched(repo: tuple[Path, str]) -> None:
     root, base = repo
     other = _flagged("Off by one", detail="loop bound is wrong")
-    assert withhold(_verdict(other), root, base) == _verdict(other)
+    assert withhold(_verdict(other), root, base, verify_invisible=True) == _verdict(other)
 
 
 def test_a_citation_outside_the_file_keeps_the_claim(repo: tuple[Path, str]) -> None:
     root, base = repo
     claim = _flagged("Invalid invisible character", line=99)
-    assert withhold(_verdict(claim), root, base).defects == (claim,)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
 def test_settled_by_is_read_from_the_reviewer_and_malformed_values_are_ignored() -> None:
@@ -220,6 +252,13 @@ def test_settled_by_is_read_from_the_reviewer_and_malformed_values_are_ignored()
 def test_decision_records_are_a_policy_list_of_distinct_relative_paths() -> None:
     raw = yaml.safe_load(ALPHA_POLICY.read_text(encoding="utf-8"))
     assert parse_policy(raw).consumer.decision_records == ()
+    assert parse_policy(raw).consumer.verify_invisible_claims is False
+    raw["consumer"]["verify_invisible_claims"] = True
+    assert parse_policy(raw).consumer.verify_invisible_claims is True
+    raw["consumer"]["verify_invisible_claims"] = "yes"
+    with pytest.raises(PolicyError, match="verify_invisible_claims"):
+        parse_policy(raw)
+    raw["consumer"]["verify_invisible_claims"] = False
     raw["consumer"]["decision_records"] = [".github/review.yml"]
     assert parse_policy(raw).consumer.decision_records == (".github/review.yml",)
     raw["consumer"]["decision_records"] = ["docs/bar.md"]

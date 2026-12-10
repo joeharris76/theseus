@@ -1199,6 +1199,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
             if part
         )
     plan["decision_records"] = list(records)
+    plan["verify_invisible_claims"] = policy.consumer.verify_invisible_claims
     if policy.brief.include_intent:
         plan["author_statement"] = intent.statement(
             inputs.title, inputs.body if inputs.description is None else inputs.description, inputs.linked

@@ -19,6 +19,15 @@ INVISIBLE_CLAIM = re.compile(
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+_LEADING_MARKS = re.compile(r"^[\s>*#+\-]*(?:\d+[.)]\s+)?")
+_TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
+STOPWORDS = frozenset(
+    "that this these those with from have must should would could will shall when then than into onto upon over "
+    "only also each every both such same more most some does done doing been being were what which where while "
+    "their there they them your about after before because change changes changed file files code line lines "
+    "never always about through without within against".split()
+)
 _PRINTABLE_ASCII = frozenset([9, *range(0x20, 0x7F)])
 
 Reason = Callable[[Finding], str | None]
@@ -29,7 +38,12 @@ def _words(text: str) -> str:
 
 
 def _significant(text: str) -> frozenset[str]:
-    return frozenset(_SIGNIFICANT.findall(text.casefold()))
+    return frozenset(_SIGNIFICANT.findall(text.casefold())) - STOPWORDS
+
+
+def _statements(text: str) -> str:
+    parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", part))) for part in _SENTENCE_END.split(text))
+    return "\n" + "\n".join(part for part in parts if part) + "\n"
 
 
 def _base_text(workspace: Path, base_sha: str, path: str) -> str:
@@ -81,8 +95,8 @@ def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) 
         if path not in documents:
             base_text = _base_text(workspace, base_sha, path)
             unchanged = _head_text(workspace, path) == base_text
-            documents[path] = _words(base_text) if unchanged else ""
-        if _words(quote) not in documents[path]:
+            documents[path] = _statements(base_text) if unchanged else ""
+        if _statements(quote) not in documents[path]:
             return None
         return f"it argues against an owner decision recorded in {display_path(path)} on the base branch"
 
@@ -102,8 +116,15 @@ def _absent_invisible_character(workspace: Path) -> Reason:
     return reason
 
 
-def withhold(verdict: Verdict, workspace: Path, base_sha: str | None, records: Iterable[str] = ()) -> Verdict:
-    checks = [_absent_invisible_character(workspace)]
+def withhold(
+    verdict: Verdict,
+    workspace: Path,
+    base_sha: str | None,
+    records: Iterable[str] = (),
+    *,
+    verify_invisible: bool = False,
+) -> Verdict:
+    checks = [_absent_invisible_character(workspace)] if verify_invisible else []
     recorded = frozenset(records)
     if base_sha and recorded:
         checks.append(_recorded_decision(workspace, base_sha, recorded))

@@ -352,7 +352,13 @@ def _judge(
     run = evidence.trace(reviewer.harness, result.stdout)
     read = evidence.returned(run, workspace)
     verdict = evidence.mark_citations(verdict, workspace, protocol.disputed_claims(plan), read)
-    verdict = withheld.withhold(verdict, workspace, plan.get("base_sha"), plan.get("decision_records", ()))
+    verdict = withheld.withhold(
+        verdict,
+        workspace,
+        plan.get("base_sha"),
+        plan.get("decision_records", ()),
+        verify_invisible=bool(plan.get("verify_invisible_claims")),
+    )
     problem = protocol.contradiction(verdict, plan, workspace=workspace)
     if problem is not None:
         shaped = f"shape={shape_fingerprint(verdict.to_json(), _credentials())}\n{traced}"
