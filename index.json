@@ -29,6 +29,13 @@
       "status": "open",
       "title": "Consider: fold the gate guard job into the gate job so ignored events start fewer runner jobs"
     },
+    "corpus-data-pr-bar-reviewer-adoption-20261210": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Let the hosted reviewer judge corpus-data pull requests by the documented acceptance bar"
+    },
     "gate-sweep-dispatch-input-20261205": {
       "claim": null,
       "needs": [],
