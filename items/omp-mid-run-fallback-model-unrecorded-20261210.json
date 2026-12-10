@@ -1,0 +1,17 @@
+{
+  "acceptance": [
+    "A review whose omp run fell back to another model records the model that produced the verdict, and the report shows it.",
+    "A test drives a usage-limit fallback and asserts the recorded model."
+  ],
+  "description": "Theseus records the model it chooses before a run (resolution.to_json(), attempts.py), and refuses a replayed attempt that ran a different model than the policy selects (attempts.py:235-236). When omp itself switches models mid-run at a usage limit (retry.fallbackOn: usage-limit with fallbackChains in .github/review-omp-config.yml), nothing parses the model that actually answered, so the receipt and the nominal-to-target report can name a model that did not write the verdict.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:72da41d384acf928f0e2050c",
+      "at": "2026-12-10T14:12:11Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "1dbfb968cac44b9f99364ddfbd259506",
+      "session_id": "878092c31f4a4a19a53d3962e8aa36bd"
+    }
+  ]
+}
