@@ -17,6 +17,8 @@ consumer:
   inert_manifest: .github/inert-paths.txt            # optional
   omp_fixture_prefix: tests/fixtures/omp_candidate   # optional
   review_guidance: .github/review-guidance.md        # optional; see Reviewer guidance
+  decision_records:                                  # optional; see Owner decision records
+    - docs/agent/acceptance-bar.md
 classifier:
   unavailable_bucket: large   # optional; size bucket used when the classifier cannot answer
   fallback: decisions         # optional; needs unavailable_bucket; OpenAI Decisions answers when TypeSafe cannot
@@ -390,6 +392,10 @@ The findings schema has an optional `origin` (`introduced`, the default, or `pre
 `consumer.review_guidance` names a repository-relative text file of reviewer guidance: the domain checks this repository wants on top of the generic template rules. Theseus reads it from the trusted checkout of the gated base branch (a local review reads it from the base ref), never from the pull request head, so a change that edits the file does not alter its own review; the edit takes effect once it merges. The file is trusted owner text and appears in the brief under `CONSUMER GUIDANCE`, outside the fenced data sections. It cannot override the template rules, the decision rules or the response contract.
 
 The file must be a non-empty UTF-8 regular file (not a symlink) of at most 16384 bytes. A missing, empty, oversized or non-UTF-8 file makes the plan fail (exit 2) rather than review without it, in a local review too, which also refuses a base-branch symlink; the gate check fails the same way, so a bad file that merged to the base blocks every pull request until it is fixed. Keep the file in a directory the trusted checkout includes (`trusted_paths` defaults to `.github`), and list it in the classifier `gate_paths` so a change to it is reviewed as review machinery. Omit the key for no guidance; the brief then shows `none`.
+
+## Owner decision records
+
+`consumer.decision_records` lists repository-relative files in which the owner records decisions the reviewer must treat as binding, such as an acceptance-bar document. The list comes from the trusted policy and is shown to the reviewer under `CONSUMER GUIDANCE`. A reviewer finding that argues against a listed record carries `settled_by` (the record path and the decision's exact quote of at least 40 characters). Theseus withholds the finding, and says so in the summary, only when the path is listed, the file is byte-identical at the head and the gated base, and the quote appears in the base copy. A decision stated in chat, in the pull request text, in an unlisted file or in a record the change edits binds nothing, and findings that contradict the evidence still surface. A decision-record edit takes effect once it merges.
 
 ## Author statement
 
