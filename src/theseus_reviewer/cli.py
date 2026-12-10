@@ -496,7 +496,7 @@ def _ruling(
     ruling, problem = adjudication.assess(view, found.latest_at, attesters)
     if ruling is None:
         return None, f"the adjudication cannot apply: {problem}"
-    problem = protocol.ruling_problem(latest, head_sha, ruling.defect_id)
+    problem = protocol.ruling_problem(latest, head_sha, ruling)
     if problem:
         return None, problem
     return ruling, ""
@@ -1053,14 +1053,14 @@ def _derived_eligibility(
         if candidate.entry.verifier is None:
             if inputs.attest is None:
                 continue
-            attested = inputs.attest(candidate.entry, candidate.paths)
+            attested = inputs.attest(candidate.entry, candidate.added)
             if attested is True:
                 return candidate
             print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {attested}", file=sys.stderr)
             continue
         if inputs.prove is None:
             continue
-        proof = inputs.prove(candidate.entry, candidate.paths)
+        proof = inputs.prove(candidate.entry, candidate.added)
         if isinstance(proof, dict):
             return candidate.with_proof(proof)
         print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {proof}", file=sys.stderr)
@@ -1099,7 +1099,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
                 "decision_reason": (
                     f"open finding(s) {', '.join(retired)} are on Theseus source, which this reviewer can no longer"
                     " review, so no round can clear or drop them. An owner adjudication"
-                    f" ({adjudication.GRAMMAR}) clears a finding only if it is escalated or a claimed prior and open"
+                    f" ({adjudication.GRAMMAR}) WITHDRAW clears any open finding"
                     f" on the latest review record, whose decision is {status_text.OPEN_FINDINGS_LABEL}, on that"
                     " record's head (this"
                     " hold posts no record); otherwise, or after a new push, restore that head or close this pull"
@@ -1684,11 +1684,15 @@ def _choose_reviewer(
     chosen = (
         step.reviewer if not errors and step.kind == selection.REVIEW and len(loaded.attempts) == slot - 1 else None
     )
-    line = f"slot {slot}: {chosen.name if chosen else step.kind} {'; '.join(errors)}".rstrip()
+    decided = chosen is None and step.kind in (selection.PASS, selection.FAIL)
+    head = f"not run; decided {step.kind}" if decided else chosen.name if chosen else step.kind
+    line = f"slot {slot}: {head} {'; '.join(errors)}".rstrip()
     if chosen is not None and step.resolution is not None and step.resolution.substituted:
         line += f" ({step.resolution.nominal} unavailable; running {step.resolution.target})"
     if chosen is None and step.unavailable:
         line += f" (unavailable: {'; '.join(step.reasons)})"
+    elif chosen is None and step.reasons:
+        line += f" ({'; '.join(step.reasons)})"
     return chosen, line, step.resolution if chosen is not None else None
 
 

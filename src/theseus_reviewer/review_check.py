@@ -277,7 +277,7 @@ def _ignored_adjudications(
             continue
         ruling, problem = adjudication.assess(comment, after, binding.attesters)
         if ruling is not None:
-            problem = protocol.ruling_problem(latest, head_sha, ruling.defect_id)
+            problem = protocol.ruling_problem(latest, head_sha, ruling)
         if problem:
             quoted = status_text.hard_clip(" ".join(body.split()[2:]), IGNORED_QUOTE_LIMIT)
             ignored.append(f"{problem} ({comment.get('login')}: '{quoted}')")

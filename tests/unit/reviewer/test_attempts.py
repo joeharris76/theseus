@@ -1344,6 +1344,26 @@ def test_real_selection_after_capacity_still_reports_pending(
 
 
 @pytest.mark.parametrize(
+    ("findings", "line"),
+    [
+        ([_finding("Medium")], "slot 2: not run; decided fail (small: did not clear the change)"),
+        ([], "slot 2: not run; decided pass (small: cleared the change)"),
+    ],
+)
+def test_the_slot_after_a_decisive_verdict_says_it_did_not_run_and_why(
+    policy: Policy, tmp_path: Path, findings: list[dict[str, Any]], line: str
+) -> None:
+    plan = _plan(policy)
+    _write(tmp_path, 1, "small", verdict=_v("s", findings))
+    loaded = attempts.load(tmp_path, plan, RUN_ID)
+
+    chosen, summary, _ = cli._choose_reviewer(plan, loaded, _classification("small"), 2)
+
+    assert chosen is None
+    assert summary == line
+
+
+@pytest.mark.parametrize(
     "unknown",
     [
         {capacity.ERROR_KEY: "the catalog cannot be read"},
