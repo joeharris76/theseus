@@ -1198,7 +1198,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
             )
             if part
         )
-    plan["decision_records"] = list(records)
+    plan["decision_records"] = dict(matchers.records)
     plan["verify_invisible_claims"] = policy.consumer.verify_invisible_claims
     if policy.brief.include_intent:
         plan["author_statement"] = intent.statement(

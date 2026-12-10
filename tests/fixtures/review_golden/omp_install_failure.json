@@ -140,7 +140,7 @@
     "created_at": "<volatile>",
     "decision": "review",
     "decision_reason": "first review of this pull request; pull request event",
-    "decision_records": [],
+    "decision_records": {},
     "diff_inline": "diff --git a/benchbox/core/equivalence/checker.py b/benchbox/core/equivalence/checker.py\nindex 42d0b45..1f0a49c 100644\n--- a/benchbox/core/equivalence/checker.py\n+++ b/benchbox/core/equivalence/checker.py\n@@ -1,2 +1,4 @@\n def checker(a, b):\n+    if a is None or b is None:\n+        return False\n     return a == b\n",
     "disputes": [],
     "evidence_exempt_paths": [

@@ -355,8 +355,7 @@ def _judge(
     verdict = withheld.withhold(
         verdict,
         workspace,
-        plan.get("base_sha"),
-        plan.get("decision_records", ()),
+        plan.get("decision_records") or {},
         verify_invisible=bool(plan.get("verify_invisible_claims")),
     )
     problem = protocol.contradiction(verdict, plan, workspace=workspace)

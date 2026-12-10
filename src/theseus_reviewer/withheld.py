@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import re
-import subprocess
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -86,18 +85,6 @@ def _statements(text: str) -> str:
     return "\n" + "\n".join(part for part in parts if part) + "\n"
 
 
-def _base_text(workspace: Path, base_sha: str, path: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(workspace), "show", f"{base_sha}:{path}"], capture_output=True, check=False
-    )
-    if result.returncode != 0 or len(result.stdout) > MAX_RECORD_BYTES:
-        return ""
-    try:
-        return result.stdout.decode("utf-8")
-    except UnicodeDecodeError:
-        return ""
-
-
 def _head_text(workspace: Path, path: str) -> str | None:
     root = workspace.resolve()
     target = (root / path).resolve()
@@ -113,8 +100,15 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
     if not _PRINTABLE_ASCII.issuperset(finding.file.encode("utf-8")):
         return False
     root = workspace.resolve()
-    target = (root / finding.file).resolve()
-    if not target.is_relative_to(root) or not target.is_file() or target.stat().st_size > MAX_SCANNED_BYTES:
+    link = root / finding.file
+    target = link.resolve()
+    if (
+        link.is_symlink()
+        or not target.is_relative_to(root)
+        or not _PRINTABLE_ASCII.issuperset(str(target.relative_to(root)).encode("utf-8"))
+        or not target.is_file()
+        or target.stat().st_size > MAX_SCANNED_BYTES
+    ):
         return False
     data = target.read_bytes()
     lines = data.split(b"\n")
@@ -127,7 +121,7 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
     )
 
 
-def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) -> Reason:
+def _recorded_decision(workspace: Path, records: Mapping[str, str]) -> Reason:
     documents: dict[str, str] = {}
 
     def reason(finding: Finding) -> str | None:
@@ -141,10 +135,12 @@ def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) 
         if len(_significant(quote) & _significant(f"{finding.title} {finding.detail}")) < MIN_SHARED_WORDS:
             return None
         if path not in documents:
-            base_text = _base_text(workspace, base_sha, path)
-            unchanged = _head_text(workspace, path) == base_text
-            documents[path] = _statements(base_text) if unchanged else ""
-        if _statements(quote) not in documents[path]:
+            base_text = records[path]
+            documents[path] = _statements(base_text) if _head_text(workspace, path) == base_text else ""
+        wanted = _statements(quote)
+        if not wanted.strip() or not documents[path].strip():
+            return None
+        if wanted not in documents[path]:
             return None
         return f"it argues against an owner decision recorded in {display_path(path)} on the base branch"
 
@@ -173,15 +169,13 @@ def _absent_invisible_character(workspace: Path) -> Reason:
 def withhold(
     verdict: Verdict,
     workspace: Path,
-    base_sha: str | None,
-    records: Iterable[str] = (),
+    records: Mapping[str, str] | None = None,
     *,
     verify_invisible: bool = False,
 ) -> Verdict:
     checks = [_absent_invisible_character(workspace)] if verify_invisible else []
-    recorded = frozenset(records)
-    if base_sha and recorded:
-        checks.append(_recorded_decision(workspace, base_sha, recorded))
+    if records:
+        checks.append(_recorded_decision(workspace, records))
     kept: list[Finding] = []
     notes: list[str] = []
     used = 0

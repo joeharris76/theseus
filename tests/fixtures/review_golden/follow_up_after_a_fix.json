@@ -223,7 +223,7 @@
     "created_at": "<volatile>",
     "decision": "review",
     "decision_reason": "the patch changed after SHIP WITH FIXES; pull request event",
-    "decision_records": [],
+    "decision_records": {},
     "diff_inline": "diff --git a/benchbox/core/equivalence/checker.py b/benchbox/core/equivalence/checker.py\nindex 42d0b45..06812d8 100644\n--- a/benchbox/core/equivalence/checker.py\n+++ b/benchbox/core/equivalence/checker.py\n@@ -1,2 +1,2 @@\n def checker(a, b):\n-    return a == b\n+    return a == b and type(a) is type(b)\n",
     "disputes": [],
     "evidence_exempt_paths": [

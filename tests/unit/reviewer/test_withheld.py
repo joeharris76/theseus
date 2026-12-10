@@ -11,7 +11,7 @@ from conftest import ALPHA_POLICY
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.policy import PolicyError, parse_policy
 from theseus_reviewer.verdict import Finding, Verdict, _finding, validate
-from theseus_reviewer.withheld import withhold
+from theseus_reviewer.withheld import withhold as _withhold
 
 pytestmark = [pytest.mark.unit, pytest.mark.fast]
 
@@ -41,6 +41,17 @@ def repo(tmp_path: Path) -> tuple[Path, str]:
 
 
 ON_TOPIC = "The bundle needs a corpus note on its resource fields."
+
+
+def withhold(
+    verdict: Verdict, root: Path, base: str | None, records: tuple[str, ...] = (), *, verify_invisible: bool = False
+) -> Verdict:
+    trusted: dict[str, str] = {}
+    for path in records if base else ():
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{base}:{path}"], capture_output=True, text=True)
+        if shown.returncode == 0:
+            trusted[path] = shown.stdout
+    return _withhold(verdict, root, trusted, verify_invisible=verify_invisible)
 
 
 def _flagged(
@@ -451,3 +462,84 @@ def test_decision_records_are_a_policy_list_of_distinct_relative_paths() -> None
         raw["consumer"]["decision_records"] = bad
         with pytest.raises(PolicyError):
             parse_policy(raw)
+
+
+def test_a_record_the_change_empties_does_not_bind(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "bar.md").write_text("", encoding="utf-8")
+    claimed = _flagged(settled_by=("docs/bar.md", "# " + DECISION))
+    for quote in ("# ", "- ", DECISION):
+        claimed = _flagged(settled_by=("docs/bar.md", quote))
+        assert _withhold(_verdict(claimed), tmp_path, {"docs/bar.md": ""}).defects == (claimed,)
+
+
+def test_a_markup_only_quote_never_binds(tmp_path: Path) -> None:
+    text = "# Heading\n\n- \n"
+    (tmp_path / "bar.md").write_text(text, encoding="utf-8")
+    claimed = _flagged(settled_by=("bar.md", "#" * 45))
+    assert _withhold(_verdict(claimed), tmp_path, {"bar.md": text}).defects == (claimed,)
+
+
+def test_a_head_only_clone_binds_from_the_trusted_text(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    text = f"# Bar\n\n{DECISION}\n"
+    (tmp_path / "docs" / "bar.md").write_text(text, encoding="utf-8")
+    claimed = _flagged(settled_by=("docs/bar.md", DECISION))
+    assert _withhold(_verdict(claimed), tmp_path, {"docs/bar.md": text}).defects == ()
+    (tmp_path / "docs" / "bar.md").write_text("changed\n", encoding="utf-8")
+    assert _withhold(_verdict(claimed), tmp_path, {"docs/bar.md": text}).defects == (claimed,)
+
+
+def test_a_symlinked_or_non_ascii_resolved_target_keeps_the_claim(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "link.py").symlink_to("ascii.py")
+    claim = _flagged("Invalid invisible character", file="link.py", line=1)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+def test_the_trusted_checkout_supplies_the_records_and_skips_unsafe_ones(tmp_path: Path) -> None:
+    from theseus_reviewer.matchers import _records
+
+    (tmp_path / "ok.md").write_text("fine\n", encoding="utf-8")
+    (tmp_path / "big.md").write_bytes(b"x" * 70000)
+    (tmp_path / "bad.md").write_bytes(b"\xff\xfe")
+    (tmp_path / "link.md").symlink_to("ok.md")
+    found = _records(("ok.md", "big.md", "bad.md", "link.md", "missing.md"), tmp_path)
+    assert found == {"ok.md": "fine\n"}
+
+
+def test_the_judge_passes_the_plan_records_to_the_withholding_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Any
+) -> None:
+    from datetime import UTC, datetime
+
+    from theseus_reviewer import runner
+    from theseus_reviewer.commands import Invocation
+
+    seen: dict[str, Any] = {}
+
+    def spy(verdict: Verdict, workspace: Path, records: Any = None, **kwargs: Any) -> Verdict:
+        seen.update(records=records, kwargs=kwargs)
+        return verdict
+
+    from .test_round_discipline import _protocol_plan, _v
+
+    plan = _protocol_plan(policy, kind="first", round=1)
+    plan["decision_records"] = {"docs/bar.md": "text"}
+    plan["verify_invisible_claims"] = True
+    monkeypatch.setattr(runner, "_git", lambda *a: "")
+    monkeypatch.setattr(runner, "parse_output", lambda *a: _v("s"))
+    monkeypatch.setattr(runner.withheld, "withhold", spy)
+    monkeypatch.setattr(runner.evidence, "check", lambda *a, **k: None)
+    monkeypatch.setattr(runner, "omp_stream_without_answer", lambda *a: False)
+    runner._judge(
+        policy.reviewers["small"],
+        Invocation((), tmp_path, None),
+        runner.RunResult(0, "a complete answer", "", False),
+        workspace=tmp_path,
+        staged_before=None,
+        now=datetime.now(UTC),
+        plan=plan,
+    )
+    assert seen["records"] == {"docs/bar.md": "text"}
+    assert seen["kwargs"] == {"verify_invisible": True}

@@ -400,7 +400,7 @@
     "created_at": "<volatile>",
     "decision": "review",
     "decision_reason": "first review of this pull request; pull request event",
-    "decision_records": [],
+    "decision_records": {},
     "diff_inline": null,
     "disputes": [],
     "evidence_exempt_paths": [
