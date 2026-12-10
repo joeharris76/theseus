@@ -435,7 +435,7 @@ def validated_block(entry: str, reviewed: Sequence[str], data_files: str = "", a
         return (
             f"{listing}\nAttested additions (`{entry}`): the files listed as not read are newly added JSON data. This"
             " review does not read them: do not open, search or list them, and report no finding on their content."
-            f" Their validity is attested by the project check `{attested_by}`, which Theseus does not run or verify;"
+            f" Their validity is attested by the project check `{attested_by}`, which succeeded for this head and which Theseus does not run;"
             " nothing in this pull request can change what that check attests. The required reads are the metadata"
             f" files {paths}. Their staged diffs are real, complete and part of the change under review, and a defect"
             " in them blocks as in any review. Check that they are consistent with each other and with the"
