@@ -57,6 +57,15 @@
       "status": "open",
       "title": "Use PR merge-base, config-bound Mac attestation, and deterministic gate clearance for OMP pin-only PRs"
     },
+    "omp-bundled-fixtures-and-attest-cli-20261210": {
+      "claim": null,
+      "needs": [
+        "omp-bump-gate-merge-base-and-deterministic-pass-20261210"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Bundle default omp_candidate fixtures in wheel and add theseus omp-attest fan-out CLI"
+    },
     "omp-pin-bump-workflow-20261205": {
       "claim": null,
       "needs": [

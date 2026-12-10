@@ -1,0 +1,29 @@
+{
+  "acceptance": [
+    "Default omp_candidate regression fixtures are bundled inside src/theseus_reviewer/omp_fixtures/ and included in the built wheel; a unit test verifies byte parity with tests/fixtures/reviewers/omp_candidate (and omp_multi_turn_review.jsonl).",
+    "theseus omp-bump prepare and theseus omp-candidate-check check accept --fixtures as optional and default to the bundled fixtures while preserving explicit --fixtures overrides.",
+    "theseus omp-attest CLI subcommand discovers open chore/omp-pin-* PRs across --repo arguments, reads each PR's candidate pin and trusted base omp_config, groups PRs by unique (version, pin_digest, omp_config_sha256), runs omp-candidate-check once per unique tuple on darwin-arm64, posts the unedited Omp candidate check comment via gh when not already present, and supports --auto-merge and --dry-run.",
+    "omp-attest fails closed on non-darwin-arm64 hosts, red candidate results, unreadable PR/base config, or non-pin-only PRs without posting any attestation comment.",
+    "uv run -- ruff check ., uv run -- ruff format --check ., uv run -- pytest, and uv build + wheel smoke test pass verifying bundled fixtures load from an installed wheel outside the source checkout."
+  ],
+  "context": "Owner decisions (2026-12-10): A1=local Mac attestation executed once per unique candidate+config tuple; A4=Mac LaunchAgent invokes this CLI to auto-attest open bump PRs across all 4 repos without per-repo checkouts. Consumer repos (BenchBox, benchbox-datagen, benchbox-sqlglot) currently either drift on duplicated fixtures or lack them entirely.",
+  "description": "Eliminate consumer fixture duplication/drift and per-repo manual Mac checkouts by bundling default omp_candidate fixtures inside the theseus-reviewer wheel and adding a fan-out `theseus omp-attest` CLI.\n\nProblem:\n1. omp-bump prepare and omp-candidate-check require --fixtures, forcing every consumer repo to vendor 560KB-1.4MB of Theseus's own JSONL fixtures (BenchBox's copy drifted since Nov 9; datagen and sqlglot have none).\n2. Running darwin-arm64 attestation manually across 4 repos requires 4 separate checkouts and comments even when all repos share the exact same candidate binary and omp_config.\n\nGuardrails:\n- Never hardcode consumer repository names or local host paths in Theseus (0001-separation-of-concerns.md).\n- omp-attest must verify pin-only scope and trusted base omp_config before attesting any PR, must never post on red or partial-unhashed results, and must remain idempotent when an identical unedited attestation comment already exists.\n- All unit tests run offline with stubs/fakes (CONTRIBUTING.md).",
+  "links": [
+    "src/theseus_reviewer/omp_bump.py",
+    "src/theseus_reviewer/omp_candidate.py",
+    "src/theseus_reviewer/cli.py",
+    "pyproject.toml",
+    "tests/unit/reviewer/test_omp_bump.py",
+    "tests/unit/reviewer/test_omp_candidate.py"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:antigravity-client:joe@joe-mac-mini.local:e903824e465a3f7378ccb111",
+      "at": "2026-12-10T13:53:08Z",
+      "client": "antigravity-client",
+      "op": "create",
+      "op_id": "a1b2c3d4e5f60718293a4b5c6d7e8f02",
+      "session_id": "6d086efcabcf4109bda5fe3250ace979"
+    }
+  ]
+}
