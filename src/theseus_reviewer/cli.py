@@ -1053,14 +1053,14 @@ def _derived_eligibility(
         if candidate.entry.verifier is None:
             if inputs.attest is None:
                 continue
-            attested = inputs.attest(candidate.entry, candidate.paths)
+            attested = inputs.attest(candidate.entry, candidate.added)
             if attested is True:
                 return candidate
             print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {attested}", file=sys.stderr)
             continue
         if inputs.prove is None:
             continue
-        proof = inputs.prove(candidate.entry, candidate.paths)
+        proof = inputs.prove(candidate.entry, candidate.added)
         if isinstance(proof, dict):
             return candidate.with_proof(proof)
         print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {proof}", file=sys.stderr)
