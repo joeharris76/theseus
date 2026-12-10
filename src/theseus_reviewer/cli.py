@@ -1044,23 +1044,26 @@ def _derived_eligibility(
     classifier = policy.classifier
     classified = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
 
+    def _classified(path: str) -> bool:
+        return bool(matching([path], classified))
+
     def _held_payload(path: str) -> bool:
-        return bool(matching([path], classified)) or matchers.is_protected(path)
+        return _classified(path) or matchers.is_protected(path)
 
     for candidate in derived.assess_validated(
-        policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
+        policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload, _classified
     ):
         if candidate.entry.verifier is None:
             if inputs.attest is None:
                 continue
-            attested = inputs.attest(candidate.entry, candidate.paths)
+            attested = inputs.attest(candidate.entry, candidate.added)
             if attested is True:
                 return candidate
             print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {attested}", file=sys.stderr)
             continue
         if inputs.prove is None:
             continue
-        proof = inputs.prove(candidate.entry, candidate.paths)
+        proof = inputs.prove(candidate.entry, candidate.added)
         if isinstance(proof, dict):
             return candidate.with_proof(proof)
         print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {proof}", file=sys.stderr)

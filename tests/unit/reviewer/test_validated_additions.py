@@ -1071,3 +1071,44 @@ def test_a_derived_change_that_does_not_fit_is_a_full_review(
 def test_an_unlisted_metadata_file_is_still_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = _plan(Scenario(), _policy(_derived_entry(derived=[INVENTORY])), tmp_path, monkeypatch, prove=None)
     assert "derived" not in plan
+
+
+def _classified_policy(key: str) -> Policy:
+    raw = _raw(_derived_entry())
+    raw["classifier"][key] = [*raw["classifier"].get(key, []), "results-data/corpus-*.json"]
+    return parse_policy(raw)
+
+
+def test_a_derived_file_matching_a_gate_path_refuses_the_policy() -> None:
+    raw = _raw(_derived_entry())
+    raw["classifier"]["gate_paths"] = [*raw["classifier"]["gate_paths"], "results-data/corpus-*.json"]
+    with pytest.raises(PolicyError, match="overlaps a gate path"):
+        parse_policy(raw)
+
+
+@pytest.mark.parametrize("key", ["logic_paths", "data_paths"])
+def test_a_derived_file_matching_a_logic_or_data_path_is_a_full_review(
+    key: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _plan(Scenario(), _classified_policy(key), tmp_path, monkeypatch, prove=None)
+    assert "derived" not in plan
+
+
+def test_the_proof_and_the_attestation_see_only_the_added_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[str, ...]] = []
+
+    def prove(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> dict[str, Any]:
+        seen.append(paths)
+        return dict(PROOF)
+
+    def attest(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> bool:
+        seen.append(paths)
+        return True
+
+    verified = {**_entry(reviewed=[COMPLIANCE], derived=[INVENTORY, LEDGER])}
+    plan = _plan(Scenario(), _policy(verified), tmp_path / "v", monkeypatch, prove=prove)
+    assert plan["derived"]["paths"] == sorted([BUNDLE_A, BUNDLE_B, INVENTORY, LEDGER])
+    _plan(Scenario(), _policy(_derived_entry()), tmp_path / "a", monkeypatch, attest=attest, prove=None)
+    assert seen == [(BUNDLE_A, BUNDLE_B), (BUNDLE_A, BUNDLE_B)]

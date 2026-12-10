@@ -251,6 +251,7 @@ class ValidatedEligible:
     paths: tuple[str, ...]
     diff: str
     proof: Mapping[str, Any] | None = None
+    added: tuple[str, ...] = ()
 
     @property
     def required(self) -> tuple[str, ...]:
@@ -261,7 +262,7 @@ class ValidatedEligible:
         return self.entry.reviewed[0]
 
     def with_proof(self, proof: Mapping[str, Any]) -> ValidatedEligible:
-        return ValidatedEligible(self.entry, self.paths, self.diff, dict(proof))
+        return ValidatedEligible(self.entry, self.paths, self.diff, dict(proof), self.added)
 
     def to_plan(self) -> dict[str, Any]:
         held: dict[str, Any] = {
@@ -298,7 +299,9 @@ def _parse_verifier(verifier: Any, label: str) -> Verifier:
     return Verifier(workflow, artifact, receipt)
 
 
-def _exact_paths(raw: Any, key: str, label: str, added: Sequence[str], *, required: bool) -> tuple[str, ...]:
+def _exact_paths(
+    raw: Any, key: str, label: str, added: Sequence[str], gate_paths: Sequence[str] = (), *, required: bool
+) -> tuple[str, ...]:
     low = 1 if required else 0
     if (
         not isinstance(raw, list)
@@ -315,6 +318,8 @@ def _exact_paths(raw: Any, key: str, label: str, added: Sequence[str], *, requir
             raise DerivedError(f"{label} {key} {path!r} may be a code file")
         if any(glob_match(path, pattern) for pattern in added):
             raise DerivedError(f"{label} {key} {path!r} must not be matched by added")
+        if any(fnmatch.fnmatchcase(path, gate) for gate in gate_paths):
+            raise DerivedError(f"{label} {key} {path!r} overlaps a gate path")
     return tuple(raw)
 
 
@@ -347,7 +352,7 @@ def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -
             if not pattern.endswith(".json"):
                 raise DerivedError(f"{label} added {pattern!r} must end in .json")
         reviewed = _exact_paths(reviewed, "reviewed", label, added, required=True)
-        derived_files = _exact_paths(item.get("derived", []), "derived", label, added, required=False)
+        derived_files = _exact_paths(item.get("derived", []), "derived", label, added, gate_paths, required=False)
         if overlap := sorted(set(reviewed) & set(derived_files)):
             raise DerivedError(f"{label} derived {overlap[0]!r} must not also be reviewed")
         if "attested_by" in item:
@@ -402,6 +407,7 @@ def assess_validated(
     states: Sequence[FileState] | None,
     full_diff: str | None,
     is_held: Callable[[str], bool],
+    is_classified: Callable[[str], bool],
 ) -> list[ValidatedEligible]:
     if states is None or full_diff is None or not files or binary_notice_count(full_diff):
         return []
@@ -417,14 +423,14 @@ def assess_validated(
         paths = tuple(sorted([*added, *regenerated]))
         if len(paths) > DERIVED_PATHS_MAX or any(len(path) > MAX_PATH for path in paths):
             continue
-        if any(is_held(path) for path in added):
+        if any(is_held(path) for path in added) or any(is_classified(path) for path in regenerated):
             continue
         stripped = drop_files(full_diff, frozenset(paths))
         if set(hunk_index(stripped)) & set(paths):
             continue
         if not set(entry.reviewed) <= set(hunk_index(stripped)):
             continue
-        found.append(ValidatedEligible(entry, paths, stripped))
+        found.append(ValidatedEligible(entry, paths, stripped, None, added))
     return found
 
 
