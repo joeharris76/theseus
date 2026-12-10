@@ -18,6 +18,7 @@ RUNS_SEEN = 30
 SHA = re.compile(r"[0-9a-f]{40}")
 RECEIPT_KEYS = ("repository", "pr_number", "head", "base", "producer_sha", "validator_sha", "added_sha256")
 TRUSTED_EVENT = "pull_request_target"
+ATTESTING_APP = "github-actions"
 API_ROOT = "https://api.github.com"
 
 
@@ -174,6 +175,34 @@ def prove(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> di
         return "; ".join(refusals[:3])
     except (github.GitHubError, OSError, ValueError, KeyError, TypeError) as exc:
         return f"the receipt could not be read: {exc}"
+
+
+def attest(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> bool | str:
+    api = api or Api()
+    name = entry.attested_by
+    try:
+        listing = api.get_json(
+            f"repos/{subject.repo}/commits/{subject.head}/check-runs"
+            f"?check_name={quote(name, safe='')}&filter=all&per_page=100"
+        )
+        if api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")["head"]["sha"] != subject.head:
+            return "the head moved while the check was read"
+        runs = [
+            run
+            for run in listing.get("check_runs") or []
+            if isinstance(run, dict)
+            and run.get("name") == name
+            and run.get("head_sha") == subject.head
+            and (run.get("app") or {}).get("slug") == ATTESTING_APP
+        ]
+    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return f"the check could not be read: {exc}"
+    if not runs:
+        return f"no {ATTESTING_APP} check run named {name!r} for this head"
+    bad = [run for run in runs if run.get("status") != "completed" or run.get("conclusion") != "success"]
+    if bad:
+        return f"check {name!r} has not succeeded for this head ({bad[0].get('status')}/{bad[0].get('conclusion')})"
+    return True
 
 
 def _artifact_refusal(
