@@ -91,5 +91,5 @@ After validation the review drops, and names in the summary, two kinds of defect
   named at the head of the summary. Only an owner decision in a listed record the change leaves untouched binds the review;
   chat, pull request text, other files and edited records bind nothing. Defects that contradict the evidence carry no
   `settled_by` and still surface.
-- With `consumer.verify_invisible_claims`, a defect that claims an invisible, zero-width or control character when every cited line holds only printable
+- With `consumer.verify_invisible_claims`, a Medium or Low defect that claims an invisible, zero-width or control character when every cited line holds only printable
   ASCII. A real zero-width or control character is still reported.

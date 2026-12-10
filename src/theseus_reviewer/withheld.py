@@ -19,6 +19,10 @@ INVISIBLE_CLAIM = re.compile(
     r"(?:unicode\s+)?(?:characters?|chars?|spaces?|joiners?|code ?points?|controls?)\b",
     re.IGNORECASE,
 )
+PRESENCE = re.compile(
+    r"\b(?:invalid|contains?|containing|has|have|found|unexpected|stray|embedded|present|includes?)\b", re.I
+)
+HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov|detect|escap|check|scrub|allow", re.I)
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
@@ -109,7 +113,13 @@ def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) 
 def _absent_invisible_character(workspace: Path) -> Reason:
     def reason(finding: Finding) -> str | None:
         text = f"{finding.title} {finding.detail}"
-        if INVISIBLE_CLAIM.search(finding.title) is None or ESCAPE_NAMED.search(text):
+        if (
+            finding.severity not in SETTLEABLE
+            or INVISIBLE_CLAIM.search(finding.title) is None
+            or PRESENCE.search(text) is None
+            or ESCAPE_NAMED.search(text)
+            or HANDLING.search(text)
+        ):
             return None
         lines = _cited_lines(workspace, finding)
         if not lines or any(not _PRINTABLE_ASCII.issuperset(line) for line in lines):

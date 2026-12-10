@@ -155,6 +155,27 @@ def test_a_figurative_invisible_title_is_kept(repo: tuple[Path, str], title: str
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
+@pytest.mark.parametrize(
+    ("title", "detail"),
+    [
+        ("Zero-width characters no longer rejected", "The validator has dropped its check."),
+        ("Hidden characters not stripped", "The sanitizer found none and passes them through."),
+        ("Invisible character check removed", "The line contains a gate."),
+    ],
+)
+def test_a_finding_about_missing_handling_is_kept(repo: tuple[Path, str], title: str, detail: str) -> None:
+    root, base = repo
+    claim = _flagged(title, detail=detail)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+@pytest.mark.parametrize("severity", ["Critical", "High"])
+def test_a_severe_invisible_claim_is_never_withheld(repo: tuple[Path, str], severity: str) -> None:
+    root, base = repo
+    claim = replace(_flagged("Invalid invisible character"), severity=severity)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
 def test_a_fragment_of_a_sentence_does_not_settle_a_finding(repo: tuple[Path, str]) -> None:
     root, base = repo
     claimed = _flagged(settled_by=("docs/bar.md", "bundles carry no corpus note on resource fields."))
