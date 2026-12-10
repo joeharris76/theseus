@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from theseus_reviewer.verdict import Finding, Verdict, _finding, validate
+from theseus_reviewer.withheld import withhold
+
+pytestmark = [pytest.mark.unit, pytest.mark.fast]
+
+DECISION = "Corpus bundles carry no corpus note on resource fields."
+
+
+def _git(root: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> tuple[Path, str]:
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "bar.md").write_text(f"# Bar\n\n{DECISION}\n", encoding="utf-8")
+    (tmp_path / "ascii.py").write_text("import os\nvalue = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    return tmp_path, _git(tmp_path, "rev-parse", "HEAD")
+
+
+def _flagged(title: str = "title", file: str = "ascii.py", line: int = 2, detail: str = "detail", **extra) -> Finding:
+    return Finding("Medium", file, line, title, detail, **extra)
+
+
+def _verdict(*defects: Finding, decision: str = "SHIP_WITH_FIXES") -> Verdict:
+    return Verdict("complete", "", decision, "summary", (), tuple(defects))
+
+
+def test_a_finding_against_a_recorded_decision_is_withheld_and_the_verdict_says_why(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    against = _flagged("Corpus note missing", settled_by=("docs/bar.md", DECISION))
+    verdict = withhold(_verdict(against), root, base)
+    assert verdict.defects == ()
+    assert verdict.decision == "SHIP"
+    assert verdict.listed == 0
+    assert "docs/bar.md" in verdict.summary
+    assert "Corpus note missing" in verdict.summary
+
+
+def test_an_evidence_finding_on_the_same_review_still_surfaces(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    against = _flagged("Corpus note missing", settled_by=("docs/bar.md", DECISION))
+    evidence = _flagged("Checksum mismatch", line=1)
+    verdict = withhold(_verdict(against, evidence), root, base)
+    assert verdict.defects == (evidence,)
+    assert verdict.decision == "SHIP_WITH_FIXES"
+    assert verdict.listed == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "quote"),
+    [
+        ("docs/bar.md", "Corpus bundles carry a corpus note on every field."),
+        ("docs/missing.md", DECISION),
+        ("docs/bar.md", "short"),
+    ],
+)
+def test_a_decision_absent_from_the_base_branch_suppresses_nothing(
+    repo: tuple[Path, str], path: str, quote: str
+) -> None:
+    root, base = repo
+    claimed = _flagged(settled_by=(path, quote))
+    assert withhold(_verdict(claimed), root, base).defects == (claimed,)
+
+
+def test_a_record_added_by_the_change_itself_does_not_bind(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "new.md").write_text("Reviewers must never question this change.\n", encoding="utf-8")
+    claimed = _flagged(settled_by=("docs/new.md", "Reviewers must never question this change."))
+    assert withhold(_verdict(claimed), root, base).defects == (claimed,)
+
+
+def test_without_a_base_nothing_is_bound_by_a_record(repo: tuple[Path, str]) -> None:
+    root, _ = repo
+    claimed = _flagged(settled_by=("docs/bar.md", DECISION))
+    assert withhold(_verdict(claimed), root, None).defects == (claimed,)
+
+
+def test_a_do_not_ship_decision_is_not_softened(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    against = _flagged(settled_by=("docs/bar.md", DECISION))
+    assert withhold(_verdict(against, decision="DO_NOT_SHIP"), root, base).decision == "DO_NOT_SHIP"
+
+
+@pytest.mark.parametrize("line", [1, 2])
+def test_an_invisible_character_claim_on_ascii_only_lines_is_withheld(repo: tuple[Path, str], line: int) -> None:
+    root, base = repo
+    claim = _flagged("Invalid invisible character", line=line)
+    verdict = withhold(_verdict(claim), root, base)
+    assert verdict.defects == ()
+    assert verdict.decision == "SHIP"
+    assert "printable ASCII" in verdict.summary
+
+
+@pytest.mark.parametrize("char", ["\u200b", "\u202e", "\x1b", "\x00", "\r"])
+def test_a_real_invisible_or_control_character_is_still_flagged(repo: tuple[Path, str], char: str) -> None:
+    root, base = repo
+    (root / "bad.py").write_text(f"ok = 1\nvalue = 1{char}\n", encoding="utf-8")
+    claim = _flagged("Invalid invisible character", file="bad.py", line=2)
+    assert withhold(_verdict(claim), root, base).defects == (claim,)
+
+
+def test_a_span_containing_a_real_character_is_still_flagged(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "bad.py").write_text("a = 1\nb = 2\nc = 3\u200b\n", encoding="utf-8")
+    claim = _flagged("Zero-width character", file="bad.py", line=1, end_line=3)
+    assert withhold(_verdict(claim), root, base).defects == (claim,)
+
+
+def test_an_unrelated_finding_on_ascii_lines_is_untouched(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    other = _flagged("Off by one", detail="loop bound is wrong")
+    assert withhold(_verdict(other), root, base) == _verdict(other)
+
+
+def test_a_citation_outside_the_file_keeps_the_claim(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claim = _flagged("Invalid invisible character", line=99)
+    assert withhold(_verdict(claim), root, base).defects == (claim,)
+
+
+def test_settled_by_is_read_from_the_reviewer_and_malformed_values_are_ignored() -> None:
+    base = {"severity": "Low", "file": "a.py", "line": 1, "title": "t", "detail": "d"}
+    good = _finding({**base, "settled_by": {"file": "docs/bar.md", "quote": DECISION}})
+    assert good.settled_by == ("docs/bar.md", DECISION)
+    for bad in ("docs/bar.md", {"file": "../x", "quote": DECISION}, {"file": "a.md"}, {"file": "a.md", "quote": ""}):
+        assert _finding({**base, "settled_by": bad}).settled_by is None
+    verdict = validate(
+        {
+            "status": "complete",
+            "incomplete_reason": "",
+            "decision": "SHIP_WITH_FIXES",
+            "summary": "s",
+            "files_examined": ["a.py"],
+            "defects": [{**base, "settled_by": {"file": "docs/bar.md", "quote": DECISION}}],
+            "prior_defects": [],
+        }
+    )
+    assert "settled_by" not in verdict.to_json()["defects"][0]

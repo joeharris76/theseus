@@ -35,8 +35,10 @@ NOT_FIXED = "not_fixed"
 WITHDRAWN = "withdrawn"
 PRIOR_STATUSES = (FIXED, NOT_FIXED, WITHDRAWN)
 
-FINDING_KEYS = ("severity", "file", "line", "end_line", "title", "detail", "origin", "suggestion")
-OPTIONAL_FINDING_KEYS = frozenset({"end_line", "origin", "suggestion"})
+FINDING_KEYS = ("severity", "file", "line", "end_line", "title", "detail", "origin", "suggestion", "settled_by")
+OPTIONAL_FINDING_KEYS = frozenset({"end_line", "origin", "suggestion", "settled_by"})
+SETTLED_BY_KEYS = frozenset({"file", "quote"})
+MAX_SETTLED_QUOTE = 1000
 SUGGESTION_KEYS = frozenset({"mechanical", "replacement"})
 MAX_SUGGESTION = 2000
 ORIGINS = ("introduced", "pre-existing")
@@ -105,6 +107,7 @@ class Finding:
     end_line: int | None = None
     origin: str = "introduced"
     replacement: str | None = None
+    settled_by: tuple[str, str] | None = None
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -383,8 +386,25 @@ def _finding(data: Any) -> Finding:
     span_end = None if span_end == line else span_end
     replacement = _replacement(data.get("suggestion"))
     return Finding(
-        severity, path, line, sanitize(title, MAX_TITLE), sanitize(detail, MAX_DETAIL), span_end, origin, replacement
+        severity,
+        path,
+        line,
+        sanitize(title, MAX_TITLE),
+        sanitize(detail, MAX_DETAIL),
+        span_end,
+        origin,
+        replacement,
+        _settled_by(data.get("settled_by")),
     )
+
+
+def _settled_by(data: Any) -> tuple[str, str] | None:
+    if not isinstance(data, dict) or set(data) != SETTLED_BY_KEYS:
+        return None
+    path, quote = data["file"], data["quote"]
+    if not isinstance(path, str) or not valid_path(path) or not isinstance(quote, str):
+        return None
+    return (path, quote) if 0 < len(quote) <= MAX_SETTLED_QUOTE else None
 
 
 def _replacement(data: Any) -> str | None:
