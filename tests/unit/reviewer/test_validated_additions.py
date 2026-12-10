@@ -1116,15 +1116,11 @@ def test_the_proof_and_the_attestation_see_only_the_added_files(
     assert seen == [(BUNDLE_A, BUNDLE_B), (BUNDLE_A, BUNDLE_B)]
 
 
-def test_an_entry_without_derived_keeps_its_pinned_digest() -> None:
-    (entry,) = _policy(_attested_entry()).evidence.validated_additions
-    assert (
-        entry.digest()
-        == derived.ValidatedEntry(entry.name, entry.added, entry.reviewed, None, entry.attested_by, ()).digest()
-    )
-    assert "derived" not in json.dumps(
-        {"kind": "validated", "name": entry.name, "added": sorted(entry.added), "reviewed": sorted(entry.reviewed)}
-    )
+def test_an_entry_without_derived_keeps_its_recorded_digest() -> None:
+    entry = _policy(
+        {"name": "seed-corpus", "added": ["a/*.json"], "reviewed": ["r.json"], "attested_by": "c"}
+    ).evidence.validated_additions[0]
+    assert entry.digest() == "e7c6bda11094686cd19da1c9d2248cbf085207f19c203341dd86e2193fe19b50"
 
 
 def _symlinked_derived(scenario: Scenario) -> None:
@@ -1153,11 +1149,19 @@ def test_a_derived_file_with_an_unusual_mode_is_a_full_review(
     assert "derived" not in plan
 
 
-def test_added_and_derived_files_together_are_capped_at_the_derived_limit(
+def _bulk_added(scenario: Scenario, count: int) -> None:
+    for index in range(count):
+        scenario.add(ChangedFile(f"results-data/bundles/n{index}.manifest.json", None, 2, 0, status="added"), None)
+
+
+def test_added_and_changed_derived_files_together_are_capped_at_the_derived_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    scenario = Scenario()
-    for index in range(derived.DERIVED_PATHS_MAX - 1):
-        scenario.add(ChangedFile(f"results-data/bundles/n{index}.manifest.json", None, 2, 0, status="added"), None)
-    plan = _plan(scenario, _policy(_derived_entry()), tmp_path, monkeypatch, prove=None)
-    assert "derived" not in plan
+    over = Scenario()
+    _bulk_added(over, derived.DERIVED_PATHS_MAX - 3)
+    assert "derived" not in _plan(over, _policy(_derived_entry()), tmp_path / "over", monkeypatch, prove=None)
+    at_limit = Scenario()
+    at_limit.drop(LEDGER)
+    _bulk_added(at_limit, derived.DERIVED_PATHS_MAX - 3)
+    plan = _plan(at_limit, _policy(_derived_entry()), tmp_path / "at", monkeypatch, prove=None)
+    assert len(plan["derived"]["paths"]) == derived.DERIVED_PATHS_MAX

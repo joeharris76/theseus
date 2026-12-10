@@ -324,11 +324,11 @@ DERIVED_FILES_HEADER = (
     " diff and are not required reads.\n"
 )
 VALIDATED_FILES_HEADER = (
-    "Added data files, validated and not reproduced, not read by this review (never open them): their hunks are not in"
+    "Added and regenerated data files, validated and not reproduced, not read by this review (never open them): their hunks are not in"
     " the staged diff and are not required reads.\n"
 )
 ATTESTED_ADDITIONS_FILES_HEADER = (
-    "Added data files, attested by a project check and not read by this review (never open them): their hunks are not"
+    "Added and regenerated data files, attested by a project check and not read by this review (never open them): their hunks are not"
     " in the staged diff and are not required reads.\n"
 )
 NO_REQUIRED_READS = "Required reads: none.\n"
