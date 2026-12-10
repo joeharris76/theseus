@@ -1,0 +1,29 @@
+{
+  "acceptance": [
+    "Reusable .github/workflows/omp-bump.yml (workflow_call) implements read-only candidate preparation using bundled fixtures by default (optional fixtures_path override), optional pr_token secret with github.token fallback, optional dispatch_workflows input for consumer CI dispatch, optional dispatch_review_verdict (default false), resilient base-advance handling (checks policy outside omp: against PREPARED_BASE rather than aborting on unrelated base commits), safe open-PR refresh, no-auto-merge protection on refresh/supersede, red-candidate issue tracking (omp-pin-bump-red), and stalled-PR escalation (omp-pin-bump-stalled when an open bump PR exceeds stale_hours, default 24).",
+    "Reusable .github/workflows/omp-watch.yml (workflow_call) implements post-bump attempt-ledger evaluation and auto-revert PR creation with optional pr_token secret and dispatch_workflows input.",
+    "All GitHub Actions in both reusable workflows are pinned to full 40-hex commit SHAs with version tag comments, contain zero consumer-specific repository/branch/job names, and pass bash -n + workflow unit tests.",
+    "docs/consumer-policy.md, docs/hosted-workflows.md, and docs/repository-settings.md document deterministic pin-only clearance, config-bound attestation, bundled fixtures, omp-attest, and the reusable omp-bump/omp-watch callers.",
+    "uv run -- ruff check ., uv run -- ruff format --check ., and uv run -- pytest pass."
+  ],
+  "context": "Owner decisions (2026-12-10): A2=deterministic pin-only gate clearance (dispatch_review_verdict defaults to false); A3=hybrid CI triggering (dispatch consumer CI via workflow_dispatch with GITHUB_TOKEN now + optional pr_token secret for future App/PAT native triggers and auto-arming); A4=keep daily GH cron as fallback alongside Mac LaunchAgent poller.",
+  "description": "Provide reusable, consumer-agnostic omp-bump and omp-watch workflows in Theseus so all 4 consumer repos share one tested maintenance pipeline without drift.\n\nProblem:\n1. Theseus and BenchBox hand-copied omp-pin-bump.yml and already drifted (Theseus lacks refresh/no-auto-merge guard; BenchBox never dispatches CI so core never starts on bot PRs; both abort if base moves during the ~1.8GB download; neither escalates stalled green bump PRs).\n2. benchbox-datagen and benchbox-sqlglot have neither omp-pin-bump nor omp-pin-watch.\n\nGuardrails:\n- Strictly adhere to docs/decisions/0001-separation-of-concerns.md: zero consumer names or hardcoded CI job names; consumer callers pass their own workflow names via dispatch_workflows.\n- Keep candidate execution isolated in a contents: read job; write token lives only in the PR opener job which re-verifies pin-only diff before pushing.\n- Pin every GitHub Action to a 40-hex commit SHA with trailing tag comment (CONTRIBUTING.md).",
+  "links": [
+    ".github/workflows/omp-pin-bump.yml",
+    ".github/workflows/gate.yml",
+    "docs/consumer-policy.md",
+    "docs/hosted-workflows.md",
+    "docs/repository-settings.md",
+    "docs/decisions/0001-separation-of-concerns.md"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:antigravity-client:joe@joe-mac-mini.local:e903824e465a3f7378ccb111",
+      "at": "2026-12-10T13:53:11Z",
+      "client": "antigravity-client",
+      "op": "create",
+      "op_id": "a1b2c3d4e5f60718293a4b5c6d7e8f03",
+      "session_id": "6d086efcabcf4109bda5fe3250ace979"
+    }
+  ]
+}
