@@ -976,3 +976,98 @@ def test_the_attested_note_keeps_its_lead_at_every_status_length(limit: int) -> 
     fitted = status_text.with_derived(text, status_text.AttestedAdditions("n" * 150), limit)
     assert "metadata reviewed" in fitted and "summary only" not in fitted and len(fitted) <= limit
     assert status_text.fit(fitted, limit) == fitted
+
+
+def _derived_entry(**over: Any) -> dict[str, Any]:
+    return _attested_entry(**{"reviewed": [COMPLIANCE], "derived": [INVENTORY, LEDGER], **over})
+
+
+def test_a_policy_parses_derived_files_and_the_digest_follows_them() -> None:
+    (entry,) = _policy(_derived_entry()).evidence.validated_additions
+    assert entry.derived == (INVENTORY, LEDGER) and entry.reviewed == (COMPLIANCE,)
+    (narrow,) = _policy(_derived_entry(derived=[INVENTORY])).evidence.validated_additions
+    (reordered,) = _policy(_derived_entry(derived=[LEDGER, INVENTORY])).evidence.validated_additions
+    (plain,) = _policy(_attested_entry(reviewed=[COMPLIANCE])).evidence.validated_additions
+    assert entry.digest() == reordered.digest()
+    assert len({entry.digest(), narrow.digest(), plain.digest()}) == 3
+    assert plain.derived == ()
+
+
+@pytest.mark.parametrize(
+    "derived_files",
+    [
+        [COMPLIANCE],
+        [INVENTORY, INVENTORY],
+        ["results-data/*.json"],
+        ["tools/check.py"],
+        [".github/workflows/x.json"],
+        ["results-data/bundles/a.json"],
+        ["../x.json"],
+        [f"r/{n}.json" for n in range(9)],
+        "results-data/corpus-inventory.json",
+    ],
+)
+def test_derived_files_must_be_exact_non_code_and_neither_added_nor_reviewed(derived_files: Any) -> None:
+    with pytest.raises(PolicyError):
+        _policy(_derived_entry(derived=derived_files))
+
+
+def test_derived_files_are_planned_as_unread_data_while_reviewed_files_stay_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = _policy(_derived_entry())
+    (entry,) = policy.evidence.validated_additions
+    plan = _plan(Scenario(), policy, tmp_path, monkeypatch, prove=None)
+    assert plan["decision"] == "review"
+    held = plan["derived"]
+    assert held["digest"] == entry.digest() and held["required"] == [COMPLIANCE]
+    assert held["paths"] == sorted([BUNDLE_A, BUNDLE_B, INVENTORY, LEDGER])
+    assert plan["evidence_files"] == [COMPLIANCE]
+    text = (tmp_path / cli.DIFF_FILE).read_text(encoding="utf-8")
+    assert f"new metadata for {COMPLIANCE}" in text
+    for path in (INVENTORY, LEDGER, BUNDLE_A, BUNDLE_B):
+        assert path not in text
+    assert derived.record_of(plan)["paths"] == held["paths"]
+
+
+def test_derived_files_may_be_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario = Scenario()
+    scenario.drop(LEDGER)
+    plan = _plan(scenario, _policy(_derived_entry()), tmp_path, monkeypatch, prove=None)
+    assert plan["derived"]["paths"] == sorted([BUNDLE_A, BUNDLE_B, INVENTORY])
+
+
+def _added_derived(scenario: Scenario) -> None:
+    scenario.drop(INVENTORY)
+    scenario.add(ChangedFile(INVENTORY, None, 1, 0, status="added"), None)
+
+
+def _deleted_derived(scenario: Scenario) -> None:
+    scenario.files = [
+        ChangedFile(item.path, None, 0, 1, status="removed") if item.path == INVENTORY else item
+        for item in scenario.files
+    ]
+
+
+def _unreviewed_compliance(scenario: Scenario) -> None:
+    scenario.drop(COMPLIANCE)
+
+
+def _derived_data_only(scenario: Scenario) -> None:
+    scenario.drop(BUNDLE_A)
+    scenario.drop(BUNDLE_B)
+
+
+@pytest.mark.parametrize("mutate", [_added_derived, _deleted_derived, _unreviewed_compliance, _derived_data_only])
+def test_a_derived_change_that_does_not_fit_is_a_full_review(
+    mutate: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    mutate(scenario)
+    plan = _plan(scenario, _policy(_derived_entry()), tmp_path, monkeypatch, prove=None)
+    assert "derived" not in plan
+
+
+def test_an_unlisted_metadata_file_is_still_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = _plan(Scenario(), _policy(_derived_entry(derived=[INVENTORY])), tmp_path, monkeypatch, prove=None)
+    assert "derived" not in plan

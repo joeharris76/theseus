@@ -186,7 +186,7 @@ def parse_entries(raw: Any, gate_paths: Sequence[str]) -> tuple[DerivedEntry, ..
     return tuple(entries)
 
 
-VALIDATED_KEYS = frozenset({"name", "added", "reviewed", "verifier", "attested_by"})
+VALIDATED_KEYS = frozenset({"name", "added", "reviewed", "derived", "verifier", "attested_by"})
 VALIDATED_REQUIRED = frozenset({"name", "added", "reviewed"})
 VERIFIER_KEYS = frozenset({"workflow", "artifact", "receipt"})
 REVIEWED_MAX = 8
@@ -214,6 +214,7 @@ class ValidatedEntry:
     reviewed: tuple[str, ...]
     verifier: Verifier | None = None
     attested_by: str | None = None
+    derived: tuple[str, ...] = ()
 
     def digest(self) -> str:
         body: dict[str, Any] = {
@@ -222,6 +223,8 @@ class ValidatedEntry:
             "added": sorted(self.added),
             "reviewed": sorted(self.reviewed),
         }
+        if self.derived:
+            body["derived"] = sorted(self.derived)
         if self.verifier is not None:
             body["verifier"] = {
                 "workflow": self.verifier.workflow,
@@ -295,6 +298,26 @@ def _parse_verifier(verifier: Any, label: str) -> Verifier:
     return Verifier(workflow, artifact, receipt)
 
 
+def _exact_paths(raw: Any, key: str, label: str, added: Sequence[str], *, required: bool) -> tuple[str, ...]:
+    low = 1 if required else 0
+    if (
+        not isinstance(raw, list)
+        or not low <= len(raw) <= REVIEWED_MAX
+        or not all(isinstance(path, str) for path in raw)
+    ):
+        raise DerivedError(f"{label} {key} must be a list of {low} to {REVIEWED_MAX} exact paths")
+    if len(set(raw)) != len(raw):
+        raise DerivedError(f"{label} {key} must not repeat a path")
+    for path in raw:
+        if _bad_path(path) or any(char in path for char in "*?["):
+            raise DerivedError(f"{label} {key} {path!r} must be an exact relative path")
+        if _code_path(path):
+            raise DerivedError(f"{label} {key} {path!r} may be a code file")
+        if any(glob_match(path, pattern) for pattern in added):
+            raise DerivedError(f"{label} {key} {path!r} must not be matched by added")
+    return tuple(raw)
+
+
 def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -> tuple[ValidatedEntry, ...]:
     if not isinstance(raw, list):
         raise DerivedError("evidence validated_additions must be a list")
@@ -323,26 +346,17 @@ def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -
             _check_pattern(pattern, f"{label} added", gate_paths)
             if not pattern.endswith(".json"):
                 raise DerivedError(f"{label} added {pattern!r} must end in .json")
-        if (
-            not isinstance(reviewed, list)
-            or not 0 < len(reviewed) <= REVIEWED_MAX
-            or not all(isinstance(path, str) for path in reviewed)
-        ):
-            raise DerivedError(f"{label} reviewed must be a list of 1 to {REVIEWED_MAX} exact paths")
-        if len(set(reviewed)) != len(reviewed):
-            raise DerivedError(f"{label} reviewed must not repeat a path")
-        for path in reviewed:
-            if _bad_path(path) or any(char in path for char in "*?["):
-                raise DerivedError(f"{label} reviewed {path!r} must be an exact relative path")
-            if _code_path(path):
-                raise DerivedError(f"{label} reviewed {path!r} may be a code file")
-            if any(glob_match(path, pattern) for pattern in added):
-                raise DerivedError(f"{label} reviewed {path!r} must not be matched by added")
+        reviewed = _exact_paths(reviewed, "reviewed", label, added, required=True)
+        derived_files = _exact_paths(item.get("derived", []), "derived", label, added, required=False)
+        if overlap := sorted(set(reviewed) & set(derived_files)):
+            raise DerivedError(f"{label} derived {overlap[0]!r} must not also be reviewed")
         if "attested_by" in item:
             _check_attested(item["attested_by"], label)
-            entries.append(ValidatedEntry(name, tuple(added), tuple(reviewed), None, item["attested_by"]))
+            entries.append(ValidatedEntry(name, tuple(added), reviewed, None, item["attested_by"], derived_files))
             continue
-        entries.append(ValidatedEntry(name, tuple(added), tuple(reviewed), _parse_verifier(item["verifier"], label)))
+        entries.append(
+            ValidatedEntry(name, tuple(added), reviewed, _parse_verifier(item["verifier"], label), None, derived_files)
+        )
     names = [*taken, *(entry.name for entry in entries)]
     if len(set(names)) != len(names):
         raise DerivedError("evidence derived_paths and validated_additions names must be unique")
@@ -351,10 +365,12 @@ def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -
 
 def _validated_fits(
     entry: ValidatedEntry, files: Sequence[ChangedFile], states: Mapping[str, FileState]
-) -> tuple[str, ...] | None:
+) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
     reviewed = set(entry.reviewed)
+    attested = set(entry.derived)
     seen: set[str] = set()
     added: list[str] = []
+    regenerated: list[str] = []
     for item in files:
         if item.previous_path:
             return None
@@ -365,6 +381,10 @@ def _validated_fits(
             if item.status != DATA_STATUS or state.old_mode != REGULAR_MODE:
                 return None
             seen.add(item.path)
+        elif item.path in attested:
+            if item.status != DATA_STATUS or state.old_mode != REGULAR_MODE:
+                return None
+            regenerated.append(item.path)
         elif entry.is_added_data(item.path):
             if item.status != "added" or state.old_mode != ABSENT_MODE or _code_path(item.path):
                 return None
@@ -373,7 +393,7 @@ def _validated_fits(
             return None
     if seen != reviewed or not added:
         return None
-    return tuple(sorted(added))
+    return tuple(sorted(added)), tuple(sorted(regenerated))
 
 
 def assess_validated(
@@ -390,10 +410,14 @@ def assess_validated(
         return []
     found: list[ValidatedEligible] = []
     for entry in entries:
-        paths = _validated_fits(entry, files, by_path)
-        if paths is None or len(paths) > DERIVED_PATHS_MAX or any(len(path) > MAX_PATH for path in paths):
+        fit = _validated_fits(entry, files, by_path)
+        if fit is None:
             continue
-        if any(is_held(path) for path in paths):
+        added, regenerated = fit
+        paths = tuple(sorted([*added, *regenerated]))
+        if len(paths) > DERIVED_PATHS_MAX or any(len(path) > MAX_PATH for path in paths):
+            continue
+        if any(is_held(path) for path in added):
             continue
         stripped = drop_files(full_diff, frozenset(paths))
         if set(hunk_index(stripped)) & set(paths):
