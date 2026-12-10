@@ -1096,24 +1096,20 @@ def test_a_derived_file_matching_a_logic_or_data_path_is_a_full_review(
     assert "derived" not in plan
 
 
-def test_the_proof_and_the_attestation_see_only_the_added_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_attestation_sees_only_the_added_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple[str, ...]] = []
-
-    def prove(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> dict[str, Any]:
-        seen.append(paths)
-        return dict(PROOF)
 
     def attest(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> bool:
         seen.append(paths)
         return True
 
-    verified = {**_entry(reviewed=[COMPLIANCE], derived=[INVENTORY, LEDGER])}
-    plan = _plan(Scenario(), _policy(verified), tmp_path / "v", monkeypatch, prove=prove)
-    assert plan["derived"]["paths"] == sorted([BUNDLE_A, BUNDLE_B, INVENTORY, LEDGER])
-    _plan(Scenario(), _policy(_derived_entry()), tmp_path / "a", monkeypatch, attest=attest, prove=None)
-    assert seen == [(BUNDLE_A, BUNDLE_B), (BUNDLE_A, BUNDLE_B)]
+    _plan(Scenario(), _policy(_derived_entry()), tmp_path, monkeypatch, attest=attest, prove=None)
+    assert seen == [(BUNDLE_A, BUNDLE_B)]
+
+
+def test_derived_files_are_refused_on_a_verifier_entry() -> None:
+    with pytest.raises(PolicyError, match="derived is allowed only with attested_by"):
+        _policy(_entry(reviewed=[COMPLIANCE], derived=[INVENTORY]))
 
 
 def test_an_entry_without_derived_keeps_its_recorded_digest() -> None:
