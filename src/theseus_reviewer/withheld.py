@@ -10,11 +10,15 @@ from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, displ
 
 MAX_RECORD_BYTES = 262144
 MIN_QUOTE = 40
+MIN_SHARED_WORDS = 3
+NOTE_BUDGET = 3000
+MAX_NOTE = 240
 INVISIBLE_CLAIM = re.compile(
-    r"invisible|zero[- ]?width|non[- ]?printing|unprintable|hidden (?:unicode|character)|bidi|control character",
-    re.IGNORECASE,
+    r"invisible|zero[- ]?width|non[- ]?printing|unprintable|hidden (?:unicode|character)|bidi", re.IGNORECASE
 )
+ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
+_SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
 _PRINTABLE_ASCII = frozenset([9, *range(0x20, 0x7F)])
 
 Reason = Callable[[Finding], str | None]
@@ -22,6 +26,10 @@ Reason = Callable[[Finding], str | None]
 
 def _words(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip().casefold()
+
+
+def _significant(text: str) -> frozenset[str]:
+    return frozenset(_SIGNIFICANT.findall(text.casefold()))
 
 
 def _base_text(workspace: Path, base_sha: str, path: str) -> str:
@@ -68,6 +76,8 @@ def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) 
             return None
         if len(quote.strip()) < MIN_QUOTE:
             return None
+        if len(_significant(quote) & _significant(f"{finding.title} {finding.detail}")) < MIN_SHARED_WORDS:
+            return None
         if path not in documents:
             base_text = _base_text(workspace, base_sha, path)
             unchanged = _head_text(workspace, path) == base_text
@@ -81,7 +91,8 @@ def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) 
 
 def _absent_invisible_character(workspace: Path) -> Reason:
     def reason(finding: Finding) -> str | None:
-        if INVISIBLE_CLAIM.search(f"{finding.title} {finding.detail}") is None:
+        text = f"{finding.title} {finding.detail}"
+        if INVISIBLE_CLAIM.search(finding.title) is None or ESCAPE_NAMED.search(text):
             return None
         lines = _cited_lines(workspace, finding)
         if not lines or any(not _PRINTABLE_ASCII.issuperset(line) for line in lines):
@@ -98,15 +109,21 @@ def withhold(verdict: Verdict, workspace: Path, base_sha: str | None, records: I
         checks.append(_recorded_decision(workspace, base_sha, recorded))
     kept: list[Finding] = []
     notes: list[str] = []
+    used = 0
     for finding in verdict.defects:
         reasons = [reason for check in checks if (reason := check(finding)) is not None]
-        if reasons:
-            notes.append(f"{display_path(finding.file)}:{finding.line} {finding.title!r} withheld: {reasons[0]}.")
+        note = (
+            f"{display_path(finding.file)}:{finding.line} {finding.title!r} withheld: {reasons[0]}." if reasons else ""
+        )
+        note = sanitize(note, MAX_NOTE)
+        if reasons and used + len(note) + 1 <= NOTE_BUDGET:
+            notes.append(note)
+            used += len(note) + 1
         else:
             kept.append(finding)
     if not notes:
         return verdict
     remaining = verdict.listed - len(notes)
     decision = SHIP if verdict.decision == SHIP_WITH_FIXES and remaining <= 0 else verdict.decision
-    summary = sanitize(" ".join(part for part in (verdict.summary, *notes) if part), MAX_SUMMARY)
+    summary = sanitize(" ".join((*notes, verdict.summary)).strip(), MAX_SUMMARY)
     return replace(verdict, defects=tuple(kept), defect_count=max(remaining, 0), decision=decision, summary=summary)

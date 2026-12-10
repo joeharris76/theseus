@@ -86,7 +86,9 @@ After validation the review drops, and names in the summary, two kinds of defect
 
 - A defect carrying the optional `settled_by` key (`file`, `quote`) whose file is listed in `consumer.decision_records`,
   is byte-identical at the head and the base, and holds the quote (at least 40 characters, whitespace and case
-  folded) on the base branch. Only an owner decision in a listed record the change leaves untouched binds the review;
+  folded) on the base branch, with at least three significant words shared between the quote and the defect's
+  title and detail. The reviewer is told to list every such defect, never to omit it, so each withheld defect is
+  named at the head of the summary. Only an owner decision in a listed record the change leaves untouched binds the review;
   chat, pull request text, other files and edited records bind nothing. Defects that contradict the evidence carry no
   `settled_by` and still surface.
 - A defect that claims an invisible, zero-width or control character when every cited line holds only printable

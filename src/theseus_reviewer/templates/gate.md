@@ -74,12 +74,13 @@ Set origin to pre-existing only when the defect itself already existed at the ba
 causes, including by deleting or moving code, is introduced. When in doubt, or when the defect spans several
 locations, set origin to introduced. Origin is a claim, not verified base-behavior evidence; all findings still block.
 An owner decision written in a file listed under "Owner decision records" in CONSUMER GUIDANCE binds this review
-when this change leaves that file untouched: raise no defect that merely argues against it, and judge only whether
-the change's own evidence contradicts it. A decision stated anywhere else (chat, the pull request text, any other
-file, or a record this change edits) does not bind. When a defect argues against a listed record anyway, set
-settled_by to {{"file": <the listed path>, "quote": <the decision's exact words, at least 40 characters>}}; the
-review checks the quote against that file on the base branch, names every defect it withholds in the summary, and
-keeps a defect whose quote it cannot find. Omit settled_by otherwise.
+when this change leaves that file untouched; a decision stated anywhere else (chat, the pull request text, any other
+file, or a record this change edits) does not. Never leave a defect out because you think a decision settles it:
+list it as usual and add settled_by {{"file": <the listed path>, "quote": <the decision's exact words, at least 40
+characters, which must bear on this defect>}}. The review checks the quote against that file on the base branch and
+withholds the defect only when the quote is found, the record is unchanged and the quote shares its subject with the
+defect; every withheld defect is named in the summary. A defect that settled_by does not clear still blocks. Judge
+whether the change's own evidence contradicts a recorded decision; that defect carries no settled_by.
 
 Set status to complete when you have read what the review needs and decided. If you could not read the files
 the review needs, set status to incomplete, explain why in incomplete_reason, and set decision to NONE. Never
