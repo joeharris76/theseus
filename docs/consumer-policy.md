@@ -230,8 +230,8 @@ evidence:
       added:                             # per-segment globs for added data; each must end in .json
         - results-data/bundles/*.json
       reviewed:                          # 1 to 8 exact paths, all of which must change; read in full
-        - results-data/corpus-inventory.json
         - results-data/compliance-classes.json
+        - results-data/corpus-inventory.json
         - publication/ledger-seed.json
       verifier:                          # the trusted consumer check that must have validated this head
         workflow: .github/workflows/verify-seed-intake.yml
@@ -241,23 +241,38 @@ evidence:
 
 Instead of `verifier`, an entry may declare `attested_by: "<one line naming a consumer check>"`. Exactly one of the two is required. Theseus then asks for no receipt or artifact, but it looks up the GitHub Actions job named `attested_by` in the workflow runs for the exact head commit (the same name as its check run; it reads the Actions API with the `actions` permission the review already has, so no `checks` permission is needed): a change that fits the entry is planned as below only when every job of that name on the head is completed and successful; with the check missing, pending, failed or unreadable the change gets an ordinary full review, which reads the data. When it is planned, the status and verdict say that the added data was attested by the named check and not read (`metadata reviewed · data attested by <attested_by>, not read`, shortened like a derived path's). Theseus does not run the check. `attested_by` follows the same rules as for `derived_paths`. The brief names the check, the digest covers it in place of the verifier, and the marker and every rule on a recorded validated entry are unchanged. The proof section below applies only to entries with a `verifier`.
 
-Policy validation refuses the whole policy when: an entry has an unknown or missing key; `added` is empty, repeats a pattern, does not end in `.json`, or is absolute, uses `..`, `**` or a negated class, may match `.github/`, a classifier gate path or a code suffix; `reviewed` is empty, longer than 8, repeats a path, holds a pattern, a `.github/` path or a code-suffix path, or a path matched by `added`; an entry has both or neither of `verifier` and `attested_by`; `attested_by` is not one line of non-blank text without surrounding space, up to 200 characters; the `verifier` does not have exactly `workflow` (a `.github/workflows/*.yml` path), `artifact` and `receipt`; or a name repeats one of `derived_paths`. A `reviewed` path may be a classifier gate path: it is then read in full and protected, never unread payload.
+An `attested_by` entry may also declare `derived`: exact `.json` paths that the attesting check regenerates, such as an inventory. They are not read, and are not required to change. Theseus does not confirm that the named check rebuilds or validates them, so list only files the check really covers.
+
+```yaml
+  validated_additions:
+    - name: seed-corpus
+      added:
+        - results-data/bundles/*/*/*/*.json
+      reviewed:                          # read in full, all of which must change
+        - results-data/compliance-classes.json
+      derived:                           # optional, attested_by entries only: 0 to 8 exact .json paths; may change, never read
+        - results-data/corpus-inventory.json
+      attested_by: "results-data"
+```
+
+Policy validation refuses the whole policy when: an entry has an unknown or missing key; `added` is empty, repeats a pattern, does not end in `.json`, or is absolute, uses `..`, `**` or a negated class, may match `.github/`, a classifier gate path or a code suffix; `reviewed` is empty, longer than 8, repeats a path, holds a pattern, a `.github/` path or a code-suffix path, or a path matched by `added`; `derived` (optional, and only with `attested_by`) breaks the same rules as `reviewed`, except that every path must end in `.json`, it may be empty, must not repeat a `reviewed` path and must not match a classifier gate path; an entry has both or neither of `verifier` and `attested_by`; `attested_by` is not one line of non-blank text without surrounding space, up to 200 characters; the `verifier` does not have exactly `workflow` (a `.github/workflows/*.yml` path), `artifact` and `receipt`; or a name repeats one of `derived_paths`. A `reviewed` path may be a classifier gate path: it is then read in full and protected, never unread payload.
 
 A pull request is planned as validated additions only when every one of these holds for one entry and, for a `verifier` entry, the verifier's proof (below) is complete; otherwise it is planned exactly as without the key, which is a full review:
 
-- every changed file is either an `added` file or one of the `reviewed` paths, by both its path and its previous path; nothing else changes, so a code file, a policy or workflow, a rename, a copy or a deletion is a full review;
+- every changed file is either an `added` file, one of the `reviewed` paths or one of the `derived` paths, by both its path and its previous path; nothing else changes, so a code file, a policy or workflow, a rename, a copy or a deletion is a full review;
 - added files are `added`, regular (`100644`), end in `.json`, are not code or `.github/` paths, and match no classifier `gate_paths`, `logic_paths` or `data_paths` and no soundness or machine-read matcher (such a file is protected and is read in full); a modified existing payload file is a full review, because the validation covers additions only;
 - every `reviewed` path is changed (`modified`, regular mode, with a real hunk): a seed that leaves one out is a full review;
-- there is at least one added file, at most 200, each path within the marker's path limit; the file modes could be read and nothing is binary;
+- there is at least one added file, and at most 200 added and changed `derived` files together, each path within the marker's path limit; the file modes could be read and nothing is binary;
 - `derived_paths` is tried first; a change that fits one of its entries keeps its existing behavior.
 
 When the change is validated:
 
+- the `derived` files are the exact paths a regenerating check rebuilds. Each may change or stay unchanged; when it changes it must be `modified` with regular modes, and its hunks are removed from every reviewer-facing diff exactly like added data (they are listed with the added files, counted in the marker's `paths`, never required reads). Policy validation refuses a `derived` path that matches a classifier gate path, and a round is a full review when a changed `derived` file matches a gate, logic or data path or a soundness or machine-read path, exactly as for added files;
 - the `reviewed` files are the required reads, protected, with their real diffs from the trusted `git diff -M` of this head, in `diff.patch` and the inline brief. Only the added data hunks are removed from every reviewer-facing diff; the data files stay listed as changed files, under a heading that says they are validated, not reproduced and not to be opened (for an `attested_by` entry: attested by a project check and not read by this review). A finding on a `reviewed` file stays on that file; a finding on an added file keeps that file, counts, and is posted in the review body; any other finding is counted and posted on the first `reviewed` file;
 - capacity and classifier inputs leave the added files out, and the since-last-review patch drops their hunks;
 - the brief says the added files were validated by a trusted consumer check for this head (for an `attested_by` entry: attested by the named check, which succeeded for this head and which Theseus does not run) and were not reproduced or read, and asks the reviewer to block on a concrete defect in a metadata diff or an inconsistency between the metadata and the changed-file list;
-- for a `verifier` entry the verdict body says `validated, not reproduced · added data not read`, and for an `attested_by` entry `metadata reviewed · data attested by <attested_by>, not read`; the status description always ends in that wording, and when it does not fit, trailing segments are dropped in the same order as for derived paths, never the wording, except that an attested check name is shortened or dropped first (the `metadata reviewed` lead and `not read` always stay);
-- the marker records `derived: {entry, digest, paths}` as for derived paths: `digest` is the sha256 of the canonical entry (kind, name, sorted `added` and `reviewed`, the verifier or `attested_by`), and `paths` are the added files. Every rule that follows a derived record applies: a later round that is not validated, or whose digest differs, reads the recorded paths; a round after DO NOT SHIP or REFUSED is a full review; an owner ruling cannot clear a validated record, which holds for a full review; and local reviews never use validated eligibility.
+- for a `verifier` entry the verdict body says `validated, not reproduced · added data not read`, and for an `attested_by` entry `metadata reviewed · data attested by <attested_by>, not read` (the data includes the changed `derived` files, which are not read either); the status description always ends in that wording, and when it does not fit, trailing segments are dropped in the same order as for derived paths, never the wording, except that an attested check name is shortened or dropped first (the `metadata reviewed` lead and `not read` always stay);
+- the marker records `derived: {entry, digest, paths}` as for derived paths: `digest` is the sha256 of the canonical entry (kind, name, sorted `added` and `reviewed`, sorted `derived` when the entry has any, the verifier or `attested_by`), and `paths` are the added files and the changed `derived` files. Every rule that follows a derived record applies: a later round that is not validated, or whose digest differs, reads the recorded paths; a round after DO NOT SHIP or REFUSED is a full review; an owner ruling cannot clear a validated record, which holds for a full review; and local reviews never use validated eligibility.
 
 ### The proof
 
