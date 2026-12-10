@@ -1684,11 +1684,15 @@ def _choose_reviewer(
     chosen = (
         step.reviewer if not errors and step.kind == selection.REVIEW and len(loaded.attempts) == slot - 1 else None
     )
-    line = f"slot {slot}: {chosen.name if chosen else step.kind} {'; '.join(errors)}".rstrip()
+    decided = chosen is None and step.kind in (selection.PASS, selection.FAIL)
+    head = f"not run; decided {step.kind}" if decided else chosen.name if chosen else step.kind
+    line = f"slot {slot}: {head} {'; '.join(errors)}".rstrip()
     if chosen is not None and step.resolution is not None and step.resolution.substituted:
         line += f" ({step.resolution.nominal} unavailable; running {step.resolution.target})"
     if chosen is None and step.unavailable:
         line += f" (unavailable: {'; '.join(step.reasons)})"
+    elif chosen is None and step.reasons:
+        line += f" ({'; '.join(step.reasons)})"
     return chosen, line, step.resolution if chosen is not None else None
 
 
