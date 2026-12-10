@@ -316,6 +316,8 @@ def _exact_paths(
             raise DerivedError(f"{label} {key} {path!r} must be an exact relative path")
         if _code_path(path):
             raise DerivedError(f"{label} {key} {path!r} may be a code file")
+        if key == "derived" and not path.endswith(".json"):
+            raise DerivedError(f"{label} {key} {path!r} must end in .json")
         if any(glob_match(path, pattern) for pattern in added):
             raise DerivedError(f"{label} {key} {path!r} must not be matched by added")
         if any(fnmatch.fnmatchcase(path, gate) for gate in gate_paths):
@@ -372,7 +374,7 @@ def _validated_fits(
     entry: ValidatedEntry, files: Sequence[ChangedFile], states: Mapping[str, FileState]
 ) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
     reviewed = set(entry.reviewed)
-    attested = set(entry.derived)
+    regenerable = set(entry.derived)
     seen: set[str] = set()
     added: list[str] = []
     regenerated: list[str] = []
@@ -386,7 +388,7 @@ def _validated_fits(
             if item.status != DATA_STATUS or state.old_mode != REGULAR_MODE:
                 return None
             seen.add(item.path)
-        elif item.path in attested:
+        elif item.path in regenerable:
             if item.status != DATA_STATUS or state.old_mode != REGULAR_MODE:
                 return None
             regenerated.append(item.path)

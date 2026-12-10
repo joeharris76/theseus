@@ -1000,6 +1000,8 @@ def test_a_policy_parses_derived_files_and_the_digest_follows_them() -> None:
         [INVENTORY, INVENTORY],
         ["results-data/*.json"],
         ["tools/check.py"],
+        ["Makefile"],
+        ["docs/review-guidance.md"],
         [".github/workflows/x.json"],
         ["results-data/bundles/a.json"],
         ["../x.json"],
@@ -1112,3 +1114,50 @@ def test_the_proof_and_the_attestation_see_only_the_added_files(
     assert plan["derived"]["paths"] == sorted([BUNDLE_A, BUNDLE_B, INVENTORY, LEDGER])
     _plan(Scenario(), _policy(_derived_entry()), tmp_path / "a", monkeypatch, attest=attest, prove=None)
     assert seen == [(BUNDLE_A, BUNDLE_B), (BUNDLE_A, BUNDLE_B)]
+
+
+def test_an_entry_without_derived_keeps_its_pinned_digest() -> None:
+    (entry,) = _policy(_attested_entry()).evidence.validated_additions
+    assert (
+        entry.digest()
+        == derived.ValidatedEntry(entry.name, entry.added, entry.reviewed, None, entry.attested_by, ()).digest()
+    )
+    assert "derived" not in json.dumps(
+        {"kind": "validated", "name": entry.name, "added": sorted(entry.added), "reviewed": sorted(entry.reviewed)}
+    )
+
+
+def _symlinked_derived(scenario: Scenario) -> None:
+    assert scenario.states is not None
+    scenario.states = [
+        protocol.file_state(INVENTORY, None, OLD, ("120000", "3" * 40)) if state.new_path == INVENTORY else state
+        for state in scenario.states
+    ]
+
+
+def _executable_derived(scenario: Scenario) -> None:
+    assert scenario.states is not None
+    scenario.states = [
+        protocol.file_state(LEDGER, None, ("100755", "1" * 40), NEW) if state.new_path == LEDGER else state
+        for state in scenario.states
+    ]
+
+
+@pytest.mark.parametrize("mutate", [_symlinked_derived, _executable_derived])
+def test_a_derived_file_with_an_unusual_mode_is_a_full_review(
+    mutate: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    mutate(scenario)
+    plan = _plan(scenario, _policy(_derived_entry()), tmp_path, monkeypatch, prove=None)
+    assert "derived" not in plan
+
+
+def test_added_and_derived_files_together_are_capped_at_the_derived_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = Scenario()
+    for index in range(derived.DERIVED_PATHS_MAX - 1):
+        scenario.add(ChangedFile(f"results-data/bundles/n{index}.manifest.json", None, 2, 0, status="added"), None)
+    plan = _plan(scenario, _policy(_derived_entry()), tmp_path, monkeypatch, prove=None)
+    assert "derived" not in plan
