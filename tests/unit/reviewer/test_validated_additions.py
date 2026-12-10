@@ -1170,3 +1170,8 @@ def test_added_and_changed_derived_files_together_are_capped_at_the_derived_limi
     _bulk_added(at_limit, derived.DERIVED_PATHS_MAX - 2)
     plan = _plan(at_limit, _policy(_derived_entry()), tmp_path / "at", monkeypatch, prove=None)
     assert len(plan["derived"]["paths"]) == derived.DERIVED_PATHS_MAX
+
+
+def test_an_empty_derived_list_is_refused_on_a_verifier_entry() -> None:
+    with pytest.raises(PolicyError, match="derived is allowed only with attested_by"):
+        _policy(_entry(derived=[]))

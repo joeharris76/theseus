@@ -355,7 +355,7 @@ def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -
                 raise DerivedError(f"{label} added {pattern!r} must end in .json")
         reviewed = _exact_paths(reviewed, "reviewed", label, added, required=True)
         derived_files = _exact_paths(item.get("derived", []), "derived", label, added, gate_paths, required=False)
-        if derived_files and "attested_by" not in item:
+        if "derived" in item and "attested_by" not in item:
             raise DerivedError(f"{label} derived is allowed only with attested_by")
         if overlap := sorted(set(reviewed) & set(derived_files)):
             raise DerivedError(f"{label} derived {overlap[0]!r} must not also be reviewed")
