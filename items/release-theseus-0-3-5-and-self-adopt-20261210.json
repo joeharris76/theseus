@@ -1,0 +1,29 @@
+{
+  "acceptance": [
+    "Independent fresh-context review of the exact final head SHA for gate/workflow changes is completed and recorded (CONTRIBUTING.md).",
+    "pyproject.toml version is 0.3.5, PROVENANCE.md records the v0.3.5 frozen source hash, and the feature PR merges to main with review-gate success and green CI.",
+    "Annotated tag v0.3.5 and GitHub Release publish wheel, retained wheel (byte-identical), sdist, and SHA256SUMS, and both downloaded wheel URLs match the recorded SHA-256 (RELEASING.md).",
+    "joeharris76/theseus repo settings have allow_auto_merge=true, delete_branch_on_merge=true, and classic main branch protection strict=false (owner decision A5).",
+    "joeharris76/theseus promotes .github/theseus-lock.json from 0.3.1 to 0.3.5, switches .github/workflows/omp-pin-bump.yml and adds omp-pin-watch.yml to call the reusable v0.3.5 workflows, and lands omp 19.4.8 cleanly (closing #158 while #162 tracks the confirmed upstream 19.4.9-19.4.11 auth-broker-snapshot.enc bug)."
+  ],
+  "context": "Owner decisions (2026-12-10): A5=enable allow_auto_merge + delete_branch_on_merge on all 4 repos, set theseus strict: false, land 19.4.8 since 19.4.9-19.4.11 fail with a confirmed upstream auth-gateway snapshot-cache staleness bug. Downstream adoption items belong in each consumer repo's own tractable tracker (BenchBox-dev/BenchBox, BenchBox-dev/benchbox-datagen after bootstrap, BenchBox-dev/benchbox-sqlglot) once v0.3.5 is released.",
+  "description": "Release Theseus v0.3.5 containing the OMP pin-bump gate fixes, bundled fixtures, omp-attest CLI, and reusable workflows, then align Theseus repository settings, self-adopt v0.3.5, and land omp 19.4.8.\n\nDecision gate:\n- Downstream consumer rollouts (BenchBox, benchbox-datagen, benchbox-sqlglot, and Mac LaunchAgent/gateway auto-restart) require the published v0.3.5 tag and verified dual wheel URLs before consumer lock PRs can pass promotion provenance checks.\n\nGuardrails:\n- Follow RELEASING.md strictly (no direct pushes to main; release tag only on a merge commit whose PR head passed review-gate from theseus-review[bot]; verify both wheel asset URLs before updating any consumer lock).\n- Follow CONTRIBUTING.md (independent review of exact head SHA for gate/workflow/lock changes).",
+  "links": [
+    "RELEASING.md",
+    "PROVENANCE.md",
+    "pyproject.toml",
+    ".github/theseus-lock.json",
+    ".github/workflows/omp-pin-bump.yml",
+    "docs/repository-settings.md"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:antigravity-client:joe@joe-mac-mini.local:e903824e465a3f7378ccb111",
+      "at": "2026-12-10T13:53:13Z",
+      "client": "antigravity-client",
+      "op": "create",
+      "op_id": "a1b2c3d4e5f60718293a4b5c6d7e8f04",
+      "session_id": "6d086efcabcf4109bda5fe3250ace979"
+    }
+  ]
+}
