@@ -892,6 +892,7 @@ def command_plan(args: argparse.Namespace) -> int:
     if lock_hold is not None:
         plan.update({"decision": HOLD, "decision_reason": lock_hold})
         return _finish_plan(out_dir, plan)
+
     def _validated_subject(added: tuple[str, ...]) -> validated.Subject:
         return validated.Subject(
             repo,

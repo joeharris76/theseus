@@ -472,10 +472,16 @@ def _subject() -> validated.Subject:
     return validated.Subject(REPO, 7, HEAD, "seed", BASE, "develop", BASE, (BUNDLE_A,))
 
 
-def _checks_api(runs: list[dict[str, Any]], head: str = HEAD) -> validated.Api:
+def _checks_api(
+    jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, Any]] | None = None
+) -> validated.Api:
+    listed = [_workflow_run()] if runs is None else runs
+
     def get_json(path: str) -> Any:
-        if path.startswith(f"repos/{REPO}/commits/{HEAD}/check-runs?check_name="):
-            return {"check_runs": runs}
+        if path.startswith(f"repos/{REPO}/actions/runs?head_sha={HEAD}&"):
+            return {"workflow_runs": listed}
+        if path.startswith(f"repos/{REPO}/actions/runs/") and path.endswith("/jobs?filter=latest&per_page=100"):
+            return {"jobs": jobs}
         if path == f"repos/{REPO}/pulls/7":
             return {"head": {"sha": head}}
         raise AssertionError(path)
@@ -483,20 +489,17 @@ def _checks_api(runs: list[dict[str, Any]], head: str = HEAD) -> validated.Api:
     return validated.Api(get_json=get_json)
 
 
+def _workflow_run(**over: Any) -> dict[str, Any]:
+    return {"id": 11, "head_sha": HEAD, "repository": {"full_name": REPO}, **over}
+
+
 def _run(**over: Any) -> dict[str, Any]:
-    return {
-        "name": CHECK,
-        "head_sha": HEAD,
-        "status": "completed",
-        "conclusion": "success",
-        "app": {"slug": "github-actions"},
-        **over,
-    }
+    return {"name": CHECK, "head_sha": HEAD, "status": "completed", "conclusion": "success", **over}
 
 
-def _attest(runs: list[dict[str, Any]], head: str = HEAD) -> Any:
+def _attest(jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, Any]] | None = None) -> Any:
     (entry,) = _policy(_attested_entry()).evidence.validated_additions
-    return validated.attest(entry, _subject(), _checks_api(runs, head))
+    return validated.attest(entry, _subject(), _checks_api(jobs, head, runs))
 
 
 def test_attest_accepts_only_a_completed_successful_check_for_the_head() -> None:
@@ -513,12 +516,18 @@ def test_attest_refuses_a_failure_beside_a_success() -> None:
     assert isinstance(_attest([_run(), _run(conclusion="failure")]), str)
 
 
+@pytest.mark.parametrize("job", [_run(name="Other"), _run(head_sha="f" * 40)])
+def test_attest_ignores_a_job_that_is_not_the_named_job_for_the_head(job: dict[str, Any]) -> None:
+    assert "no workflow job named" in _attest([job])
+    assert "no workflow job named" in _attest([])
+
+
 @pytest.mark.parametrize(
-    "run", [_run(name="Other"), _run(head_sha="f" * 40), _run(app={"slug": "evil"}), _run(app=None)]
+    "run",
+    [_workflow_run(head_sha="f" * 40), _workflow_run(repository={"full_name": "fork/repo"}), _workflow_run(id=True)],
 )
-def test_attest_ignores_a_check_that_is_not_the_named_actions_check_for_the_head(run: dict[str, Any]) -> None:
-    assert "no github-actions check run" in _attest([run])
-    assert isinstance(_attest([]), str)
+def test_attest_ignores_a_workflow_run_for_another_head_or_repository(run: dict[str, Any]) -> None:
+    assert "no workflow job named" in _attest([_run()], runs=[run])
 
 
 def test_attest_refuses_when_the_head_moved_or_the_api_fails() -> None:
