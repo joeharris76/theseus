@@ -453,9 +453,9 @@
     },
     "theseus-owner-ruling-not-carried-to-reraised-finding-20261205": {
       "claim": {
-        "expires_at": "2026-12-10T20:15:43Z",
+        "expires_at": "2026-12-11T14:12:22Z",
         "generation": "00e86b124e024025a7498afc10ab03a8",
-        "renewals": 0,
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:72da41d384acf928f0e2050c"
       },
       "needs": [],
