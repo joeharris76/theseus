@@ -234,15 +234,11 @@ def parse_ruling(text: str) -> adjudication.Adjudication:
 
 def check_ruling(record: Mapping[str, Any] | None, ruling: adjudication.Adjudication) -> None:
     latest = record["history"][-1] if record else None
-    if (
-        latest is None
-        or latest["decision"] != protocol.SHIP_WITH_FIXES
-        or ruling.defect_id not in latest.get("escalated", ())
-    ):
-        raise RecordError(
-            f"{ruling.defect_id} is not escalated to the owner for this patch; an owner adjudication applies only "
-            f"after {protocol.ESCALATION_ROUNDS} dispute re-reviews leave a finding open"
-        )
+    if latest is None:
+        raise RecordError(f"no review of this patch exists for {ruling.defect_id}; there is nothing to adjudicate")
+    problem = protocol.ruling_problem(latest, latest["head_sha"], ruling)
+    if problem:
+        raise RecordError(problem)
 
 
 def load_rebuttals(path: Path) -> dict[str, str]:

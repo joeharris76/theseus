@@ -244,9 +244,17 @@ def _adjudication_plan(
     comment: dict[str, Any],
     record: dict[str, Any] | None = None,
     state: State | None = None,
+    earlier: tuple[dict[str, Any], ...] = (),
+    pull: dict[str, Any] | None = None,
 ) -> tuple[dict[str, str], dict[str, Any], _CommentFake]:
-    fake = _CommentFake(_pull(), TWO_FILES, state, threads=[], diff=TWO_FILE_DIFF)
-    fake.reviews = [_review(record or _escalated_head())]
+    fake = _CommentFake(pull or _pull(), TWO_FILES, state, threads=[], diff=TWO_FILE_DIFF)
+    fake.reviews = [
+        *(
+            _review(item, id=index + 1, submitted_at=f"2026-10-0{index + 1}T10:00:00Z")
+            for index, item in enumerate(earlier)
+        ),
+        _review(record or _escalated_head(), id=len(earlier) + 1, submitted_at=REVIEWED_AT),
+    ]
     fake.comment = comment
     event = {
         "action": "created",
@@ -313,7 +321,7 @@ def test_maintaining_a_finding_closes_its_dispute_and_keeps_it_blocking(
         (_owner_comment(user={"login": "joeharris76", "type": "Bot"}), "bot account"),
         (_owner_comment("Review adjudication: WITHDRAW D1"), "no reason"),
         (_owner_comment("Review adjudication: DISMISS D1 - nope"), "unknown action"),
-        (_owner_comment("Review adjudication: WITHDRAW D9 - not escalated"), "finding not escalated"),
+        (_owner_comment("Review adjudication: WITHDRAW D9 - not open"), "finding not open"),
     ],
 )
 def test_an_invalid_adjudication_is_ignored(
@@ -330,9 +338,10 @@ def test_an_adjudication_for_another_head_is_ignored(monkeypatch: pytest.MonkeyP
     assert "not for the current head" in plan["decision_reason"]
 
 
-def test_an_adjudication_on_an_unescalated_head_is_ignored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_maintain_on_an_unescalated_finding_is_ignored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     plain = _record(TWO_FILE_DIFF, "SHIP_WITH_FIXES", head_sha=HEAD, open_defects=[DEFECT], next_id=2)
-    values, plan, _ = _adjudication_plan(monkeypatch, tmp_path, _owner_comment(), plain)
+    maintain = _owner_comment("Review adjudication: MAINTAIN D1 - the row is still dropped")
+    values, plan, _ = _adjudication_plan(monkeypatch, tmp_path, maintain, plain)
     assert values["decision"] == "skip" and "not escalated" in plan["decision_reason"]
 
 
@@ -488,7 +497,7 @@ def test_the_gate_evaluation_pr_arm_runs_fails_and_names_the_claimed_prior_for_a
         ("Review adjudication: WITHDRAW D9 - nothing", _claimed_head(), "D9 is not an open finding"),
         (RULING, _claimed_head(open_defects=[], next_id=1), "D1 is not an open finding"),
         (
-            RULING,
+            "Review adjudication: MAINTAIN D1 - still dropped",
             _record(TWO_FILE_DIFF, "SHIP_WITH_FIXES", head_sha=HEAD, open_defects=[DEFECT], next_id=2),
             "not escalated",
         ),
@@ -577,3 +586,110 @@ def test_a_reviewer_title_cannot_pose_as_a_claimed_prior() -> None:
 
     entry = protocol.defect_entry("D3", Finding("High", CHECKER, 2, "(claimed High) Drops a row", "detail"))
     assert not entry["title"].startswith(protocol.CLAIMED_TITLE_PREFIX)
+
+
+OLD_HEAD_A = "a" * 40
+D10 = {**DEFECT, "id": "D10", "title": "Drops a row again"}
+REASON_D10 = "the helper keeps the row, see pkg/kept.py:12"
+
+
+def _withdrawn_on_head_a() -> tuple[dict[str, Any], ...]:
+    first = _record(TWO_FILE_DIFF, "SHIP_WITH_FIXES", head_sha=OLD_HEAD_A, open_defects=[DEFECT], next_id=2)
+    ruled = _record(
+        TWO_FILE_DIFF,
+        "SHIP",
+        head_sha=OLD_HEAD_A,
+        kind="carry",
+        carried=True,
+        adjudicated=[{"id": "D1", "action": "WITHDRAW"}],
+        next_id=2,
+    )
+    return first, ruled
+
+
+def _reraised_on_head_b(**over: Any) -> dict[str, Any]:
+    return _record(
+        TWO_FILE_DIFF,
+        "SHIP_WITH_FIXES",
+        **{"head_sha": HEAD, "open_defects": [D10], "next_id": 11, "round": 2, "kind": "follow-up", **over},
+    )
+
+
+def test_an_owner_withdrawal_clears_a_finding_re_raised_under_a_new_id_without_a_dispute_round(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    comment = _owner_comment(f"Review adjudication: WITHDRAW D10 - {REASON_D10}")
+    values, plan, _ = _adjudication_plan(
+        monkeypatch, tmp_path, comment, _reraised_on_head_b(), earlier=_withdrawn_on_head_a()
+    )
+    assert values["decision"] == "carry" and values["post"] == "true"
+    assert plan["chain"] == [] and plan["protocol"]["kind"] == "carry" and plan["protocol"]["forced"] is False
+    final, record = _finalized(plan)
+    assert final.state == "success" and record["decision"] == "SHIP" and record["open_defects"] == []
+    assert record["adjudicated"] == [{"id": "D10", "action": "WITHDRAW"}]
+    assert f"**Owner ruling:** WITHDRAW D10 - {REASON_D10}" in final.review["body"]
+    assert final.review["body"].startswith("### ✅ SHIP · owner ruling: WITHDRAW D10")
+
+
+def test_an_owner_withdrawal_of_a_finding_in_a_forced_round_needs_no_escalation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    values, plan, _ = _adjudication_plan(
+        monkeypatch,
+        tmp_path,
+        _owner_comment(f"Review adjudication: WITHDRAW D10 - {REASON_D10}"),
+        _reraised_on_head_b(forced=True, disputed=["D10"]),
+        state=_exhausted(),
+    )
+    assert values["decision"] == "carry" and plan["adjudication"]["id"] == "D10"
+
+
+def test_a_withdrawal_after_the_owner_ruled_another_head_still_needs_the_latest_head(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    comment = _owner_comment(f"Review adjudication: WITHDRAW D10 - {REASON_D10}")
+    values, plan, _ = _adjudication_plan(
+        monkeypatch, tmp_path, comment, _reraised_on_head_b(head_sha="b" * 40), earlier=_withdrawn_on_head_a()
+    )
+    assert values["decision"] == "skip" and "not for the current head" in plan["decision_reason"]
+
+
+def test_a_withdrawal_under_a_non_blocking_decision_is_ignored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    record = _record(TWO_FILE_DIFF, "DO_NOT_SHIP", head_sha=HEAD, open_defects=[D10], next_id=11)
+    comment = _owner_comment(f"Review adjudication: WITHDRAW D10 - {REASON_D10}")
+    values, plan, _ = _adjudication_plan(monkeypatch, tmp_path, comment, record)
+    assert values["decision"] == "skip" and "not open under a blocking decision" in plan["decision_reason"]
+
+
+def test_a_withdrawal_on_a_closed_pull_request_is_ignored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    comment = _owner_comment(f"Review adjudication: WITHDRAW D10 - {REASON_D10}")
+    values, plan, _ = _adjudication_plan(
+        monkeypatch, tmp_path, comment, _reraised_on_head_b(), pull=_pull(state="closed")
+    )
+    assert values["decision"] == "skip" and values["post"] == "false" and "not open" in plan["decision_reason"]
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        _owner_comment(f"Review adjudication: WITHDRAW D10 - {REASON_D10}", user={"login": "author", "type": "User"}),
+        _owner_comment(f"Review adjudication: WITHDRAW D10 - {REASON_D10}", updated_at="2026-10-09T11:00:00Z"),
+    ],
+)
+def test_a_withdrawal_from_the_author_or_an_edited_comment_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, comment: dict[str, Any]
+) -> None:
+    values, plan, _ = _adjudication_plan(monkeypatch, tmp_path, comment, _reraised_on_head_b())
+    assert values["decision"] == "skip" and values["post"] == "false" and plan["protocol"] is None
+
+
+def test_a_direct_owner_withdrawal_settles_a_review_promotion_hold(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    staged = {**DEFECT, "file": ".review-promotion/new/src/theseus_reviewer/cli.py"}
+    held = _record(TWO_FILE_DIFF, "SHIP_WITH_FIXES", head_sha=HEAD, open_defects=[staged], next_id=2)
+    assert protocol.unsettled_retired_findings([held]) == ["c1-D1"]
+    values, plan, _ = _adjudication_plan(monkeypatch, tmp_path, _owner_comment(), held)
+    assert values["decision"] == "carry"
+    _, ruled = _finalized(plan)
+    assert protocol.unsettled_retired_findings([held, ruled]) == []

@@ -160,15 +160,18 @@ def test_a_second_maintain_escalates_and_an_adjudication_records_the_instruction
     assert item["rebuttals"] == [protocol.dispute_claim(REBUTTAL), protocol.dispute_claim(SECOND)]
 
 
-def test_an_adjudication_needs_an_escalated_finding_and_the_grammar() -> None:
+def test_a_maintain_needs_an_escalated_finding_and_every_adjudication_needs_the_grammar() -> None:
     record = _first(_defect(1))
 
+    findings.check_ruling(record, findings.parse_ruling("WITHDRAW D1 - owner"))
     with pytest.raises(findings.RecordError, match="not escalated"):
-        findings.check_ruling(record, findings.parse_ruling("WITHDRAW D1 - owner"))
+        findings.check_ruling(record, findings.parse_ruling("MAINTAIN D1 - owner"))
+    with pytest.raises(findings.RecordError, match="D2 is not an open finding"):
+        findings.check_ruling(record, findings.parse_ruling("WITHDRAW D2 - owner"))
     with pytest.raises(findings.RecordError, match="must read"):
         findings.parse_ruling("withdraw it")
-    with pytest.raises(findings.RecordError, match="not escalated"):
-        findings.check_ruling(None, findings.parse_ruling("MAINTAIN D1 - owner"))
+    with pytest.raises(findings.RecordError, match="no review of this patch"):
+        findings.check_ruling(None, findings.parse_ruling("WITHDRAW D1 - owner"))
 
 
 def test_rebuttals_are_keyed_open_and_marked_and_a_recorded_one_is_skipped() -> None:
