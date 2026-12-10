@@ -183,14 +183,45 @@ def test_a_real_character_on_an_uncited_line_keeps_the_claim(repo: tuple[Path, s
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
-@pytest.mark.parametrize("title", ["Invisible spaces in the key", "Hidden characters trailing"])
-def test_a_whitespace_claim_is_judged_by_the_normal_rules_when_ascii_cannot_hold_it(
-    repo: tuple[Path, str], title: str
+def test_a_wrapped_sentence_quoted_by_its_first_line_does_not_bind(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(
+        "# Bar\n\nCorpus bundles carry no corpus note on resource fields\nunless the field is an expected answer.\n",
+        encoding="utf-8",
+    )
+    _git(root, "commit", "-qam", "wrapped")
+    base = _git(root, "rev-parse", "HEAD")
+    first = "Corpus bundles carry no corpus note on resource fields"
+    whole = f"{first} unless the field is an expected answer."
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", first))), root, base, RECORDS).defects != ()
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", whole))), root, base, RECORDS).defects == ()
+
+
+@pytest.mark.parametrize(
+    "content",
+    ['{"answer": "x\\u200b"}\n', "SELECT CHR(8203);\n", "SELECT U&'\\200B';\n", "<p>a&ZeroWidthSpace;b</p>\n"],
+)
+def test_an_ascii_file_that_can_encode_an_invisible_character_keeps_the_claim(
+    repo: tuple[Path, str], content: str
 ) -> None:
     root, base = repo
-    claim = _flagged(title, detail="The key has trailing spaces.")
-    kept = withhold(_verdict(claim), root, base, verify_invisible=True).defects
-    assert (kept == (claim,)) == (title == "Invisible spaces in the key")
+    (root / "enc.txt").write_text(content, encoding="utf-8")
+    claim = _flagged("Invalid invisible character", file="enc.txt", line=1)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+@pytest.mark.parametrize(
+    ("title", "detail"),
+    [
+        ("Hidden controls skip result comparison", "The flag has no documentation."),
+        ("Hidden characters in the key", "Line 12 has a trailing space so the match fails."),
+        ("Invisible character before the key", "The row has a tab where a comma belongs."),
+    ],
+)
+def test_figurative_and_whitespace_claims_are_kept(repo: tuple[Path, str], title: str, detail: str) -> None:
+    root, base = repo
+    claim = _flagged(title, detail=detail)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
 def test_a_fragment_of_a_sentence_does_not_settle_a_finding(repo: tuple[Path, str]) -> None:

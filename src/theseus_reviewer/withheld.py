@@ -16,11 +16,13 @@ MIN_SHARED_WORDS = 3
 NOTE_BUDGET = 3000
 MAX_NOTE = 240
 INVISIBLE_CLAIM = re.compile(
-    r"\b(?:(?:invisible|non[- ]?printing|unprintable|hidden|bidi(?:rectional)?)\s+(?:unicode\s+)?"
-    r"(?:characters?|chars?|joiners?|code ?points?|controls?)"
+    r"\b(?:(?:invisible|non[- ]?printing|unprintable|hidden)\s+(?:unicode\s+)?(?:characters?|chars?|joiners?|code ?points?)"
+    r"|(?:bidi(?:rectional)?|non[- ]?printing|unprintable)\s+(?:unicode\s+)?controls?"
     r"|zero[- ]?width\s+(?:unicode\s+)?(?:characters?|chars?|spaces?|joiners?|code ?points?))\b",
     re.IGNORECASE,
 )
+WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
+ENCODABLE = re.compile(rb"\\[uUxXN0-7]|&#|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|U&'|CHR\s*\(|NCHAR\s*\(", re.I)
 PRESENCE = re.compile(
     r"\b(?:invalid|contains?|containing|has|have|found|unexpected|stray|embedded|present|includes?)\b", re.I
 )
@@ -28,7 +30,8 @@ HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+_STATEMENT_START = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>)")
 _LEADING_MARKS = re.compile(r"^[\s>*#+\-]*(?:\d+[.)]\s+)?")
 _TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
 STOPWORDS = frozenset(
@@ -50,8 +53,24 @@ def _significant(text: str) -> frozenset[str]:
     return frozenset(_SIGNIFICANT.findall(text.casefold())) - STOPWORDS
 
 
+def _paragraphs(text: str) -> list[str]:
+    paragraphs: list[str] = []
+    current = ""
+    for line in text.splitlines():
+        if not line.strip() or _STATEMENT_START.match(line):
+            paragraphs.append(current)
+            current = line if line.strip() else ""
+        else:
+            current = f"{current} {line.strip()}" if current else line
+    return [*paragraphs, current]
+
+
 def _statements(text: str) -> str:
-    parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", part))) for part in _SENTENCE_END.split(text))
+    parts = (
+        _TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", sentence)))
+        for paragraph in _paragraphs(text)
+        for sentence in _SENTENCE_END.split(paragraph)
+    )
     return "\n" + "\n".join(part for part in parts if part) + "\n"
 
 
@@ -84,7 +103,11 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
     if not target.is_relative_to(root) or not target.is_file() or target.stat().st_size > MAX_SCANNED_BYTES:
         return False
     data = target.read_bytes()
-    return _PRINTABLE_ASCII.issuperset(data) and (finding.end_line or finding.line) <= data.count(b"\n") + 1
+    return (
+        _PRINTABLE_ASCII.issuperset(data)
+        and ENCODABLE.search(data) is None
+        and (finding.end_line or finding.line) <= data.count(b"\n") + 1
+    )
 
 
 def _recorded_decision(workspace: Path, base_sha: str, records: frozenset[str]) -> Reason:
@@ -119,12 +142,13 @@ def _absent_invisible_character(workspace: Path) -> Reason:
             or INVISIBLE_CLAIM.search(finding.title) is None
             or PRESENCE.search(text) is None
             or ESCAPE_NAMED.search(text)
+            or WHITESPACE_CLAIM.search(text)
             or HANDLING.search(text)
         ):
             return None
         if not _printable_ascii_file(workspace, finding):
             return None
-        return "its file holds only printable ASCII, so it contains no invisible character"
+        return "its file holds only printable ASCII with no escape that could encode one, so it contains no invisible character"
 
     return reason
 
