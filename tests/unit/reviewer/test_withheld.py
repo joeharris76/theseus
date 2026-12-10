@@ -663,3 +663,16 @@ def test_a_long_record_path_cannot_push_the_finding_out_of_its_note(repo: tuple[
     claimed = _flagged("Corpus note missing", settled_by=(long, DECISION))
     verdict = withhold(_verdict(claimed), root, base, (long,))
     assert "ascii.py:2" in verdict.summary and "Corpus note missing" in verdict.summary
+
+
+@pytest.mark.parametrize("code", ["```\n# example\n```", "    # example"])
+def test_a_hash_line_in_code_does_not_split_a_negating_section(repo: tuple[Path, str], code: str) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(
+        f"# Bar\n\n## Never acceptable\n\nEverything below always blocks:\n\n{code}\n\n{DECISION}\n",
+        encoding="utf-8",
+    )
+    _git(root, "commit", "-qam", "code")
+    base = _git(root, "rev-parse", "HEAD")
+    claimed = _flagged(settled_by=("docs/bar.md", DECISION))
+    assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)

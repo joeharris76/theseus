@@ -33,7 +33,8 @@ HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov
 ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
-_HEADING = re.compile(r"^\s*(#{1,6})(?:\s|$)")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
+_FENCE = re.compile(r"^ {0,3}(?:```|~~~)")
 _TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
 STOPWORDS = frozenset(
     "that this these those with from have must should would could will shall when then than into onto upon over "
@@ -56,8 +57,11 @@ def _significant(text: str) -> frozenset[str]:
 
 def _outline(text: str) -> list[tuple[int, str, list[str]]]:
     nodes: list[tuple[int, str, list[str]]] = [(0, "", [])]
+    fenced = False
     for line in text.splitlines():
-        match = _HEADING.match(line)
+        if _FENCE.match(line):
+            fenced = not fenced
+        match = None if fenced else _HEADING.match(line)
         if match:
             nodes.append((len(match.group(1)), line, []))
         else:
