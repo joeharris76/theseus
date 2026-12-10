@@ -892,6 +892,19 @@ def command_plan(args: argparse.Namespace) -> int:
     if lock_hold is not None:
         plan.update({"decision": HOLD, "decision_reason": lock_hold})
         return _finish_plan(out_dir, plan)
+
+    def _validated_subject(added: tuple[str, ...]) -> validated.Subject:
+        return validated.Subject(
+            repo,
+            pr,
+            plan["head_sha"],
+            pull["head"]["ref"],
+            plan["base_sha"],
+            plan["base_ref"],
+            merge_base,
+            added,
+        )
+
     return plan_decision(
         plan,
         policy,
@@ -916,19 +929,8 @@ def command_plan(args: argparse.Namespace) -> int:
             title=pull.get("title") or "",
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
-            prove=lambda entry, added: validated.prove(
-                entry,
-                validated.Subject(
-                    repo,
-                    pr,
-                    plan["head_sha"],
-                    pull["head"]["ref"],
-                    plan["base_sha"],
-                    plan["base_ref"],
-                    merge_base,
-                    added,
-                ),
-            ),
+            prove=lambda entry, added: validated.prove(entry, _validated_subject(added)),
+            attest=lambda entry, added: validated.attest(entry, _validated_subject(added)),
         ),
         matchers,
     )
@@ -959,6 +961,7 @@ class RoundInputs:
     description: str | None = None
     allow_derived: bool = True
     prove: Callable[[derived.ValidatedEntry, tuple[str, ...]], dict[str, Any] | str] | None = None
+    attest: Callable[[derived.ValidatedEntry, tuple[str, ...]], bool | str] | None = None
 
 
 def _git_show_text(root: Path, ref: str, path: str) -> str:
@@ -1048,7 +1051,13 @@ def _derived_eligibility(
         policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
     ):
         if candidate.entry.verifier is None:
-            return candidate
+            if inputs.attest is None:
+                continue
+            attested = inputs.attest(candidate.entry, candidate.paths)
+            if attested is True:
+                return candidate
+            print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {attested}", file=sys.stderr)
+            continue
         if inputs.prove is None:
             continue
         proof = inputs.prove(candidate.entry, candidate.paths)

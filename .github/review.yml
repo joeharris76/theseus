@@ -8,6 +8,7 @@ findings_delivery: review
 bot_login: theseus-review
 consumer:
   gated_base: main
+  review_guidance: .github/review-guidance.md
   attesters:
     - joeharris76
   soundness_manifest: .github/soundness-paths.txt
@@ -121,6 +122,7 @@ classifier:
     - tests/integration/*
     - .github/review.yml
     - .github/review-omp-config.yml
+    - .github/review-guidance.md
     - .github/theseus-lock.json
     - .github/soundness-paths.txt
     - tests/unit/test_theseus_pin.py
