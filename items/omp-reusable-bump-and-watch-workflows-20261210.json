@@ -6,7 +6,7 @@
     "docs/consumer-policy.md, docs/hosted-workflows.md, and docs/repository-settings.md document deterministic pin-only clearance, config-bound attestation, bundled fixtures, omp-attest, and the reusable omp-bump/omp-watch callers.",
     "uv run -- ruff check ., uv run -- ruff format --check ., and uv run -- pytest pass."
   ],
-  "context": "Owner decisions (2026-12-10): A2=deterministic pin-only gate clearance (dispatch_review_verdict defaults to false); A3=hybrid CI triggering (dispatch consumer CI via workflow_dispatch with GITHUB_TOKEN now + optional pr_token secret for future App/PAT native triggers and auto-arming); A4=keep daily GH cron as fallback alongside Mac LaunchAgent poller.",
+  "context": "Owner decisions (2026-12-10): A2=deterministic pin-only gate clearance (dispatch_review_verdict defaults to false); A3=hybrid CI triggering (dispatch consumer CI via workflow_dispatch with GITHUB_TOKEN now + optional pr_token secret for future App/PAT native triggers and auto-arming); A4=keep daily GH cron as fallback alongside Mac LaunchAgent poller.\n\nL2 review refinement: when opening or refreshing a PR with GITHUB_TOKEN (where pull_request_target is suppressed), reusable omp-bump.yml must also dispatch review-gate.yml (input gate_workflow, default review-gate.yml) so the initial gate status posts immediately alongside consumer CI workflows.",
   "description": "Provide reusable, consumer-agnostic omp-bump and omp-watch workflows in Theseus so all 4 consumer repos share one tested maintenance pipeline without drift.\n\nProblem:\n1. Theseus and BenchBox hand-copied omp-pin-bump.yml and already drifted (Theseus lacks refresh/no-auto-merge guard; BenchBox never dispatches CI so core never starts on bot PRs; both abort if base moves during the ~1.8GB download; neither escalates stalled green bump PRs).\n2. benchbox-datagen and benchbox-sqlglot have neither omp-pin-bump nor omp-pin-watch.\n\nGuardrails:\n- Strictly adhere to docs/decisions/0001-separation-of-concerns.md: zero consumer names or hardcoded CI job names; consumer callers pass their own workflow names via dispatch_workflows.\n- Keep candidate execution isolated in a contents: read job; write token lives only in the PR opener job which re-verifies pin-only diff before pushing.\n- Pin every GitHub Action to a 40-hex commit SHA with trailing tag comment (CONTRIBUTING.md).",
   "links": [
     ".github/workflows/omp-pin-bump.yml",
@@ -23,6 +23,14 @@
       "client": "antigravity-client",
       "op": "create",
       "op_id": "a1b2c3d4e5f60718293a4b5c6d7e8f03",
+      "session_id": "6d086efcabcf4109bda5fe3250ace979"
+    },
+    {
+      "actor": "mcp:antigravity-client:joe@joe-mac-mini.local:e903824e465a3f7378ccb111",
+      "at": "2026-12-10T13:54:05Z",
+      "client": "antigravity-client",
+      "op": "update",
+      "op_id": "a1b2c3d4e5f60718293a4b5c6d7e8f06",
       "session_id": "6d086efcabcf4109bda5fe3250ace979"
     }
   ]
