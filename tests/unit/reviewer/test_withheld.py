@@ -10,7 +10,7 @@ import pytest
 from conftest import ALPHA_POLICY
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.policy import PolicyError, parse_policy
-from theseus_reviewer.verdict import Finding, Verdict, _finding, validate
+from theseus_reviewer.verdict import Finding, Verdict, _finding, mentions_of, validate
 from theseus_reviewer.withheld import withhold as _withhold
 
 pytestmark = [pytest.mark.unit, pytest.mark.fast]
@@ -58,7 +58,7 @@ def withhold(
 def _flagged(
     title: str = "title", file: str = "ascii.py", line: int = 2, detail: str = ON_TOPIC, **extra: Any
 ) -> Finding:
-    return Finding("Medium", file, line, title, detail, **extra)
+    return Finding("Medium", file, line, title, detail, mentions=mentions_of(detail), **extra)
 
 
 def _verdict(*defects: Finding, decision: str = "SHIP_WITH_FIXES") -> Verdict:
@@ -610,3 +610,19 @@ def test_naming_the_token_without_its_at_keeps_the_finding(repo: tuple[Path, str
     root, base = repo
     claim = _flagged("Invalid invisible character", detail="The cache of downloaded names has a zero-width joiner.")
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+def test_a_claim_written_by_the_reviewer_is_matched_after_sanitizing(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    raw = {
+        "severity": "Medium",
+        "file": "ascii.py",
+        "line": 2,
+        "title": "Invalid invisible character",
+        "detail": "The @cache line has an invalid invisible character.",
+    }
+    claim = _finding(raw)
+    assert "@" not in claim.detail and claim.mentions == frozenset({"cache"})
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
+    bare = _finding({**raw, "detail": "The cache line has an invalid invisible character."})
+    assert withhold(_verdict(bare), root, base, verify_invisible=True).defects == (bare,)

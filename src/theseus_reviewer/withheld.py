@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, display_path, sanitize
+from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, display_path, mentions_of, sanitize
 
 MAX_RECORD_BYTES = 262144
 MAX_SCANNED_BYTES = 4 * 1024 * 1024
@@ -26,7 +26,6 @@ ENCODABLE = re.compile(
     re.IGNORECASE,
 )
 MENTION_MARK = re.compile(rb"@[^@\s]")
-MENTION_TOKEN = re.compile(r"@([^@\s]+)")
 PRESENCE = re.compile(
     r"\b(?:invalid|contains?|containing|has|have|found|unexpected|stray|embedded|present|includes?)\b", re.I
 )
@@ -115,10 +114,8 @@ def _head_text(workspace: Path, path: str) -> str | None:
         return None
 
 
-def _names_a_mention(cited: list[bytes], text: str) -> bool:
-    lowered = text.casefold()
-    tokens = {token.casefold() for line in cited for token in MENTION_TOKEN.findall(line.decode("ascii"))}
-    return any(f"@{token}" in lowered for token in tokens)
+def _names_a_mention(cited: list[bytes], mentions: frozenset[str]) -> bool:
+    return any(token in mentions for line in cited for token in mentions_of(line.decode("ascii")))
 
 
 def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
@@ -143,7 +140,7 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
         and ENCODABLE.search(data) is None
         and (finding.end_line or finding.line) <= len(lines)
         and all(MENTION_MARK.search(line) for line in cited)
-        and _names_a_mention(cited, f"{finding.title} {finding.detail}")
+        and _names_a_mention(cited, finding.mentions)
     )
 
 

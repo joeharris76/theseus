@@ -86,6 +86,7 @@ _MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _URL = re.compile(r"(?i)\b(?:https?|ftp|file|data|javascript):[^\s<>()]+|\bwww\.[^\s<>()]+")
 _MENTION = re.compile(r"(?<![A-Za-z0-9_`])@+(?=[A-Za-z0-9])")
 _LINE_BREAK = re.compile(r"[\r\n\t]")
+_AT_TOKEN = re.compile(r"@([A-Za-z0-9_][A-Za-z0-9_.]*)")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _COMMENT_OPEN = re.compile(r"<\s*!\s*-\s*-")
 _COMMENT_CLOSE = re.compile(r"-\s*-\s*>")
@@ -108,6 +109,7 @@ class Finding:
     origin: str = "introduced"
     replacement: str | None = None
     settled_by: tuple[str, str] | None = None
+    mentions: frozenset[str] = frozenset()
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -171,6 +173,10 @@ class Verdict:
             "prior_defects": [prior.to_json() for prior in self.prior_defects],
             "defect_count": self.listed,
         }
+
+
+def mentions_of(text: str) -> frozenset[str]:
+    return frozenset(token.casefold() for token in _AT_TOKEN.findall(text))
 
 
 def display_path(path: str) -> str:
@@ -395,6 +401,7 @@ def _finding(data: Any) -> Finding:
         origin,
         replacement,
         _settled_by(data.get("settled_by")),
+        mentions_of(f"{title} {detail}"),
     )
 
 
