@@ -545,3 +545,15 @@ def test_the_judge_passes_the_plan_records_to_the_withholding_step(
     )
     assert seen["records"] == {"docs/bar.md": "text"}
     assert seen["kwargs"] == {"verify_invisible": True}
+
+
+def test_a_lead_in_paragraph_does_not_bind_without_its_list(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(
+        "Corpus notes on resource fields are optional in these cases:\n- only compact bundles qualify.\n",
+        encoding="utf-8",
+    )
+    _git(root, "commit", "-qam", "lead-in")
+    base = _git(root, "rev-parse", "HEAD")
+    quote = "Corpus notes on resource fields are optional in these cases:"
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", quote))), root, base, RECORDS).defects != ()

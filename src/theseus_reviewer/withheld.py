@@ -81,7 +81,8 @@ def _units(text: str) -> list[str]:
 
 
 def _statements(text: str) -> str:
-    parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", unit))) for unit in _units(text))
+    units = (unit for unit in _units(text) if not unit.rstrip().endswith(":"))
+    parts = (_TRAILING_MARKS.sub("", _words(_LEADING_MARKS.sub("", unit))) for unit in units)
     return "\n" + "\n".join(part for part in parts if part) + "\n"
 
 
