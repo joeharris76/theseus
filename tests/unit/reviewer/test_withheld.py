@@ -589,3 +589,24 @@ def test_a_list_item_under_a_negating_lead_in_does_not_bind_alone(repo: tuple[Pa
     assert withhold(_verdict(alone), root, base, RECORDS).defects == (alone,)
     with_lead = _flagged(detail=detail, settled_by=("docs/bar.md", f"{lead}\n{item}\n- Wrong note wording."))
     assert withhold(_verdict(with_lead), root, base, RECORDS).defects == ()
+
+
+@pytest.mark.parametrize("gap", ["\n\n", "\n"])
+def test_a_later_item_of_a_loose_list_does_not_bind_alone(repo: tuple[Path, str], gap: str) -> None:
+    root, base = repo
+    lead = "These corpus note wordings are never acceptable and always block:"
+    (root / "docs" / "bar.md").write_text(
+        f"{lead}\n\n\n- Wrong note wording first.{gap}- Omitting the corpus note on resource fields.\n",
+        encoding="utf-8",
+    )
+    _git(root, "commit", "-qam", "loose")
+    base = _git(root, "rev-parse", "HEAD")
+    detail = "Omitting the corpus note on resource fields is acceptable wording."
+    alone = _flagged(detail=detail, settled_by=("docs/bar.md", "- Omitting the corpus note on resource fields."))
+    assert withhold(_verdict(alone), root, base, RECORDS).defects == (alone,)
+
+
+def test_naming_the_token_without_its_at_keeps_the_finding(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    claim = _flagged("Invalid invisible character", detail="The cache of downloaded names has a zero-width joiner.")
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)

@@ -88,11 +88,12 @@ def _joined(units: list[str]) -> list[str]:
         unit = units[index]
         index += 1
         if unit.rstrip().endswith(":"):
-            ahead = index + 1 if index < len(units) and not units[index] and index + 1 < len(units) else index
-            while ahead < len(units) and _MARKER.match(units[ahead]):
-                unit = f"{unit} {units[ahead]}"
+            ahead = index
+            while ahead < len(units) and (not units[ahead] or _MARKER.match(units[ahead])):
+                if units[ahead]:
+                    unit = f"{unit} {units[ahead]}"
                 ahead += 1
-                index = ahead
+            index = ahead
         joined.append(unit)
     return joined
 
@@ -117,7 +118,7 @@ def _head_text(workspace: Path, path: str) -> str | None:
 def _names_a_mention(cited: list[bytes], text: str) -> bool:
     lowered = text.casefold()
     tokens = {token.casefold() for line in cited for token in MENTION_TOKEN.findall(line.decode("ascii"))}
-    return any(token in lowered for token in tokens)
+    return any(f"@{token}" in lowered for token in tokens)
 
 
 def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
