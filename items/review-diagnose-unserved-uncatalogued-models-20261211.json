@@ -3,7 +3,7 @@
     "A run whose overlay names an unserved or uncatalogued follower prints that model by name",
     "Ships in a normal Theseus release with tests"
   ],
-  "context": "Guardrails: commit as Joe Harris <joeharris76@gmail.com>, no agent trailers; stage explicit paths; never force-push or bypass a gate; never print a token or secret; omp 19.4.9 is red, never pin it; post an omp candidate check line only if it reports result=releasable; an owner adjudication is 'Review adjudication: WITHDRAW D<n> - <reason>' with reason <=200 chars, posted only per the recorded owner decision; resolve the threads of fixed or withdrawn findings before merging.",
+  "context": "Guardrails: commit as Joe Harris <joeharris76@gmail.com>, no agent trailers; stage explicit paths; never force-push or bypass a gate; never print a token or secret; omp 19.4.9 is red, never pin it; post an omp candidate check line only if it reports result=releasable; an owner adjudication is 'Review adjudication: WITHDRAW D<n> - <reason>' with reason <=200 chars, posted only per the recorded owner decision; resolve the threads of fixed or withdrawn findings before merging.\n\nBlocked: owner decision 2026-12-11 filed this for the next normal Theseus release, not built now. Unblock when that release is planned.",
   "description": "A follower model a consumer configures but the gateway does not serve, or that its pinned omp catalog lacks, is dropped silently (datagen's GPT-6.2 fallbacks on omp 18.20.0). In driver.health report configured models of served providers missing from the served list; in _record_capacity print followers missing from the catalog. Owner decision 2026-12-11: file for the next normal release; do not build now.",
   "sessions": [
     {
@@ -12,6 +12,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "6fc4cee3323548d0afe546cb73c2eae1",
+      "session_id": "878092c31f4a4a19a53d3962e8aa36bd"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:72da41d384acf928f0e2050c",
+      "at": "2026-12-11T17:59:45Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "b17cda242925450f917a722563d007ea",
       "session_id": "878092c31f4a4a19a53d3962e8aa36bd"
     }
   ]

@@ -361,7 +361,7 @@
       "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "open",
+      "status": "blocked",
       "title": "Report configured models that are not served or not in the omp catalog"
     },
     "review-large-passive-payloads": {
