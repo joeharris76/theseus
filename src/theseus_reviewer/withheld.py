@@ -21,8 +21,8 @@ INVISIBLE_CLAIM = re.compile(
 )
 WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
 ENCODABLE = re.compile(
-    rb"\\|&#|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
-    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode|lookup|fromhex|unichr|bytes|bytearray|struct|codecs|encode|from_bytes|ord|char\w*|normalize|format)\b|\b0x[0-9A-Fa-f]{2}",
+    rb"\\|&#|%c|:c\}|\b\d{3,}\b|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
+    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode|lookup|fromhex|unichr|bytes|bytearray|struct|codecs|encode|from_bytes|ord|char\w*|normalize|format|rune)\b|\b0x[0-9A-Fa-f]{2}",
     re.IGNORECASE,
 )
 MENTION_MARK = re.compile(rb"@[^@\s]")

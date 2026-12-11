@@ -680,7 +680,19 @@ def test_a_hash_line_in_code_does_not_split_a_negating_section(repo: tuple[Path,
     assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)
 
 
-@pytest.mark.parametrize("call", ["unichr(8203)", "bytes([226, 128, 139])", "struct.pack(x)", "int.from_bytes(x)"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        "unichr(8203)",
+        "bytes([226, 128, 139])",
+        "struct.pack(x)",
+        "int.from_bytes(x)",
+        '"%c" % 8203',
+        'f"{8203:c}"',
+        "string(rune(8203))",
+        "x = 8203",
+    ],
+)
 def test_decimal_code_point_builders_keep_the_claim(repo: tuple[Path, str], call: str) -> None:
     root, base = repo
     (root / "enc.py").write_text(f"@cache\n{call}\n", encoding="utf-8")
