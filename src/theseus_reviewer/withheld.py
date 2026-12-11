@@ -195,8 +195,8 @@ def withhold(
     for finding in verdict.defects:
         reasons = [reason for check in checks if (reason := check(finding)) is not None]
         label = f"Withheld, {reasons[0]}: " if reasons else ""
-        tail = f"{display_path(finding.file)[-80:]}:{finding.line} {finding.title!r}"
-        note = sanitize(f"{label}{tail[: max(MAX_NOTE - len(label), 0)]}.", 2 * MAX_NOTE)
+        tail = f"line {finding.line} {finding.title[:80]!r} in {display_path(finding.file)[-60:]}"
+        note = sanitize(f"{label}{tail}.", 4 * MAX_NOTE)
         if reasons and used + len(note) + 1 <= NOTE_BUDGET:
             notes.append(note)
             used += len(note) + 1

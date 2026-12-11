@@ -666,7 +666,7 @@ def test_a_long_record_path_cannot_push_the_finding_out_of_its_note(repo: tuple[
     base = _git(root, "rev-parse", "HEAD")
     claimed = _flagged("Corpus note missing", settled_by=(long, DECISION))
     verdict = withhold(_verdict(claimed), root, base, (long,))
-    assert "ascii.py:2" in verdict.summary and "Corpus note missing" in verdict.summary
+    assert "line 2 'Corpus note missing'" in verdict.summary and "ascii.py" in verdict.summary
 
 
 @pytest.mark.parametrize("code", ["```\n# example\n```", "    # example", "````md\n```sh\n# example\n```\n````"])
@@ -713,4 +713,4 @@ def test_the_note_names_the_cited_heading_and_survives_a_long_file_name(repo: tu
     base = _git(root, "rev-parse", "HEAD")
     claimed = _flagged("Corpus note missing", file=long, settled_by=("docs/bar.md", f"## Not accepted\n{DECISION}"))
     verdict = withhold(_verdict(claimed), root, base, RECORDS)
-    assert "## Not accepted" in verdict.summary and ":2 'Corpus note missing'" in verdict.summary
+    assert "## Not accepted" in verdict.summary and "line 2 'Corpus note missing'" in verdict.summary
