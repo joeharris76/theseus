@@ -357,6 +357,13 @@
       "status": "done",
       "title": "Report canaries for discovery omp removed as retired instead of blind"
     },
+    "review-diagnose-unserved-uncatalogued-models-20261211": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Report configured models that are not served or not in the omp catalog"
+    },
     "review-large-passive-payloads": {
       "claim": null,
       "needs": [],
