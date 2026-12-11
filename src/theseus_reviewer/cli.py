@@ -1186,8 +1186,20 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         plan["protocol"].update(claims.rules())
         plan["disputes"] = [*claims.disputes, *plan["disputes"]]
     _stage_since_review(plan, out_dir, step, inputs)
-    if matchers.guidance is not None:
-        plan["reviewer_guidance"] = matchers.guidance
+    records = policy.consumer.decision_records
+    if matchers.guidance is not None or records:
+        plan["reviewer_guidance"] = "\n\n".join(
+            part
+            for part in (
+                matchers.guidance,
+                "Owner decision records, binding when unchanged by this pull request: " + ", ".join(records)
+                if records
+                else None,
+            )
+            if part
+        )
+    plan["decision_records"] = dict(matchers.records)
+    plan["verify_invisible_claims"] = policy.consumer.verify_invisible_claims
     if policy.brief.include_intent:
         plan["author_statement"] = intent.statement(
             inputs.title, inputs.body if inputs.description is None else inputs.description, inputs.linked

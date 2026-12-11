@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from . import bases, derived, omp_pin
+from .globs import glob_match
+from .limits import MAX_PATH
 
 SIZE_BUCKETS = ("trivial", "small", "medium", "large", "huge", "max")
 SEVERITIES = ("Critical", "High", "Medium", "Low")
@@ -150,6 +152,9 @@ class RetryRules:
     sweep_max_dispatches: int
 
 
+MAX_DECISION_RECORDS = 20
+
+
 @dataclass(frozen=True)
 class Consumer:
     gated_bases: tuple[str, ...]
@@ -159,6 +164,8 @@ class Consumer:
     inert_manifest: str | None = None
     omp_fixture_prefix: str | None = None
     review_guidance: str | None = None
+    decision_records: tuple[str, ...] = ()
+    verify_invisible_claims: bool = False
 
     @property
     def primary_base(self) -> str:
@@ -355,6 +362,8 @@ def _consumer(data: Any) -> Consumer:
         "inert_manifest",
         "omp_fixture_prefix",
         "review_guidance",
+        "decision_records",
+        "verify_invisible_claims",
     }
     _require(not unknown, f"consumer has unknown keys {sorted(unknown)}")
     raw_bases = data.get("gated_base")
@@ -375,6 +384,15 @@ def _consumer(data: Any) -> Consumer:
     inert = data.get("inert_manifest")
     fixtures = data.get("omp_fixture_prefix")
     guidance = data.get("review_guidance")
+    records = data.get("decision_records", ())
+    _require(
+        isinstance(records, (list, tuple))
+        and all(isinstance(item, str) and len(item) <= MAX_PATH for item in records)
+        and len(set(records)) == len(records) <= MAX_DECISION_RECORDS,
+        f"consumer decision_records must be a list of at most {MAX_DECISION_RECORDS} distinct repository-relative paths",
+    )
+    verify = data.get("verify_invisible_claims", False)
+    _require(isinstance(verify, bool), "consumer verify_invisible_claims must be true or false")
     return Consumer(
         gated_bases=gated_bases,
         attesters=attesters,
@@ -385,6 +403,8 @@ def _consumer(data: Any) -> Consumer:
         if fixtures is None
         else _relative_path(fixtures.rstrip("/"), "consumer omp_fixture_prefix") + "/",
         review_guidance=None if guidance is None else _relative_path(guidance, "consumer review_guidance"),
+        decision_records=tuple(_relative_path(item, "consumer decision_records") for item in records),
+        verify_invisible_claims=verify,
     )
 
 
@@ -423,6 +443,10 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
     _require(isinstance(evidence, Mapping), "evidence must be a mapping")
     unknown_evidence = sorted(str(key) for key in set(evidence) - EVIDENCE_KEYS)
     _require(not unknown_evidence, f"evidence has unknown key {unknown_evidence[0] if unknown_evidence else ''!r}")
+    _require(
+        all(any(glob_match(item, gate) for gate in classifier.gate_paths) for item in consumer.decision_records),
+        "consumer decision_records must each match a classifier gate_paths pattern, so editing one is gate-reviewed",
+    )
     try:
         derived_paths = derived.parse_entries(evidence.get("derived_paths", []), classifier.gate_paths)
         validated_additions = derived.parse_validated(

@@ -35,8 +35,10 @@ NOT_FIXED = "not_fixed"
 WITHDRAWN = "withdrawn"
 PRIOR_STATUSES = (FIXED, NOT_FIXED, WITHDRAWN)
 
-FINDING_KEYS = ("severity", "file", "line", "end_line", "title", "detail", "origin", "suggestion")
-OPTIONAL_FINDING_KEYS = frozenset({"end_line", "origin", "suggestion"})
+FINDING_KEYS = ("severity", "file", "line", "end_line", "title", "detail", "origin", "suggestion", "settled_by")
+OPTIONAL_FINDING_KEYS = frozenset({"end_line", "origin", "suggestion", "settled_by"})
+SETTLED_BY_KEYS = frozenset({"file", "quote"})
+MAX_SETTLED_QUOTE = 4000
 SUGGESTION_KEYS = frozenset({"mechanical", "replacement"})
 MAX_SUGGESTION = 2000
 ORIGINS = ("introduced", "pre-existing")
@@ -84,6 +86,7 @@ _MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _URL = re.compile(r"(?i)\b(?:https?|ftp|file|data|javascript):[^\s<>()]+|\bwww\.[^\s<>()]+")
 _MENTION = re.compile(r"(?<![A-Za-z0-9_`])@+(?=[A-Za-z0-9])")
 _LINE_BREAK = re.compile(r"[\r\n\t]")
+_AT_TOKEN = re.compile(r"@([A-Za-z0-9_][A-Za-z0-9_.]*)")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _COMMENT_OPEN = re.compile(r"<\s*!\s*-\s*-")
 _COMMENT_CLOSE = re.compile(r"-\s*-\s*>")
@@ -105,6 +108,8 @@ class Finding:
     end_line: int | None = None
     origin: str = "introduced"
     replacement: str | None = None
+    settled_by: tuple[str, str] | None = None
+    mentions: frozenset[str] = frozenset()
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -168,6 +173,10 @@ class Verdict:
             "prior_defects": [prior.to_json() for prior in self.prior_defects],
             "defect_count": self.listed,
         }
+
+
+def mentions_of(text: str) -> frozenset[str]:
+    return frozenset(token.rstrip(".").casefold() for token in _AT_TOKEN.findall(text))
 
 
 def display_path(path: str) -> str:
@@ -383,8 +392,26 @@ def _finding(data: Any) -> Finding:
     span_end = None if span_end == line else span_end
     replacement = _replacement(data.get("suggestion"))
     return Finding(
-        severity, path, line, sanitize(title, MAX_TITLE), sanitize(detail, MAX_DETAIL), span_end, origin, replacement
+        severity,
+        path,
+        line,
+        sanitize(title, MAX_TITLE),
+        sanitize(detail, MAX_DETAIL),
+        span_end,
+        origin,
+        replacement,
+        _settled_by(data.get("settled_by")),
+        mentions_of(f"{title} {detail}"),
     )
+
+
+def _settled_by(data: Any) -> tuple[str, str] | None:
+    if not isinstance(data, dict) or set(data) != SETTLED_BY_KEYS:
+        return None
+    path, quote = data["file"], data["quote"]
+    if not isinstance(path, str) or not valid_path(path) or not isinstance(quote, str):
+        return None
+    return (path, quote) if 0 < len(quote) <= MAX_SETTLED_QUOTE else None
 
 
 def _replacement(data: Any) -> str | None:

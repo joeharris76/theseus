@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any
 
-from . import absence, coverage, credentials, evidence, omp_pin, processes, protocol, redaction_check
+from . import absence, coverage, credentials, evidence, omp_pin, processes, protocol, redaction_check, withheld
 from .brief import create_exclusive
 from .commands import Invocation, build
 from .diff import STAGED_DIFF_NAME
@@ -352,6 +352,12 @@ def _judge(
     run = evidence.trace(reviewer.harness, result.stdout)
     read = evidence.returned(run, workspace)
     verdict = evidence.mark_citations(verdict, workspace, protocol.disputed_claims(plan), read)
+    verdict = withheld.withhold(
+        verdict,
+        workspace,
+        plan.get("decision_records") or {},
+        verify_invisible=bool(plan.get("verify_invisible_claims")),
+    )
     problem = protocol.contradiction(verdict, plan, workspace=workspace)
     if problem is not None:
         shaped = f"shape={shape_fingerprint(verdict.to_json(), _credentials())}\n{traced}"

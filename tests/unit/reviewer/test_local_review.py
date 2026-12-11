@@ -275,6 +275,24 @@ def test_trusted_inputs_are_read_from_the_base_commit_and_materialised_under_the
     assert local.Trusted.read(repo, "HEAD", POLICY_RELATIVE).digest() != trusted.digest()
 
 
+def test_decision_records_are_read_from_the_base_commit(tmp_path: Path) -> None:
+    repo = _member_repo(tmp_path / "repo")
+    record = ".github/theseus-lock.json"
+    policy = POLICY_TEXT.replace("consumer:\n", f"consumer:\n  decision_records:\n    - {record}\n", 1)
+    (repo / POLICY_RELATIVE).write_text(policy, encoding="utf-8")
+    (repo / record).write_text("decided\r\n", encoding="utf-8")
+    _git(repo, "add", POLICY_RELATIVE, record)
+    _git(repo, "commit", "--quiet", "-m", "record")
+    (repo / record).write_text("changed by the head\n", encoding="utf-8")
+    _git(repo, "commit", "--quiet", "-am", "edit record")
+    trusted = local.Trusted.read(repo, "HEAD~1", POLICY_RELATIVE)
+    assert dict(trusted.files)[record] == "decided\r\n"
+    _git(repo, "rm", "--quiet", record)
+    _git(repo, "commit", "--quiet", "-m", "remove record")
+    with pytest.raises(local.Unavailable, match="must be a regular file"):
+        local.Trusted.read(repo, "HEAD", POLICY_RELATIVE)
+
+
 def test_a_trusted_policy_that_does_not_parse_is_unavailable(tmp_path: Path) -> None:
     repo = _member_repo(tmp_path / "repo")
     (repo / POLICY_RELATIVE).write_text("consumer: {}\n", encoding="utf-8")

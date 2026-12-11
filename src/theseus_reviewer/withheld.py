@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import replace
+from pathlib import Path
+
+from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, display_path, mentions_of, sanitize
+
+MAX_RECORD_BYTES = 262144
+MAX_SCANNED_BYTES = 4 * 1024 * 1024
+MIN_QUOTE = 40
+SETTLEABLE = ("Medium", "Low")
+MIN_SHARED_WORDS = 3
+NOTE_BUDGET = 3000
+MAX_NOTE = 240
+INVISIBLE_CLAIM = re.compile(
+    r"(?:invalid|unexpected|stray)\s+(?:invisible|hidden|zero[- ]?width|non[- ]?printing|unprintable)\s+"
+    r"(?:unicode\s+)?(?:characters?|chars?|code ?points?)\b",
+    re.IGNORECASE,
+)
+WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
+ENCODABLE = re.compile(
+    rb"\\|&#|%c|:c\}|\b\d{3,}\b|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
+    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode|lookup|fromhex|unichr|bytes|bytearray|struct|codecs|encode|from_bytes|ord|char\w*|normalize|format|rune)\b|\b0x[0-9A-Fa-f]{2}",
+    re.IGNORECASE,
+)
+MENTION_MARK = re.compile(rb"@[^@\s]")
+PRESENCE = re.compile(
+    r"\b(?:invalid|contains?|containing|has|have|found|unexpected|stray|embedded|present|includes?)\b", re.I
+)
+HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov|detect|escap|check|scrub|allow", re.I)
+ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
+_WHITESPACE = re.compile(r"\s+")
+_SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
+STOPWORDS = frozenset(
+    "that this these those with from have must should would could will shall when then than into onto upon over "
+    "only also each every both such same more most some does done doing been being were what which where while "
+    "their there they them your about after before because change changes changed file files code line lines "
+    "never always about through without within against".split()
+)
+_PRINTABLE_ASCII = frozenset([9, 10, *range(0x20, 0x7F)])
+
+Reason = Callable[[Finding], str | None]
+
+
+def _words(text: str) -> str:
+    return _WHITESPACE.sub(" ", text).strip().casefold()
+
+
+def _significant(text: str) -> frozenset[str]:
+    return frozenset(_SIGNIFICANT.findall(text.casefold())) - STOPWORDS
+
+
+def _outline(text: str) -> list[tuple[int, str, list[str]]]:
+    nodes: list[tuple[int, str, list[str]]] = [(0, "", [])]
+    opened: str | None = None
+    for line in text.splitlines():
+        fence = _FENCE.match(line)
+        if fence and opened is None:
+            opened = fence.group(1)
+        elif fence and fence.group(1)[0] == opened[0] and len(fence.group(1)) >= len(opened) and not line.strip(" `~"):
+            opened = None
+        match = None if opened else _HEADING.match(line)
+        if match:
+            nodes.append((len(match.group(1)), line, []))
+        else:
+            nodes[-1][2].append(line)
+    return nodes
+
+
+def _sections(text: str) -> frozenset[str]:
+    nodes = _outline(text)
+    sections: set[str] = set()
+    for index, (level, heading, _) in enumerate(nodes):
+        end = next((j for j in range(index + 1, len(nodes)) if nodes[j][0] <= level), len(nodes))
+        lines = [line for _, head, body in nodes[index:end] for line in (*([head] if head else []), *body)]
+        if index and lines and lines[0] == heading:
+            lines = lines[1:]
+        content = _TRAILING_MARKS.sub("", _words("\n".join(lines)))
+        floor, alone, chain = level, True, [heading] if index else []
+        for j in range(index - 1, -1, -1):
+            if nodes[j][0] < floor:
+                floor = nodes[j][0]
+                alone = alone and not any(line.strip() for line in nodes[j][2])
+                chain = [nodes[j][1], *chain] if nodes[j][1] else chain
+        if content and alone:
+            sections.add(_TRAILING_MARKS.sub("", _words(" ".join([*chain, content]))))
+    return frozenset(sections)
+
+
+def _head_text(workspace: Path, path: str) -> str | None:
+    root = workspace.resolve()
+    target = (root / path).resolve()
+    if not target.is_relative_to(root) or not target.is_file() or target.stat().st_size > MAX_RECORD_BYTES:
+        return None
+    try:
+        return target.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _names_a_mention(cited: list[bytes], mentions: frozenset[str]) -> bool:
+    return any(token in mentions for line in cited for token in mentions_of(line.decode("ascii")))
+
+
+def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
+    if not _PRINTABLE_ASCII.issuperset(finding.file.encode("utf-8")):
+        return False
+    root = workspace.resolve()
+    link = root / finding.file
+    target = link.resolve()
+    if (
+        link.is_symlink()
+        or not target.is_relative_to(root)
+        or not _PRINTABLE_ASCII.issuperset(str(target.relative_to(root)).encode("utf-8"))
+        or not target.is_file()
+        or target.stat().st_size > MAX_SCANNED_BYTES
+    ):
+        return False
+    data = target.read_bytes()
+    lines = data.split(b"\n")
+    cited = lines[finding.line - 1 : finding.end_line or finding.line]
+    return (
+        _PRINTABLE_ASCII.issuperset(data)
+        and ENCODABLE.search(data) is None
+        and (finding.end_line or finding.line) <= len(lines)
+        and all(MENTION_MARK.search(line) for line in cited)
+        and _names_a_mention(cited, finding.mentions)
+    )
+
+
+def _recorded_decision(workspace: Path, records: Mapping[str, str]) -> Reason:
+    documents: dict[str, frozenset[str]] = {}
+
+    def reason(finding: Finding) -> str | None:
+        if finding.settled_by is None or finding.severity not in SETTLEABLE:
+            return None
+        path, quote = finding.settled_by
+        if path not in records:
+            return None
+        if len(quote.strip()) < MIN_QUOTE:
+            return None
+        if len(_significant(quote) & _significant(f"{finding.title} {finding.detail}")) < MIN_SHARED_WORDS:
+            return None
+        if path not in documents:
+            base_text = records[path]
+            documents[path] = _sections(base_text) if _head_text(workspace, path) == base_text else frozenset()
+        if _TRAILING_MARKS.sub("", _words(quote)) not in documents[path]:
+            return None
+        headings = " > ".join(line.strip() for line in quote.splitlines() if line.lstrip().startswith("#"))
+        where = f' under "{headings[:80]}"' if headings else ""
+        return f"it argues against an owner decision recorded in {display_path(path)[:80]}{where} on the base branch"
+
+    return reason
+
+
+def _absent_invisible_character(workspace: Path) -> Reason:
+    def reason(finding: Finding) -> str | None:
+        text = f"{finding.title} {finding.detail}"
+        if (
+            finding.severity not in SETTLEABLE
+            or INVISIBLE_CLAIM.search(finding.title) is None
+            or PRESENCE.search(text) is None
+            or ESCAPE_NAMED.search(text)
+            or WHITESPACE_CLAIM.search(text)
+            or HANDLING.search(text)
+        ):
+            return None
+        if not _printable_ascii_file(workspace, finding):
+            return None
+        return "its cited lines carry an @ that the review brief prefixes with a zero-width space, and the file holds only printable ASCII"
+
+    return reason
+
+
+def withhold(
+    verdict: Verdict,
+    workspace: Path,
+    records: Mapping[str, str] | None = None,
+    *,
+    verify_invisible: bool = False,
+) -> Verdict:
+    if verdict.listed > len(verdict.defects):
+        return verdict
+    checks = [_absent_invisible_character(workspace)] if verify_invisible else []
+    if records:
+        checks.append(_recorded_decision(workspace, records))
+    kept: list[Finding] = []
+    notes: list[str] = []
+    used = 0
+    for finding in verdict.defects:
+        reasons = [reason for check in checks if (reason := check(finding)) is not None]
+        label = f"Withheld, {reasons[0]}: " if reasons else ""
+        tail = f"line {finding.line} {finding.title[:80]!r} in {display_path(finding.file)[-60:]}"
+        note = sanitize(f"{label}{tail}.", 4 * MAX_NOTE)
+        if reasons and used + len(note) + 1 <= NOTE_BUDGET:
+            notes.append(note)
+            used += len(note) + 1
+        else:
+            kept.append(finding)
+    if not notes:
+        return verdict
+    remaining = verdict.listed - len(notes)
+    decision = SHIP if verdict.decision == SHIP_WITH_FIXES and remaining <= 0 and not kept else verdict.decision
+    summary = sanitize(" ".join((*notes, verdict.summary)).strip(), MAX_SUMMARY)
+    return replace(verdict, defects=tuple(kept), defect_count=max(remaining, 0), decision=decision, summary=summary)
