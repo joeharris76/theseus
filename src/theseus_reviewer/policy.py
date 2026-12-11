@@ -387,8 +387,8 @@ def _consumer(data: Any) -> Consumer:
     records = data.get("decision_records", ())
     _require(
         isinstance(records, (list, tuple))
-        and len(set(records)) == len(records) <= MAX_DECISION_RECORDS
-        and all(isinstance(item, str) and len(item) <= MAX_PATH for item in records),
+        and all(isinstance(item, str) and len(item) <= MAX_PATH for item in records)
+        and len(set(records)) == len(records) <= MAX_DECISION_RECORDS,
         f"consumer decision_records must be a list of at most {MAX_DECISION_RECORDS} distinct repository-relative paths",
     )
     verify = data.get("verify_invisible_claims", False)

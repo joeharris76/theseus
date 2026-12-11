@@ -436,6 +436,8 @@ def test_decision_records_are_a_policy_list_of_distinct_relative_paths() -> None
         ".github/review.yml",
         ["/abs.md"],
         ["x/" + "y" * 500],
+        [["nested"]],
+        [{"a": 1}],
         ["../up.md"],
         [".github/review.yml", ".github/review.yml"],
         [4],
