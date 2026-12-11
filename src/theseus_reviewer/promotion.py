@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import github, omp_pin
+from . import github, omp_pin, status_text
 from ._vendor import yaml
 from .policy import PromotionRules
 from .verdict import valid_path
@@ -846,7 +846,11 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
                 if _tree_sha(read, repo, head) != _tree_sha(read, repo, commit):
                     continue
                 latest = _gate_status_at_merge(read, repo, head, login, merged_at)
-                if latest is not None and latest.get("state") == "success":
+                if (
+                    latest is not None
+                    and latest.get("state") == "success"
+                    and latest.get("description") == status_text.GATE_PASS_VERDICT
+                ):
                     return True
         except (github.GitHubError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ProvenanceUnavailable(f"{repo} {commit[:12]}: {exc}") from exc
@@ -944,7 +948,7 @@ def provenance_refusals(
         if not gate_proof(repo, commit, gate_login):
             reasons.append(
                 f"theseus source_commit {commit[:12]} has no merged pull request with the same tree whose head had a"
-                f" {SOURCE_GATE_CONTEXT} success from {gate_login} when it merged"
+                f" {SOURCE_GATE_CONTEXT} pass from a reviewer verdict, posted by {gate_login}, when it merged"
             )
     except ProvenanceUnavailable as exc:
         return [f"theseus source provenance could not be verified: {exc}"]

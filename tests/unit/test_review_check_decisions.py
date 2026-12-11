@@ -794,10 +794,16 @@ def test_an_adjudication_that_cannot_apply_is_named_in_the_gate_result(comment: 
     assert reason in message
 
 
-def test_an_adjudication_of_a_finding_that_is_neither_claimed_nor_escalated_is_named() -> None:
-    comment = _ruling_comment("Review adjudication: WITHDRAW D1 - gone")
+def test_a_maintain_of_a_finding_that_is_neither_claimed_nor_escalated_is_named() -> None:
+    comment = _ruling_comment("Review adjudication: MAINTAIN D1 - still wrong")
     _, message = _decide_ruling(comment, claimed=False)
     assert "D1 is not escalated and is not a claimed prior" in message
+
+
+def test_a_withdrawal_of_an_unescalated_unclaimed_finding_is_not_reported_as_ignored() -> None:
+    comment = _ruling_comment("Review adjudication: WITHDRAW D1 - gone")
+    code, message = _decide_ruling(comment, claimed=False)
+    assert code == review_check.WAITING and "owner adjudication ignored" not in message
 
 
 def test_a_usable_adjudication_awaiting_its_run_is_not_reported_as_ignored() -> None:

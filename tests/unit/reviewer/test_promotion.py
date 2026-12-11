@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import promotion, protocol
+from theseus_reviewer import promotion, protocol, status_text
 from theseus_reviewer.policy import Policy, PromotionRules
 
 pytestmark = [pytest.mark.unit, pytest.mark.fast]
@@ -1123,6 +1123,7 @@ def _app_status(state: str = "success", login: str = APP, user_type: str = "Bot"
         "state": state,
         "creator": {"login": f"{login}[bot]" if user_type == "Bot" else login, "type": user_type},
         "created_at": "2026-12-03T09:00:00Z",
+        "description": status_text.GATE_PASS_VERDICT if state == "success" else "Blocked",
         **over,
     }
 
@@ -1166,6 +1167,20 @@ REPO = "joeharris76/theseus"
 def test_a_squash_merge_is_proven_by_the_gate_success_of_the_pull_request_head() -> None:
     proven = promotion.gate_proof_from(_reads([_merged_pull()], {PR_HEAD: [_app_status()]}))
     assert proven(REPO, SQUASH, APP) is True
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        status_text.gate_pass_standin("joeharris76"),
+        status_text.GATE_PASS_EXEMPT,
+        "",
+    ],
+    ids=["stand-in", "exempt", "no-description"],
+)
+def test_a_gate_pass_without_a_reviewer_verdict_proves_no_review_of_the_source(description: str) -> None:
+    proven = promotion.gate_proof_from(_reads([_merged_pull()], {PR_HEAD: [_app_status(description=description)]}))
+    assert proven(REPO, SQUASH, APP) is False
 
 
 @pytest.mark.parametrize(
