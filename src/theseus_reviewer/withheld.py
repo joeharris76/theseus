@@ -22,7 +22,7 @@ INVISIBLE_CLAIM = re.compile(
 WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
 ENCODABLE = re.compile(
     rb"\\|&#|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
-    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode|lookup|fromhex)\b|\b0x[0-9A-Fa-f]{2}",
+    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode|lookup|fromhex|unichr|bytes|bytearray|struct|codecs|encode|from_bytes|ord|char\w*|normalize|format)\b|\b0x[0-9A-Fa-f]{2}",
     re.IGNORECASE,
 )
 MENTION_MARK = re.compile(rb"@[^@\s]")
@@ -151,7 +151,9 @@ def _recorded_decision(workspace: Path, records: Mapping[str, str]) -> Reason:
             documents[path] = _sections(base_text) if _head_text(workspace, path) == base_text else frozenset()
         if _TRAILING_MARKS.sub("", _words(quote)) not in documents[path]:
             return None
-        return f"it argues against an owner decision recorded in {display_path(path)[:80]} on the base branch"
+        headings = " > ".join(line.strip() for line in quote.splitlines() if line.lstrip().startswith("#"))
+        where = f' under "{headings[:80]}"' if headings else ""
+        return f"it argues against an owner decision recorded in {display_path(path)[:80]}{where} on the base branch"
 
     return reason
 
@@ -193,7 +195,7 @@ def withhold(
     for finding in verdict.defects:
         reasons = [reason for check in checks if (reason := check(finding)) is not None]
         label = f"Withheld, {reasons[0]}: " if reasons else ""
-        tail = f"{display_path(finding.file)}:{finding.line} {finding.title!r}"
+        tail = f"{display_path(finding.file)[-80:]}:{finding.line} {finding.title!r}"
         note = sanitize(f"{label}{tail[: max(MAX_NOTE - len(label), 0)]}.", 2 * MAX_NOTE)
         if reasons and used + len(note) + 1 <= NOTE_BUDGET:
             notes.append(note)

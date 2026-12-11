@@ -678,3 +678,25 @@ def test_a_hash_line_in_code_does_not_split_a_negating_section(repo: tuple[Path,
     base = _git(root, "rev-parse", "HEAD")
     claimed = _flagged(settled_by=("docs/bar.md", DECISION))
     assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)
+
+
+@pytest.mark.parametrize("call", ["unichr(8203)", "bytes([226, 128, 139])", "struct.pack(x)", "int.from_bytes(x)"])
+def test_decimal_code_point_builders_keep_the_claim(repo: tuple[Path, str], call: str) -> None:
+    root, base = repo
+    (root / "enc.py").write_text(f"@cache\n{call}\n", encoding="utf-8")
+    claim = _flagged("Invalid invisible character", file="enc.py", line=1, detail=ABOUT_CACHE)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+def test_the_note_names_the_cited_heading_and_survives_a_long_file_name(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "docs" / "bar.md").write_text(f"## Not accepted\n\n{DECISION}\n", encoding="utf-8")
+    long = "d/" * 120 + "x.py"
+    (root / long).parent.mkdir(parents=True, exist_ok=True)
+    (root / long).write_text("a\n", encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "headings")
+    base = _git(root, "rev-parse", "HEAD")
+    claimed = _flagged("Corpus note missing", file=long, settled_by=("docs/bar.md", f"## Not accepted\n{DECISION}"))
+    verdict = withhold(_verdict(claimed), root, base, RECORDS)
+    assert "## Not accepted" in verdict.summary and ":2 'Corpus note missing'" in verdict.summary
