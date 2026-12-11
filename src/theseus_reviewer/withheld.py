@@ -34,7 +34,7 @@ ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
-_FENCE = re.compile(r"^ {0,3}(?:```|~~~)")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _TRAILING_MARKS = re.compile(r"[\s.!?:;]+$")
 STOPWORDS = frozenset(
     "that this these those with from have must should would could will shall when then than into onto upon over "
@@ -57,11 +57,14 @@ def _significant(text: str) -> frozenset[str]:
 
 def _outline(text: str) -> list[tuple[int, str, list[str]]]:
     nodes: list[tuple[int, str, list[str]]] = [(0, "", [])]
-    fenced = False
+    opened: str | None = None
     for line in text.splitlines():
-        if _FENCE.match(line):
-            fenced = not fenced
-        match = None if fenced else _HEADING.match(line)
+        fence = _FENCE.match(line)
+        if fence and opened is None:
+            opened = fence.group(1)
+        elif fence and fence.group(1)[0] == opened[0] and len(fence.group(1)) >= len(opened) and not line.strip(" `~"):
+            opened = None
+        match = None if opened else _HEADING.match(line)
         if match:
             nodes.append((len(match.group(1)), line, []))
         else:

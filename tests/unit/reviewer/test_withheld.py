@@ -665,7 +665,7 @@ def test_a_long_record_path_cannot_push_the_finding_out_of_its_note(repo: tuple[
     assert "ascii.py:2" in verdict.summary and "Corpus note missing" in verdict.summary
 
 
-@pytest.mark.parametrize("code", ["```\n# example\n```", "    # example"])
+@pytest.mark.parametrize("code", ["```\n# example\n```", "    # example", "````md\n```sh\n# example\n```\n````"])
 def test_a_hash_line_in_code_does_not_split_a_negating_section(repo: tuple[Path, str], code: str) -> None:
     root, base = repo
     (root / "docs" / "bar.md").write_text(
