@@ -81,13 +81,14 @@ def _sections(text: str) -> frozenset[str]:
         if index and lines and lines[0] == heading:
             lines = lines[1:]
         content = _TRAILING_MARKS.sub("", _words("\n".join(lines)))
-        floor, alone = level, True
+        floor, alone, chain = level, True, [heading] if index else []
         for j in range(index - 1, -1, -1):
             if nodes[j][0] < floor:
                 floor = nodes[j][0]
                 alone = alone and not any(line.strip() for line in nodes[j][2])
+                chain = [nodes[j][1], *chain] if nodes[j][1] else chain
         if content and alone:
-            sections.update((content, _TRAILING_MARKS.sub("", _words(f"{heading} {content}"))))
+            sections.add(_TRAILING_MARKS.sub("", _words(" ".join([*chain, content]))))
     return frozenset(sections)
 
 

@@ -33,7 +33,7 @@ def _git(root: Path, *args: str) -> str:
 def repo(tmp_path: Path) -> tuple[Path, str]:
     _git(tmp_path, "init", "-q")
     (tmp_path / "docs").mkdir()
-    (tmp_path / "docs" / "bar.md").write_text(f"# Bar\n\n{DECISION}\n", encoding="utf-8")
+    (tmp_path / "docs" / "bar.md").write_text(f"{DECISION}\n", encoding="utf-8")
     (tmp_path / "ascii.py").write_text("@cache\n@cache\nvalue = 1\n", encoding="utf-8")
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-q", "-m", "base")
@@ -198,7 +198,7 @@ def test_a_real_character_on_an_uncited_line_keeps_the_claim(repo: tuple[Path, s
 def test_a_wrapped_sentence_quoted_by_its_first_line_does_not_bind(repo: tuple[Path, str]) -> None:
     root, base = repo
     (root / "docs" / "bar.md").write_text(
-        "# Bar\n\nCorpus bundles carry no corpus note on resource fields\nunless the field is an expected answer.\n",
+        "Corpus bundles carry no corpus note on resource fields\nunless the field is an expected answer.\n",
         encoding="utf-8",
     )
     _git(root, "commit", "-qam", "wrapped")
@@ -257,7 +257,7 @@ def test_only_a_whole_section_binds_so_no_nested_item_or_sibling_can_be_split_of
         "- Resource fields need no corpus note at all.\n"
     )
     (root / "docs" / "bar.md").write_text(
-        f"## Accepted\n\n{body}\n## Not accepted\n\n- Wrong corpus note resource fields.\n"
+        f"## Accepted\n\n{body}\n## Not accepted\n\n- Wrong corpus note resource fields in the bundle.\n"
     )
     _git(root, "commit", "-qam", "sections")
     base = _git(root, "rev-parse", "HEAD")
@@ -267,11 +267,11 @@ def test_only_a_whole_section_binds_so_no_nested_item_or_sibling_can_be_split_of
         claimed = _flagged(detail=detail, settled_by=("docs/bar.md", quote))
         return withhold(_verdict(claimed), root, base, RECORDS).defects == ()
 
-    assert held(body)
+    assert not held(body)
     assert held(f"## Accepted\n{body}")
     assert not held("- Medium findings about corpus note wording are accepted.")
     assert not held("- Resource fields need no corpus note at all.")
-    assert not held("- Wrong corpus note resource fields.")
+    assert not held("- Wrong corpus note resource fields in the bundle.")
 
 
 def test_a_heading_is_not_a_decision(repo: tuple[Path, str]) -> None:
@@ -294,7 +294,7 @@ def test_a_path_with_a_non_ascii_character_keeps_the_claim(repo: tuple[Path, str
 def test_a_quote_ending_at_an_abbreviation_does_not_bind(repo: tuple[Path, str]) -> None:
     root, base = repo
     (root / "docs" / "bar.md").write_text(
-        "# Bar\n\nCorpus notes are optional on resource fields, e.g. for compact bundles, but required otherwise.\n",
+        "Corpus notes are optional on resource fields, e.g. for compact bundles, but required otherwise.\n",
         encoding="utf-8",
     )
     _git(root, "commit", "-qam", "abbreviation")
@@ -312,7 +312,7 @@ def test_a_fragment_of_a_sentence_does_not_settle_a_finding(repo: tuple[Path, st
 def test_a_quote_may_span_whole_consecutive_lines_and_ignore_markup(repo: tuple[Path, str]) -> None:
     root, base = repo
     (root / "docs" / "bar.md").write_text(
-        "# Bar\n\n- Corpus bundles carry no corpus note.\n- Resource fields stay unannotated by design.\n",
+        "- Corpus bundles carry no corpus note.\n- Resource fields stay unannotated by design.\n",
         encoding="utf-8",
     )
     _git(root, "commit", "-qam", "record")
@@ -463,7 +463,7 @@ def test_a_markup_only_quote_never_binds(tmp_path: Path) -> None:
 
 def test_a_head_only_clone_binds_from_the_trusted_text(tmp_path: Path) -> None:
     (tmp_path / "docs").mkdir()
-    text = f"# Bar\n\n{DECISION}\n"
+    text = f"{DECISION}\n"
     (tmp_path / "docs" / "bar.md").write_text(text, encoding="utf-8")
     claimed = _flagged(settled_by=("docs/bar.md", DECISION))
     assert _withhold(_verdict(claimed), tmp_path, {"docs/bar.md": text}).defects == ()
@@ -631,7 +631,7 @@ def test_a_subsection_under_a_negating_parent_does_not_bind_alone(repo: tuple[Pa
     base = _git(root, "rev-parse", "HEAD")
     sub = _flagged(settled_by=("docs/bar.md", DECISION))
     assert withhold(_verdict(sub), root, base, RECORDS).defects == (sub,)
-    whole = f"Everything below always blocks:\n\n### Corpus notes\n\n{DECISION}"
+    whole = f"# Bar\n## Never acceptable\nEverything below always blocks:\n\n### Corpus notes\n\n{DECISION}"
     assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", whole))), root, base, RECORDS).defects == ()
 
 
@@ -640,7 +640,9 @@ def test_a_subsection_binds_when_its_parents_have_no_text_of_their_own(repo: tup
     (root / "docs" / "bar.md").write_text(f"# Bar\n\n## Accepted\n\n### Corpus notes\n\n{DECISION}\n", encoding="utf-8")
     _git(root, "commit", "-qam", "plain levels")
     base = _git(root, "rev-parse", "HEAD")
-    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", DECISION))), root, base, RECORDS).defects == ()
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", DECISION))), root, base, RECORDS).defects != ()
+    chain = f"# Bar\n## Accepted\n### Corpus notes\n{DECISION}"
+    assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", chain))), root, base, RECORDS).defects == ()
 
 
 def test_a_verdict_with_unlisted_overflow_is_never_rewritten(repo: tuple[Path, str]) -> None:
@@ -656,7 +658,7 @@ def test_a_long_record_path_cannot_push_the_finding_out_of_its_note(repo: tuple[
     (root / "d").mkdir()
     target = root / long
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(f"# Bar\n\n{DECISION}\n", encoding="utf-8")
+    target.write_text(f"{DECISION}\n", encoding="utf-8")
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "long")
     base = _git(root, "rev-parse", "HEAD")
