@@ -18,6 +18,15 @@
       "session": "b4267587e4f1486a85c2696949ab4381",
       "source": "Owner choice dialog 2026-12-12",
       "text": "Publish the next normal Theseus patch release through the reviewed process, then update BenchBox. No general retries."
+    },
+    {
+      "actor": "SeedContractReview",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-12T19:43:23Z",
+      "session": "65eed449f7a3448da5b4b58562b60280",
+      "source": "Owner choice dialog 2026-12-12",
+      "text": "Authorize trusted exact-file validator receipts and a required gate bound to the tested merge comparison; reuse existing evidence, otherwise full review. No protected rules changes or merge queue activation without separate owner action."
     }
   ],
   "description": "BenchBox #5027 recorded oversize before results-data. The consumer already dispatches after CI. Allow bounded same-head recovery only when a newly proven validated-additions scope changes the decision. No general oversize retry, attestation by reason text, duplicate dispatcher, or gate bypass. Stop on publication/approval failures.",
@@ -129,6 +138,14 @@
       "op": "release",
       "op_id": "67765cb1a3e946c9951256803c8e3e6c",
       "session_id": "b54bd700bfb747a284be62a1887f65b5"
+    },
+    {
+      "actor": "SeedContractReview",
+      "at": "2026-12-12T19:43:23Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "737c4c7d8ca74cc4b3926937f37ae31e",
+      "session_id": "65eed449f7a3448da5b4b58562b60280"
     }
   ]
 }
