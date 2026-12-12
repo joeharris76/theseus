@@ -1059,7 +1059,13 @@ def test_same_title_findings_on_different_files_stay_distinct(policy: Policy, tm
 def test_lost_attestation_preserves_findings_in_a_manual_review() -> None:
     record = _bound("SHIP_WITH_FIXES", open_defects=[{"id": "D1"}])
     step = _round(_found(record), manual=True, derived_digest=None)
-    assert step.kind == protocol.FOLLOW_UP and step.previous["open_defects"] == [{"id": "D1"}] and step.step_back
+    assert step.kind == protocol.CARRY and step.previous["open_defects"] == [{"id": "D1"}]
+    disputed = _round(_found(record), manual=True, force=True, derived_digest=None)
+    assert disputed.kind == protocol.FOLLOW_UP and disputed.forced
+    changed = _round(_found(record), manual=True, digest="e" * 32, derived_digest=None)
+    assert (
+        changed.kind == protocol.FOLLOW_UP and changed.step_back and changed.previous["open_defects"] == [{"id": "D1"}]
+    )
 
 
 def test_a_manual_review_on_the_same_head_reads_derived_data_in_full() -> None:

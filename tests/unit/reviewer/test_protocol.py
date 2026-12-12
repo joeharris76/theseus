@@ -716,6 +716,13 @@ def test_a_covered_clearance_still_carries_across_a_base_change_and_a_new_head()
     assert _round(_found(other)).kind == protocol.CARRY
 
 
+@pytest.mark.parametrize(("old", "new"), [("unread-a", "b" * 32), ("a" * 32, "unread-b"), ("unread-a", "unread-a")])
+def test_unreadable_fingerprints_do_not_reopen_a_rejected_patch(old: str, new: str) -> None:
+    previous = _marker_record(decision="DO_NOT_SHIP", patch_digest=old)
+    step = _round(_found(previous), head_sha=OTHER, base_ref="release", digest=new)
+    assert step.kind == protocol.SKIP and "distinct patch" in step.reason
+
+
 def test_a_do_not_ship_without_coverage_is_unaffected_by_the_coverage_rule() -> None:
     same_head = _marker_record(decision="DO_NOT_SHIP", cycle=2, round=3)
     assert _round(_found(same_head), base_changed_at=DECIDED).kind == protocol.CARRY

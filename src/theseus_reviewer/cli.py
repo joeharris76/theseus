@@ -864,7 +864,11 @@ def command_plan(args: argparse.Namespace) -> int:
         except (github.GitHubError, KeyError, ValueError) as exc:
             plan["decision_reason"] = f"the previous size notice could not be read: {exc}"
             return _finish_plan(out_dir, plan)
-        if last and last[1] in (unavailable.FULL_TOO_LARGE.key, unavailable.TOO_LARGE.key):
+        if last and last[1] in (
+            unavailable.FULL_TOO_LARGE.key,
+            unavailable.TOO_LARGE.key,
+            unavailable.RECOVERY_SPENT.key,
+        ):
             plan["decision_reason"] = "a published size stop has no authoritative retry state for this head"
             return _finish_plan(out_dir, plan)
     if previous and previous.head_sha == plan["head_sha"] and previous.pending_cause in retry.SIZE_STOPS:
@@ -2187,7 +2191,7 @@ def command_finalize(args: argparse.Namespace) -> int:
         final = report.fixed(retry.PENDING, status_text.not_reviewed_reason(plan["decision_reason"]))
     elif plan["decision"] == REVIEW and getattr(args, "omp_install", OMP_INSTALLED) == OMP_INSTALL_FAILED:
         previous = retry.State.from_json(plan["previous_state"]) if plan.get("previous_state") else None
-        final = report.omp_install_failed()
+        final = report.omp_install_failed(plan)
         _write_states(
             out_dir,
             previous=previous,

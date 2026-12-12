@@ -27,6 +27,7 @@ from .retry import (
     OMP_INSTALL,
     OVERSIZE,
     PENDING,
+    RECOVERY_SPENT,
     STOPPED,
     SUCCESS,
     UNAVAILABLE,
@@ -967,6 +968,8 @@ def finalize(
     degraded_suffix = f"{status_text.DEGRADED_MARK}{', '.join(degraded)}" if degraded else ""
     if pending_cause == OVERSIZE and plan.get("full_oversize_recovery"):
         notice_cause = unavailable.FULL_TOO_LARGE
+    elif plan.get("recovery_claim") and state == PENDING and pending_cause != OVERSIZE:
+        notice_cause = unavailable.RECOVERY_SPENT
     else:
         notice_cause = unavailable.PENDING_CAUSES.get(pending_cause)
     notice_causes = (notice_cause,) if notice_cause else absent_causes
@@ -1013,7 +1016,9 @@ def finalize(
             lines += _strike_line(plan, shown_strikes)
         lines += _run_details(plan, attempts, step, degraded, note, judgement is None)
         hidden = ""
-        if judgement is None and not unrecorded and pending_cause in NOTICE_CAUSES:
+        if notice_cause == unavailable.RECOVERY_SPENT or (
+            judgement is None and not unrecorded and pending_cause in NOTICE_CAUSES
+        ):
             if pending_cause != OVERSIZE:
                 lines += [f"Next step: {unavailable.next_step(notice_causes)}", ""]
             hidden = unavailable.marker(plan["head_sha"], notice_causes)
@@ -1040,7 +1045,9 @@ def finalize(
         if delivery == "review"
         else None
     )
-    cause = pending_cause if state == PENDING else None
+    cause = (
+        RECOVERY_SPENT if notice_cause == unavailable.RECOVERY_SPENT else pending_cause if state == PENDING else None
+    )
     final_strikes = strikes if judgement is not None and not unrecorded else None
     status_limit = _decision_limit(state)
     described = status_text.with_degraded(description, degraded, status_limit)
@@ -1282,7 +1289,10 @@ def fixed(state: str, description: str) -> Final:
     return Final(state, status_text.trim(description, status_text.DESCRIPTION_LIMIT), "", None, None)
 
 
-def omp_install_failed() -> Final:
+def omp_install_failed(plan: Mapping[str, Any]) -> Final:
+    if plan.get("recovery_claim"):
+        body = "\n".join(unavailable.notice(plan["head_sha"], [unavailable.RECOVERY_SPENT]))
+        return Final(PENDING, status_text.OMP_INSTALL, body, None, None, RECOVERY_SPENT)
     return Final(PENDING, status_text.OMP_INSTALL, "", None, None, OMP_INSTALL)
 
 

@@ -618,6 +618,9 @@ def plan_round(
     changed_base = latest["base_ref"] != base_ref or (
         recorded is not None and recorded.get("base_sha") is not None and recorded["base_sha"] != base_sha
     )
+    unknown_patch = digest.startswith(UNREAD_DIGEST) or latest["patch_digest"].startswith(UNREAD_DIGEST)
+    if latest["decision"] == DO_NOT_SHIP and unknown_patch:
+        return Round(SKIP, "cannot establish a distinct patch since the DO NOT SHIP decision")
     if latest["decision"] == DO_NOT_SHIP and latest["patch_digest"] == digest and not digest.startswith(UNREAD_DIGEST):
         return (
             _decided_again(latest, head_sha, manual, allow_carry=True)
@@ -634,6 +637,22 @@ def plan_round(
         and latest.get("open_defects")
         and (manual or changed_base or base_change_unreadable or base_changed_at is not None)
     ):
+        if latest["patch_digest"] == digest or unknown_patch:
+            if force and not unknown_patch:
+                return _forced_round(
+                    found.records,
+                    digest=digest,
+                    latest=latest,
+                    paths=paths,
+                    reason="a dispute on the unchanged patch requires re-judgement",
+                )
+            return Round(
+                CARRY,
+                "losing attestation is not a fix to the outstanding findings",
+                latest["cycle"],
+                latest["round"],
+                latest,
+            )
         return Round(
             FOLLOW_UP,
             "the previous scope is no longer attested; review all paths and dispose of the open findings",

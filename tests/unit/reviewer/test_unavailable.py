@@ -76,6 +76,16 @@ def _pending(policy: Policy, attempts: list[Attempt], reasons: tuple[str, ...] =
     )
 
 
+@pytest.mark.parametrize("attempts", [[], [_absent(1, "small", absence.QUOTA, "out of quota", "anthropic")]])
+def test_an_unsuccessful_recovery_never_promises_or_admits_another_attempt(
+    policy: Policy, attempts: list[Attempt]
+) -> None:
+    final = _pending(policy, attempts, recovery_claim=True, served_error="gateway unavailable" if not attempts else "")
+    assert final.pending_cause == retry.RECOVERY_SPENT and unavailable.NEW_HEAD in final.body
+    assert unavailable.SWEEP_RETRIES not in final.body
+    assert retry.RECOVERY_SPENT not in (*retry.SWEPT_CAUSES, *retry.MANUAL_ONLY_CAUSES)
+
+
 def test_every_absence_kind_and_pending_cause_has_a_reason() -> None:
     assert set(unavailable.ABSENCE_CAUSES) | {absence.OK} == set(absence.KINDS)
     handled = {*unavailable.PENDING_CAUSES, retry.ALL_ABSENT, retry.UNAVAILABLE}
