@@ -1948,7 +1948,6 @@ def test_dispatch_cannot_reopen_an_oversized_head_without_a_new_scope(
     )
     policy = replace(policy, evidence=replace(policy.evidence, validated_additions=(entry,)))
     monkeypatch.setattr(cli, "load_policy", lambda _: policy)
-    monkeypatch.setattr(cli.validated, "attest", lambda *_: "check failed" if case == "failed" else True)
     files = [{"filename": meta, "status": "modified"}, {"filename": payload, "status": "added"}]
     if case == "mixed":
         files.append({"filename": CHECKER, "status": "modified"})
@@ -1982,38 +1981,26 @@ def test_dispatch_cannot_reopen_an_oversized_head_without_a_new_scope(
         event_name="workflow_dispatch",
         event={"inputs": inputs},
     )
-    if case in ("retargeted", "rendered"):
-        assert code == 0 and values["decision"] == ("scoped-oversize" if case == "rendered" else "review")
-        assert values["post"] == "true" and values["recovery_claim"] == "true" and plan["derived"]["entry"] == "seeds"
-        if case == "rendered":
-            assert plan["brief_mode"] == "oversize"
-            directory = tmp_path / "final"
-            assert (
-                cli.main(
-                    [
-                        "finalize",
-                        "--plan",
-                        str(tmp_path / "plan/plan.json"),
-                        "--attempts-dir",
-                        str(tmp_path / "attempts"),
-                        "--out-dir",
-                        str(directory),
-                    ]
-                )
-                == 0
-            )
-            fake.state = State.from_json(json.loads((directory / "state/state.json").read_text()))
-            assert fake.state.pending_cause == "scoped-oversize"
-            fake.built.clear()
-            assert (
-                _plan(monkeypatch, tmp_path, fake, event_name="workflow_dispatch", event={"inputs": inputs})[1][
-                    "decision"
-                ]
-                == "skip"
-            )
-            assert not fake.built
-        return
     assert code == 0 and values["decision"] == "skip" and values["post"] == "false"
+
+
+def test_configured_attestation_does_not_suppress_an_ordinary_full_review_replay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy
+) -> None:
+    entry = derived.ValidatedEntry(
+        "seeds",
+        ("results-data/*.json",),
+        ("inventory.json",),
+        attested_by="results-data",
+        attestation_workflow=".github/workflows/ci.yml",
+    )
+    monkeypatch.setattr(
+        cli, "load_policy", lambda _: replace(policy, evidence=replace(policy.evidence, validated_additions=(entry,)))
+    )
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    _, _, plan = _plan(monkeypatch, tmp_path, FakeGitHub(_pull(), SOUNDNESS))
+    assert plan["decision"] == "review" and plan["evidence_files"] == [CHECKER]
+    assert "derived" not in plan and "full_oversize_recovery" not in plan
 
 
 def test_retargeting_the_same_head_keeps_prior_findings_for_disposition(

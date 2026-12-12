@@ -326,6 +326,33 @@ def test_valid_owner_evidence_does_not_depend_on_stale_scoped_evidence() -> None
             assert message == status_text.gate_pass_standin("joeharris76")
 
 
+@pytest.mark.parametrize("source", ["attested_by", "verifier"])
+def test_head_gate_refuses_a_previously_successful_validated_review(
+    monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    from theseus_reviewer._vendor import yaml
+
+    policy = yaml.safe_load(POLICY.read_text())
+    entry = {"name": "results", "added": ["data/*.json"], "reviewed": ["data/index.txt"]}
+    if source == "verifier":
+        entry[source] = {"workflow": ".github/workflows/ci.yml", "artifact": "data-{head}", "receipt": "r.json"}
+    else:
+        entry.update(attested_by="results-data", attestation_workflow=".github/workflows/ci.yml")
+    policy["evidence"]["validated_additions"] = [entry]
+    digest = gate.parse_policy(policy).evidence.validated_additions[0].digest()
+    scope = {"entry": "results", "digest": digest, "paths": ["data/a.json"], "base_sha": OTHER_HEAD}
+    _stub_unreadable_pull(monkeypatch, 0)
+    pull = _test_pull()
+    pull["base"]["sha"] = OTHER_HEAD
+    monkeypatch.setattr(gate, "fetch_pull", lambda *_: pull)
+    monkeypatch.setattr(gate, "fetch_files", lambda *_: [{"filename": SOUNDNESS_FILES[0]}])
+    monkeypatch.setattr(gate, "fetch_statuses", lambda *_: [_success_status()])
+    monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [_receipt(body=_receipt_body(derived=scope))])
+    monkeypatch.setattr(gate, "fetch_text", lambda *_: yaml.safe_dump(policy))
+    head, status, message = gate.evaluate("o/r", 7, "token", CONFIG)
+    assert head == HEAD and status == gate.WAITING and "immutable merge candidate" in message
+
+
 def test_standin_with_extra_text_waits() -> None:
     comments = [_attestation(f"note: Stand-in review: APPROVE {HEAD} thanks")]
     expected = review_check.decide(HEAD, SOUNDNESS_FILES, [], _matcher(), None, comments, binding=BINDING)

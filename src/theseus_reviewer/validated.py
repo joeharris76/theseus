@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-import base64
 import hashlib
+import io
 import json
 import re
+import stat
 import tempfile
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +14,6 @@ from typing import Any
 from urllib.parse import quote
 
 from . import github
-from ._vendor import yaml
 from .derived import ValidatedEntry
 
 RECEIPT_MAX_BYTES = 200_000
@@ -187,129 +188,166 @@ def _paged(api: Api, path: str, key: str) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for page in range(1, ATTEST_PAGES + 1):
         listing = api.get_json(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
-        items.extend(item for item in listing.get(key) or [] if isinstance(item, dict))
-        total = listing.get("total_count")
-        if isinstance(total, int) and not isinstance(total, bool) and len(items) >= total:
+        batch, total = listing[key], listing["total_count"]
+        if type(total) is not int or not isinstance(batch, list) or any(not isinstance(i, dict) for i in batch):
+            raise ValueError(f"invalid {key} listing")
+        items.extend(batch)
+        if len(items) == total:
             return items
-        if not listing.get(key):
-            break
+        if len(items) > total or not batch:
+            raise ValueError(f"incomplete {key} listing")
     raise ValueError(f"more than {ATTEST_PAGES * 100} {key.replace('_', ' ')} to read")
 
 
-GITHUB_ACTIONS_APP_ID = 15368
+CI_WORKFLOW = ".github/workflows/ci.yml"
+RESULTS_JOB = "results-data"
 
 
-COMPARISON_STEP = "Validate ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate receipt key")
+    return result
 
 
-def _merge_enforced(run: Mapping[str, Any], subject: PullSubject, api: Api, name: str) -> bool:
-    rules = api.get_json(f"repos/{subject.repo}/rules/branches/{quote(subject.base_ref, safe='')}?per_page=100")
-    strict = any(
-        check.get("context") == name and check.get("integration_id") == GITHUB_ACTIONS_APP_ID
-        for rule in rules
-        if rule["type"] == "required_status_checks"
-        and rule["parameters"].get("strict_required_status_checks_policy") is True
-        for check in rule["parameters"]["required_status_checks"]
-    )
-    return strict and any(
-        workflow.get("path") == run["path"]
-        and workflow.get("repository_id") == run["repository"]["id"]
-        and (
-            workflow.get("sha") == subject.base_sha
-            or (not workflow.get("sha") and workflow.get("ref") == f"refs/heads/{subject.base_ref}")
-        )
-        for rule in rules
-        if rule["type"] == "workflows"
-        for workflow in rule["parameters"]["workflows"]
-    )
-
-
-def _execution_refusal(run: Mapping[str, Any], job: Mapping[str, Any], subject: PullSubject, api: Api) -> str | None:
-    name = job["name"]
-    if not _merge_enforced(run, subject, api, name):
-        return "the base does not strictly require the validator workflow and its Actions job at merge"
-    stamp = f"Validate {subject.base_sha}...{subject.head}"
-    matching = [step for step in job.get("steps") or [] if step.get("name") == stamp]
-    if len(matching) != 1 or (matching[0].get("status"), matching[0].get("conclusion")) != ("completed", "success"):
-        return "the named job has no successful validation step bound to this comparison"
-    path = f"repos/{subject.repo}/contents/{run['path']}?ref="
-    base = api.get_json(path + subject.base_sha)
-    head = api.get_json(path + subject.head)
+def _exact_receipt(archive: bytes, artifact: Mapping[str, Any]) -> dict[str, Any]:
     if (
-        base.get("type") != "file"
-        or base.get("encoding") != "base64"
-        or not SHA.fullmatch(_text(base.get("sha")))
-        or base["sha"] != head.get("sha")
+        len(archive) != artifact["size_in_bytes"]
+        or artifact["digest"] != "sha256:" + hashlib.sha256(archive).hexdigest()
     ):
-        return "the validator workflow differs from the trusted base workflow"
-    workflow = yaml.safe_load(base64.b64decode(base["content"]))
-    jobs = [job for key, job in workflow["jobs"].items() if job.get("name", key) == name]
-    if len(jobs) != 1 or any(key in jobs[0] for key in ("uses", "if", "needs", "strategy", "continue-on-error")):
-        return "the required workflow does not unconditionally run the named validator job"
-    steps = [step for step in jobs[0]["steps"] if step.get("name") == COMPARISON_STEP]
-    if len(steps) != 1 or not steps[0].get("run") or any(key in steps[0] for key in ("if", "continue-on-error")):
-        return "the trusted validator does not require successful validation of this comparison"
-    return None
-
-
-def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) -> bool | str:
-    api = api or Api()
-    name = entry.attested_by
-    if not entry.attestation_workflow or not name:
-        return "no workflow bound to the attestation"
-    repo = subject.repo.casefold()
-    try:
-        runs = [
-            run
-            for run in _paged(api, f"repos/{subject.repo}/actions/runs?head_sha={subject.head}", "workflow_runs")
-            if run.get("head_sha") == subject.head
-            and run.get("path") == entry.attestation_workflow
-            and run.get("event") == "pull_request"
-            and run.get("head_branch") == subject.head_ref
-            and isinstance(run.get("id"), int)
-            and not isinstance(run["id"], bool)
-            and _text((run.get("repository") or {}).get("full_name")).casefold() == repo
-            and _text((run.get("head_repository") or {}).get("full_name")).casefold() == repo
-        ]
-        if not runs:
-            return f"no workflow job named {name!r} for this head"
-        run = max(runs, key=lambda item: item["id"])
-        if len(run.get("pull_requests") or []) != 1 or _attached_refusal(run, subject):
-            return "the latest validator run is not bound to this pull request and base"
-        attempt = run.get("run_attempt")
-        if type(attempt) is not int or attempt < 1 or run.get("status") not in ("in_progress", "completed"):
-            return "the latest validator attempt has not started"
-        jobs = [
-            job
-            for job in _paged(api, f"repos/{subject.repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs", "jobs")
-            if job.get("name") == name and job.get("head_sha") == subject.head
-        ]
-        if not jobs:
-            return f"no workflow job named {name!r} for this head"
-        if bad := next(
-            (job for job in jobs if job.get("status") != "completed" or job.get("conclusion") != "success"), None
-        ):
-            return f"job {name!r} has not succeeded for this head ({bad.get('status')}/{bad.get('conclusion')})"
-        if len(jobs) != 1:
-            return f"multiple workflow jobs named {name!r} for this head"
-        if refusal := _execution_refusal(run, jobs[0], subject, api):
-            return refusal
-        current = api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")
+        raise ValueError("receipt archive digest or size differs")
+    with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+        members = zipped.infolist()
         if (
-            current.get("state") != "open"
-            or current.get("number") != subject.pr
-            or any(
-                ref["sha"] != sha or ref["ref"] != branch or ref["repo"]["full_name"].casefold() != repo
-                for ref, sha, branch in (
-                    (current["head"], subject.head, subject.head_ref),
-                    (current["base"], subject.base_sha, subject.base_ref),
-                )
-            )
+            len(members) != 1
+            or members[0].orig_filename != "receipt.json"
+            or members[0].file_size > RECEIPT_MAX_BYTES
+            or stat.S_IFMT(members[0].external_attr >> 16) not in (0, stat.S_IFREG)
+            or members[0].external_attr & 0x10
         ):
-            return "the pull request base or head moved while the check was read"
-    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError) as exc:
-        return f"the check could not be read: {exc}"
-    return True
+            raise ValueError("expected exactly one bounded receipt.json")
+        with zipped.open(members[0]) as member:
+            receipt = json.loads(member.read(RECEIPT_MAX_BYTES + 1).decode("utf-8"), object_pairs_hook=_unique_object)
+    if not isinstance(receipt, dict):
+        raise ValueError("expected a receipt object")
+    return receipt
+
+
+def check_validation_receipt(
+    subject: PullSubject,
+    merge_sha: str,
+    omitted: Sequence[str],
+    *,
+    api: Api | None = None,
+    read_archive: Callable[[str], bytes] = github._gh_bytes,
+    tree_blobs: Callable[[str, str], dict[str, tuple[str, str]] | None] = github.tree_blobs,
+    read_blob: Callable[[str], bytes] = lambda path: github._gh_bytes(path, accept="application/vnd.github.raw+json"),
+) -> int:
+    api = api or Api()
+    if (
+        not all(SHA.fullmatch(value) for value in (merge_sha, subject.head, subject.base_sha))
+        or not omitted
+        or len(set(omitted)) != len(omitted)
+        or any(not path.endswith(".json") or any(s in ("", ".", "..") for s in path.split("/")) for path in omitted)
+    ):
+        raise ValueError("invalid comparison or omitted paths")
+    root = f"repos/{subject.repo}"
+    pull = api.get_json(f"{root}/pulls/{subject.pr}")
+    if (
+        pull["state"] != "open"
+        or pull["number"] != subject.pr
+        or pull["merge_commit_sha"] != merge_sha
+        or any(
+            ref["repo"]["full_name"].casefold() != subject.repo.casefold() or (ref["ref"], ref["sha"]) != (branch, sha)
+            for ref, branch, sha in (
+                (pull["base"], subject.base_ref, subject.base_sha),
+                (pull["head"], subject.head_ref, subject.head),
+            )
+        )
+    ):
+        raise ValueError("not the open same-repository comparison")
+    commit = api.get_json(f"{root}/git/commits/{merge_sha}")
+    if commit["sha"] != merge_sha or [p["sha"] for p in commit["parents"]] != [subject.base_sha, subject.head]:
+        raise ValueError("candidate parents differ")
+
+    runs = [
+        run
+        for run in _paged(api, f"{root}/actions/runs?head_sha={subject.base_sha}", "workflow_runs")
+        if run.get("path") == CI_WORKFLOW
+        and run.get("event") == TRUSTED_EVENT
+        and run.get("head_sha") == subject.base_sha
+        and (not run.get("pull_requests") or any(p.get("number") == subject.pr for p in run["pull_requests"]))
+    ]
+    if not runs:
+        raise ValueError("no validator run")
+    run = max(runs, key=lambda r: r["id"])
+    run_id, attempt = run["id"], run["run_attempt"]
+    if (
+        type(run_id) is not int
+        or run_id < 1
+        or type(attempt) is not int
+        or attempt != 1
+        or (run["status"], run["conclusion"]) != ("completed", "success")
+        or len(run["pull_requests"]) != 1
+        or _attached_refusal(run, subject)
+    ):
+        raise ValueError("validator run is not a successful bound first attempt")
+    jobs = _paged(api, f"{root}/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+    if len(jobs) != 1 or any(
+        jobs[0].get(key) != value
+        for key, value in (
+            ("name", RESULTS_JOB),
+            ("head_sha", subject.base_sha),
+            ("status", "completed"),
+            ("conclusion", "success"),
+        )
+    ):
+        raise ValueError("receipt source is not uniquely the successful results-data job")
+    name = f"validated-additions-{run_id}-{attempt}"
+    artifacts = _paged(api, f"{root}/actions/runs/{run_id}/artifacts?name={name}", "artifacts")
+    if len(artifacts) != 1:
+        raise ValueError("missing or duplicate validation artifact")
+    artifact = artifacts[0]
+    if (
+        artifact["name"] != name
+        or artifact["expired"] is not False
+        or type(artifact["id"]) is not int
+        or artifact["id"] <= 0
+        or artifact["workflow_run"]["id"] != run_id
+        or not 0 < artifact["size_in_bytes"] <= 2 * RECEIPT_MAX_BYTES
+    ):
+        raise ValueError("artifact is not bound to this run")
+    receipt = _exact_receipt(read_archive(f"{root}/actions/artifacts/{artifact['id']}/zip"), artifact)
+    expected = {
+        "schema_version": 1,
+        "repository": subject.repo,
+        "pr_number": subject.pr,
+        "base_sha": subject.base_sha,
+        "head_sha": subject.head,
+        "merge_sha": merge_sha,
+        "workflow": CI_WORKFLOW,
+        "job": RESULTS_JOB,
+        "run_id": run_id,
+        "run_attempt": attempt,
+    }
+    files = receipt.pop("files", None)
+    if (
+        receipt != expected
+        or any(type(receipt[k]) is not int for k in ("schema_version", "pr_number", "run_id", "run_attempt"))
+        or not isinstance(files, dict)
+        or files.keys() != set(omitted)
+    ):
+        raise ValueError("receipt comparison or file set differs")
+    candidate, head = (tree_blobs(subject.repo, ref) for ref in (merge_sha, subject.head))
+    if candidate is None or head is None:
+        raise ValueError("incomplete candidate or head tree")
+    for path in omitted:
+        mode, oid = candidate.get(path, ("", ""))
+        if mode != "100644" or head.get(path) != (mode, oid) or not SHA.fullmatch(oid):
+            raise ValueError("omitted file is not a regular blob shared by the candidate and head")
+        if hashlib.sha256(read_blob(f"{root}/git/blobs/{oid}")).hexdigest() != files[path]:
+            raise ValueError("validated digest differs from candidate bytes")
+    return artifact["id"]
 
 
 def _artifact_refusal(

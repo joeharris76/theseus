@@ -54,7 +54,6 @@ from . import (
     suggestions,
     sweep,
     unavailable,
-    validated,
 )
 from . import (
     attempts as attempt_files,
@@ -838,12 +837,9 @@ def command_plan(args: argparse.Namespace) -> int:
     )
     if _is_adjudication(event_name, event):
         return _plan_adjudication(out_dir, plan, policy, event)
-    trusted_comparison = os.environ.get("GITHUB_SHA") == plan["base_sha"]
-    can_attest = same_repo and trusted_comparison
     try:
         previous = github.latest_state(repo, pr, plan["base_ref"])
     except (github.GitHubError, KeyError, ValueError) as exc:
-        can_attest = False
         if manual:
             plan["decision_reason"] = f"the retry state could not be read: {exc}"
             return _refused_marked(_finish_plan(out_dir, plan), marked, plan)
@@ -855,9 +851,6 @@ def command_plan(args: argparse.Namespace) -> int:
     if (not previous or previous.head_sha != plan["head_sha"]) and any(
         entry.attestation_workflow for entry in policy.evidence.validated_additions
     ):
-        if not manual and os.environ.get("GITHUB_RUN_ATTEMPT", "1") != "1":
-            plan["decision_reason"] = "this replay has no authoritative retry state for the head"
-            return _finish_plan(out_dir, plan)
         try:
             posts = unavailable.posts_of(github.issue_comments(repo, pr), github.reviews(repo, pr))
             last = unavailable.previous_key(posts, plan["head_sha"], plan["bot_login"])
@@ -888,24 +881,8 @@ def command_plan(args: argparse.Namespace) -> int:
         rules=policy.retry,
         reset_at=reset_at,
     )
-    recover_oversize = (
-        event_name == "workflow_dispatch"
-        and not marked
-        and same_repo
-        and isinstance(event_inputs, dict)
-        and event_inputs.get("head") == plan["head_sha"]
-        and previous is not None
-        and previous.pr == pr
-        and previous.head_sha == plan["head_sha"]
-        and previous.outcome == retry.PENDING
-        and previous.pending_cause == retry.FULL_OVERSIZE
-        and (previous.base_ref, previous.base_sha) == (plan["base_ref"], plan["base_sha"])
-        and previous.attempted_at is None
-        and len(retry.recent_retries(previous, now)) < policy.retry.daily_budget
-        and any(entry.attestation_workflow for entry in policy.evidence.validated_additions)
-    )
     deferred: retry.RerunDecision | None = None
-    if not rerun.allowed and not recover_oversize:
+    if not rerun.allowed:
         if not rerun.exemptible:
             plan["decision_reason"] = rerun.reason
             return _refused_marked(_finish_plan(out_dir, plan), marked, plan)
@@ -949,18 +926,6 @@ def command_plan(args: argparse.Namespace) -> int:
         plan.update({"decision": HOLD, "decision_reason": lock_hold})
         return _finish_plan(out_dir, plan)
 
-    def _validated_subject(added: tuple[str, ...]) -> validated.Subject:
-        return validated.Subject(
-            repo,
-            pr,
-            plan["head_sha"],
-            pull["head"]["ref"],
-            plan["base_sha"],
-            plan["base_ref"],
-            merge_base,
-            added,
-        )
-
     return plan_decision(
         plan,
         policy,
@@ -977,8 +942,7 @@ def command_plan(args: argparse.Namespace) -> int:
             event_name=event_name,
             base_changed_at=base_changed_at,
             base_change_unreadable=base_change_unreadable,
-            recover_oversize=recover_oversize,
-            reason_suffix="newly attested review scope" if recover_oversize else rerun.reason,
+            reason_suffix=rerun.reason,
             deferred=deferred,
             marked=marked,
             body=pull.get("body") or "",
@@ -986,10 +950,6 @@ def command_plan(args: argparse.Namespace) -> int:
             title=pull.get("title") or "",
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
-            prove=(lambda entry, added: validated.prove(entry, _validated_subject(added)))
-            if trusted_comparison
-            else None,
-            attest=(lambda entry, added: validated.attest(entry, _validated_subject(added))) if can_attest else None,
         ),
         matchers,
     )
@@ -1099,7 +1059,7 @@ def _derived_eligibility(
         return bool(matching([path], gate_paths))
 
     found = derived.assess(policy.evidence.derived_paths, inputs.files, inputs.states, inputs.full_diff, _held)
-    if found is not None:
+    if found is not None or (inputs.attest is None and inputs.prove is None):
         return found
     classifier = policy.classifier
     classified = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
@@ -1113,7 +1073,7 @@ def _derived_eligibility(
         if candidate.entry.verifier is None:
             if not candidate.entry.attestation_workflow or inputs.attest is None:
                 continue
-            attested = inputs.attest(candidate.entry, candidate.added)
+            attested = inputs.attest(candidate.entry, candidate.paths)
             if attested is True:
                 return candidate
             print(f"review-verdict: validated additions {candidate.entry.name!r} not used: {attested}", file=sys.stderr)

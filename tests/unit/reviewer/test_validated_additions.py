@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-import base64
 import copy
+import hashlib
+import io
 import json
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -506,182 +508,191 @@ def _live_pull(head: str = HEAD) -> dict[str, Any]:
     return pull
 
 
-def _checks_api(
-    jobs: list[dict[str, Any]],
-    head: str = HEAD,
-    runs: list[dict[str, Any]] | None = None,
-    *,
-    strict: bool = True,
-    required_app: int | None = 15368,
-    required_workflow: str = WORKFLOW,
-    conditional: bool = False,
-    workflow_changed: bool = False,
-) -> validated.Api:
-    listed = [_workflow_run()] if runs is None else runs
+@pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        "wrong-repo",
+        "fork",
+        "wrong-pr",
+        "wrong-merge",
+        "base-advanced",
+        "parents",
+        "workflow",
+        "event",
+        "execution-sha",
+        "failed",
+        "skipped",
+        "sibling",
+        "rerun",
+        "duplicate-artifact",
+        "missing-artifact",
+        "expired",
+        "artifact-name",
+        "foreign-artifact",
+        "archive-digest",
+        "extra-member",
+        "duplicate-member",
+        "symlink-member",
+        "duplicate-key",
+        "extra-field",
+        "schema",
+        "bool-pr",
+        "float-attempt",
+        "receipt-run",
+        "receipt-attempt",
+        "receipt-workflow",
+        "receipt-job",
+        "receipt-base",
+        "receipt-head",
+        "receipt-merge",
+        "missing-inventory",
+        "extra-file",
+        "wrong-bytes",
+        "different-head-blob",
+        "upper-digest",
+        "incomplete-list",
+    ],
+)
+def test_exact_validation_receipt(fault: str | None) -> None:
+    merge = "e" * 40
+    paths = (BUNDLE_A, INVENTORY)
+    contents = {BUNDLE_A: b'{"rows":2}\n', INVENTORY: b'{"count":1}\n'}
+    files = {p: hashlib.sha256(data).hexdigest() for p, data in contents.items()}
+    receipt = {
+        "schema_version": 1,
+        "repository": REPO,
+        "pr_number": 7,
+        "base_sha": BASE,
+        "head_sha": HEAD,
+        "merge_sha": merge,
+        "workflow": ".github/workflows/ci.yml",
+        "job": "results-data",
+        "run_id": 11,
+        "run_attempt": 1,
+        "files": files,
+    }
+    receipt.update(
+        {
+            "extra-field": {"data": []},
+            "schema": {"schema_version": 2},
+            "bool-pr": {"pr_number": True},
+            "float-attempt": {"run_attempt": 1.0},
+            "receipt-run": {"run_id": 21},
+            "receipt-attempt": {"run_attempt": 2},
+            "receipt-workflow": {"workflow": WORKFLOW},
+            "receipt-job": {"job": CHECK},
+            "receipt-base": {"base_sha": HEAD},
+            "receipt-head": {"head_sha": BASE},
+            "receipt-merge": {"merge_sha": HEAD},
+            "wrong-repo": {"repository": "x/y"},
+        }.get(fault, {})
+    )
+    if fault == "missing-inventory":
+        del files[INVENTORY]
+    elif fault == "extra-file":
+        files[BUNDLE_B] = files[BUNDLE_A]
+    elif fault == "upper-digest":
+        files[BUNDLE_A] = files[BUNDLE_A].upper()
+    raw = json.dumps(receipt)
+    if fault == "duplicate-key":
+        raw = raw.replace('"files":', '"files": {}, "files":')
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        member = zipfile.ZipInfo("receipt.json")
+        if fault == "symlink-member":
+            member.external_attr = 0o120777 << 16
+        archive.writestr(member, raw)
+        if fault == "extra-member":
+            archive.writestr("raw-data", "unwanted")
+        if fault == "duplicate-member":
+            with pytest.warns(UserWarning, match="Duplicate name"):
+                archive.writestr("receipt.json", raw)
+    data = stream.getvalue()
+    run = {
+        "id": 11,
+        "run_attempt": 2 if fault == "rerun" else 1,
+        "repository": _attached()["base"]["repo"],
+        "head_repository": _attached()["head"]["repo"],
+        "pull_requests": [_attached(number=8 if fault == "wrong-pr" else 7)],
+        "path": WORKFLOW if fault == "workflow" else ".github/workflows/ci.yml",
+        "event": "pull_request" if fault == "event" else "pull_request_target",
+        "head_sha": HEAD if fault == "execution-sha" else BASE,
+        "status": "completed",
+        "conclusion": "failure" if fault == "failed" else "success",
+    }
+    job = {
+        "name": "results-data",
+        "head_sha": BASE,
+        "status": "completed",
+        "conclusion": "skipped" if fault == "skipped" else "success",
+    }
+    artifact = {
+        "id": 47,
+        "name": "wrong" if fault == "artifact-name" else "validated-additions-11-1",
+        "expired": fault == "expired",
+        "workflow_run": {"id": 19 if fault == "foreign-artifact" else 11},
+        "size_in_bytes": len(data),
+        "digest": "sha256:" + ("a" * 64 if fault == "archive-digest" else hashlib.sha256(data).hexdigest()),
+    }
+    root = f"repos/{REPO}"
 
     def get_json(path: str) -> Any:
-        if path.startswith(f"repos/{REPO}/actions/runs?head_sha={HEAD}&per_page=100&page="):
-            return {"workflow_runs": listed, "total_count": len(listed)}
-        if path.startswith(f"repos/{REPO}/actions/runs/") and "/attempts/1/jobs?per_page=100&page=" in path:
-            return {"jobs": jobs, "total_count": len(jobs)}
-        if path.startswith(f"repos/{REPO}/contents/{WORKFLOW}?ref="):
-            job = {"name": CHECK, "steps": [{"name": validated.COMPARISON_STEP, "run": "./validate"}]}
-            if conditional:
-                job["if"] = "github.event_name == 'pull_request'"
-            content = yaml.safe_dump({"jobs": {"validate": job}})
-            return {
-                "type": "file",
-                "sha": HEAD if workflow_changed and path.endswith(HEAD) else BASE,
-                "encoding": "base64",
-                "content": base64.b64encode(content.encode()).decode(),
-            }
-        if path == f"repos/{REPO}/rules/branches/develop?per_page=100":
-            return [
-                {
-                    "type": "required_status_checks",
-                    "parameters": {
-                        "strict_required_status_checks_policy": strict,
-                        "required_status_checks": [{"context": CHECK, "integration_id": required_app}],
-                    },
-                },
-                {
-                    "type": "workflows",
-                    "parameters": {
-                        "workflows": [
-                            {"path": required_workflow, "ref": "refs/heads/develop", "repository_id": REPO_ID}
-                        ]
-                    },
-                },
-            ]
-        if path == f"repos/{REPO}/pulls/7":
-            return _live_pull(head)
+        if path == f"{root}/pulls/7":
+            pull = _live_pull()
+            pull["merge_commit_sha"] = HEAD if fault == "wrong-merge" else merge
+            if fault == "base-advanced":
+                pull["base"]["sha"] = HEAD
+            if fault == "fork":
+                pull["head"]["repo"]["full_name"] = "fork/repo"
+            return pull
+        if path == f"{root}/git/commits/{merge}":
+            return {"sha": merge, "parents": [{"sha": BASE}, {"sha": BASE if fault == "parents" else HEAD}]}
+        if path == f"{root}/actions/runs?head_sha={BASE}&per_page=100&page=1":
+            return {"total_count": 1, "workflow_runs": [run]}
+        if path == f"{root}/actions/runs/11/attempts/1/jobs?per_page=100&page=1":
+            jobs = [job, {**job, "name": "other"}] if fault == "sibling" else [job]
+            return {"total_count": len(jobs), "jobs": jobs}
+        if path == f"{root}/actions/runs/11/artifacts?name=validated-additions-11-1&per_page=100&page=1":
+            listing = (
+                []
+                if fault in ("missing-artifact", "incomplete-list")
+                else [artifact] * (2 if fault == "duplicate-artifact" else 1)
+            )
+            return {"total_count": 1 if fault == "incomplete-list" else len(listing), "artifacts": listing}
         raise AssertionError(path)
 
-    return validated.Api(get_json=get_json)
+    def archive_bytes(path: str) -> bytes:
+        assert path == f"{root}/actions/artifacts/47/zip"
+        return data
 
+    ids = {p: hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest() for p, b in contents.items()}
 
-def _workflow_run(**over: Any) -> dict[str, Any]:
-    return {
-        "id": 11,
-        "head_sha": HEAD,
-        "path": WORKFLOW,
-        "event": "pull_request",
-        "head_branch": HEAD_REF,
-        "run_attempt": 1,
-        "status": "completed",
-        "repository": {**_attached()["head"]["repo"], "full_name": REPO},
-        "head_repository": {**_attached()["head"]["repo"], "full_name": REPO},
-        "pull_requests": [_attached()],
-        **over,
-    }
+    def tree(repo: str, ref: str) -> dict[str, tuple[str, str]]:
+        assert repo == REPO and ref in (HEAD, merge)
+        return {p: ("100644", BASE if ref == HEAD and fault == "different-head-blob" else ids[p]) for p in paths}
 
+    def read_blob(path: str) -> bytes:
+        return next(
+            b"changed" if fault == "wrong-bytes" else contents[p] for p in paths if path == f"{root}/git/blobs/{ids[p]}"
+        )
 
-def _run(**over: Any) -> dict[str, Any]:
-    stamp = {"name": f"Validate {BASE}...{HEAD}", "status": "completed", "conclusion": "success"}
-    return {"name": CHECK, "head_sha": HEAD, "status": "completed", "conclusion": "success", "steps": [stamp], **over}
+    def check() -> int:
+        return validated.check_validation_receipt(
+            _subject(),
+            merge,
+            paths,
+            api=validated.Api(get_json),
+            read_archive=archive_bytes,
+            tree_blobs=tree,
+            read_blob=read_blob,
+        )
 
-
-def _attest(jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, Any]] | None = None) -> Any:
-    (entry,) = _policy(_attested_entry()).evidence.validated_additions
-    return validated.attest(entry, _subject(), _checks_api(jobs, head, runs))
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"strict": False},
-        {"conditional": True},
-        {"workflow_changed": True},
-        {"required_app": None},
-        {"required_app": 7},
-        {"required_workflow": ".github/workflows/other.yml"},
-    ],
-)
-def test_success_needs_an_unconditional_merge_enforced_workflow(change: dict[str, Any]) -> None:
-    (entry,) = _policy(_attested_entry()).evidence.validated_additions
-    assert validated.attest(entry, _subject(), _checks_api([_run()], **change)) is not True
-
-
-def test_attest_accepts_only_a_completed_successful_check_for_the_head() -> None:
-    assert _attest([_run()]) is True
-    for run in (
-        _run(conclusion="failure"),
-        _run(conclusion=None, status="in_progress"),
-        _run(conclusion="skipped"),
-        _run(steps=[]),
-        _run(steps=[{"name": f"Validate {MERGE_BASE}...{HEAD}", "status": "completed", "conclusion": "success"}]),
-    ):
-        assert isinstance(_attest([run]), str)
-
-
-def test_attest_refuses_a_failure_beside_a_success() -> None:
-    assert isinstance(_attest([_run(), _run(conclusion="failure")]), str)
-
-
-@pytest.mark.parametrize("job", [_run(name="Other"), _run(head_sha="f" * 40)])
-def test_attest_ignores_a_job_that_is_not_the_named_job_for_the_head(job: dict[str, Any]) -> None:
-    assert "no workflow job named" in _attest([job])
-    assert "no workflow job named" in _attest([])
-
-
-@pytest.mark.parametrize(
-    "run",
-    [
-        _workflow_run(head_sha="f" * 40),
-        _workflow_run(repository={"full_name": "fork/repo"}),
-        _workflow_run(head_repository={"full_name": "fork/repo"}),
-        _workflow_run(head_repository=None),
-        _workflow_run(id=True),
-        _workflow_run(path=".github/workflows/other.yml"),
-        _workflow_run(event="push"),
-    ],
-)
-def test_attest_ignores_a_workflow_run_for_another_head_or_repository(run: dict[str, Any]) -> None:
-    assert "no workflow job named" in _attest([_run()], runs=[run])
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"pull_requests": []},
-        {"pull_requests": [_attached(number=8)]},
-        {"pull_requests": [_attached(), _attached(number=8)]},
-        {"pull_requests": [_attached(base={**_attached()["base"], "sha": "d" * 40})]},
-        {"status": "queued", "run_attempt": 2},
-    ],
-)
-def test_an_older_success_does_not_cover_an_unbound_or_superseding_run(change: dict[str, Any]) -> None:
-    assert _attest([_run()], runs=[_workflow_run(), _workflow_run(id=12, **change)]) is not True
-
-
-def test_attest_reads_every_page_and_refuses_what_it_cannot_read_in_full() -> None:
-    (entry,) = _policy(_attested_entry()).evidence.validated_additions
-    first = [_run(name="Other") for _ in range(100)]
-    second = [_run(conclusion="failure")]
-
-    def paged(total: int) -> validated.Api:
-        def get_json(path: str) -> Any:
-            if "/actions/runs?" in path:
-                return {"workflow_runs": [_workflow_run()], "total_count": 1}
-            if path == f"repos/{REPO}/pulls/7":
-                return _live_pull()
-            page = int(path.rsplit("page=", 1)[1])
-            return {"jobs": {1: first, 2: second}.get(page, []), "total_count": total}
-
-        return validated.Api(get_json=get_json)
-
-    assert "has not succeeded" in validated.attest(entry, _subject(), paged(101))
-    assert "more than" in validated.attest(entry, _subject(), paged(10_000))
-
-
-def test_attest_refuses_when_the_head_moved_or_the_api_fails() -> None:
-    assert "head moved" in _attest([_run()], head="e" * 40)
-
-    def boom(path: str) -> Any:
-        raise github.GitHubError("down")
-
-    (entry,) = _policy(_attested_entry()).evidence.validated_additions
-    assert "could not be read" in validated.attest(entry, _subject(), validated.Api(get_json=boom))
+    if fault:
+        with pytest.raises(ValueError):
+            check()
+    else:
+        assert check() == artifact["id"]
 
 
 def test_an_attested_entry_does_not_hide_a_later_verifier_entry(
@@ -1225,7 +1236,7 @@ def test_a_derived_file_matching_a_logic_or_data_path_is_a_full_review(
     assert "derived" not in plan
 
 
-def test_the_attestation_sees_only_the_added_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_attestation_covers_every_omitted_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple[str, ...]] = []
 
     def attest(entry: derived.ValidatedEntry, paths: tuple[str, ...]) -> bool:
@@ -1233,7 +1244,7 @@ def test_the_attestation_sees_only_the_added_files(tmp_path: Path, monkeypatch: 
         return True
 
     _plan(Scenario(), _policy(_derived_entry()), tmp_path, monkeypatch, attest=attest, prove=None)
-    assert seen == [(BUNDLE_A, BUNDLE_B)]
+    assert seen == [tuple(sorted((BUNDLE_A, BUNDLE_B, INVENTORY)))]
 
 
 def test_derived_files_are_refused_on_a_verifier_entry() -> None:

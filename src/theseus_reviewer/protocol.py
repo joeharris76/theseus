@@ -635,7 +635,14 @@ def plan_round(
     if (
         derived_bound
         and latest.get("open_defects")
-        and (manual or changed_base or base_change_unreadable or base_changed_at is not None)
+        and (
+            latest["patch_digest"] == digest
+            or unknown_patch
+            or manual
+            or changed_base
+            or base_change_unreadable
+            or base_changed_at is not None
+        )
     ):
         if latest["patch_digest"] == digest or unknown_patch:
             if force and not unknown_patch:

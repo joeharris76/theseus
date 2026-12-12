@@ -175,7 +175,7 @@ With the pinned omp's catalog (`@smol` 144000, `@default`, `@review`, `@plan` an
 | huge | `@plan` | 872000 | selectable | selectable | 792000 | 707000 |
 | max | `@slow` | 872000 | selectable | selectable | 792000 | 707000 |
 
-A reviewer whose capacity is below the load is skipped (`skipped: the change needs about N tokens of reading; this reviewer's capacity is M`). When no reviewer fits, the result is pending. The sweep does not retry it. After a full review stops for size on a same-repository PR, a dispatch naming the exact head can admit one smaller metadata review if a newly successful validator proves the configured scope and daily budget remains. Theseus charges that recovery before running the reviewer. Neither a legacy oversize stop nor an oversized scoped review admits this exception. Otherwise split the PR. A reviewer that fails with a context overflow is not retried; the chain moves on.
+A reviewer whose capacity is below the load is skipped (`skipped: the change needs about N tokens of reading; this reviewer's capacity is M`). When no reviewer fits, the result is pending. Neither the sweep nor a validation dispatch retries an oversized head on the hosted gate. Split the PR so a reviewer can read it. A reviewer that fails with a context overflow is not retried; the chain moves on.
 
 `theseus preflight --policy PATH [--repo OWNER/NAME] [--base-ref REF] [--trusted-ref REF] [--head REF] [--json]` plans the local change without running a reviewer and prints `{"schema": 1, "reviewable": bool, "reasons": [...], "advisories": [...]}`. Exit `0` means reviewable, `3` not reviewable (a load above every reviewer's capacity), `2` the answer could not be determined (the diff cannot be built, the omp pin cannot be installed, the model catalog cannot be read, or no reviewer can be selected because the capacity of every reviewer that is not too large is unknown). Advisories name reviewers that cannot hold the change, or whose capacity is unknown, when others can.
 
@@ -242,25 +242,20 @@ evidence:
         receipt: seed-receipt.json       # JSON file inside the artifact
 ```
 
-Instead of `verifier`, an entry may declare `attested_by: "<exact Actions job name>"`. After upgrading the reviewer and workflow pins, add `attestation_workflow: .github/workflows/ci.yml` (use the path of your validator). Without that binding the policy still parses, but the reviewer reads the full change. Neither dispatch text nor a same-name job in another workflow is evidence.
+**Hosted behavior:** The gate posts to the PR head. It cannot guarantee which merge comparison will land. Both `verifier` and `attested_by` entries therefore get a full review, and an earlier validated-additions verdict cannot clear this gate. Existing `derived_paths` and independent owner reviews are separate. Setting `attestation_workflow` or upgrading the pins does not activate recovery.
 
-For a metadata review, the latest matching `pull_request` run must identify this open same-repository PR. GitHub can refresh that association. The named job must itself contain a successful step whose name binds the original event's base and head:
+**Exact-file receipt contract:** The trusted `results-data` job in `.github/workflows/ci.yml` must validate the synthetic merge and upload one immutable Actions artifact `validated-additions-<run_id>-<run_attempt>` containing only `receipt.json`. The JSON object has exactly these fields:
 
-```yaml
-- name: Validate ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}
-  env:
-    BASE: ${{ github.event.pull_request.base.sha }}
-    HEAD: ${{ github.event.pull_request.head.sha }}
-  run: ./validate-results "$BASE" "$HEAD"
-```
+- `schema_version`: integer `1`; `repository`: `owner/repo`; `pr_number`: integer.
+- `base_sha`, `head_sha`, `merge_sha`: full commit IDs. The merge parents must be the base and head, in that order.
+- `workflow`: `.github/workflows/ci.yml`; `job`: `results-data`; `run_id` and `run_attempt`: integers.
+- `files`: every omitted repository-relative path, including any changed derived inventory, mapped to the lowercase SHA-256 of the bytes the validator actually consumed. Do not hash a second checkout or include candidate data, logs, or secrets.
 
-Use the name on the actual validation command, not on a separate reporting step. The job must run unconditionally and without dependencies or a matrix. Neither the job nor the validation step can ignore failures. Theseus checks the trusted base workflow and refuses a PR that changes it.
+The receipt checker compares those hashes with the candidate's regular Git blobs. It checks the archive digest by immutable artifact ID. Actions associates artifacts with a run, not a job. The checker accepts only an unambiguous successful first attempt with the validator as its sole job, from a base-owned `pull_request_target` execution at the exact trusted SHA. Other installations lack supported producer proof. Never execute candidate code with a privileged token to produce a receipt.
 
-A status name alone does not enforce the source workflow, and GitHub considers skipped checks passing. The base's active rules must require **both** the workflow itself (same repository, path and base ref or commit) and a strict, up-to-date status check for that job from GitHub Actions. GitHub then enforces the workflow even after Theseus posts a green status; a same-name sibling is not a substitute. Without these protections the reviewer reads the full change. Upgrading a pin and setting the path do not enable metadata review on their own.
+**Owner action before activation:** Supply an independently verifiable trusted producer and a required check on the immutable candidate for just these PRs. Demonstrate that changing the base or head after success blocks merging without a new check, even before any Theseus rerun. An up-to-date rule, a job name, a test merge ref or a green head does not demonstrate that. Then have the candidate gate and its integration reviewed separately. No policy flag enables it here.
 
-Both verifier-backed and job-attested metadata reviews record the base used for policy, protected paths and the diff. The gate rejects an unknown or changed reviewed base; for an attested job it also rechecks the workflow, rule and job result. The proof section below applies only to entries with a `verifier`.
-
-An `attested_by` entry may also declare `derived`: exact `.json` paths that the attesting check regenerates, such as an inventory. They are not read, and are not required to change. Theseus does not confirm that the named check rebuilds or validates them, so list only files the check really covers.
+The remaining shapes describe policy compatibility, not an activation procedure. An `attested_by` entry may also declare `derived`: exact `.json` paths that the attesting check regenerates, such as an inventory.
 
 ```yaml
   validated_additions:
@@ -293,22 +288,7 @@ When the change is validated:
 - for a `verifier` entry the verdict body says `validated, not reproduced · added data not read`, and for an `attested_by` entry `metadata reviewed · data attested by <attested_by>, not read` (the data includes the changed `derived` files, which are not read either); the status description always ends in that wording, and when it does not fit, trailing segments are dropped in the same order as for derived paths, never the wording, except that an attested check name is shortened or dropped first (the `metadata reviewed` lead and `not read` always stay);
 - the marker records `derived: {entry, digest, paths}` as for derived paths: `digest` is the sha256 of the canonical entry (kind, name, sorted `added` and `reviewed`, sorted `derived` when the entry has any, the verifier or `attested_by`), and `paths` are the added files and the changed `derived` files. Every rule that follows a derived record applies: a later round that is not validated, or whose digest differs, reads the recorded paths; a round after DO NOT SHIP or REFUSED is a full review; an owner ruling cannot clear a validated record, which holds for a full review; and local reviews never use validated eligibility.
 
-### The proof
-
-"Validated" is never taken from the pull request, a comment, a status name or a check name. Theseus asks the trusted workflow for a receipt, with the GitHub read access the review job already has (`actions: write` includes `actions: read`; no new token, secret or permission), and plans as validated only when all of this holds:
-
-- a completed, successful run of exactly `verifier.workflow`, with `path` equal to it, event `pull_request_target` (so GitHub ran the workflow file from the pull request's base, not the head), in this repository, with a same-repository head and the pull request's head branch. The run's `head_sha` is the pull request's head under review, never its base. The run's `pull_requests` must be non-empty and name exactly one entry for this pull request (an integer `number`) whose `head.ref` and `head.sha` equal the planned head branch and head, and whose `base.ref` and `base.sha` equal the pull request's current base branch and base commit; every attached entry must target that base branch, and the attached `head.repo`, `base.repo` and the run's `repository` and `head_repository` must share one repository id and be this repository's API URL. An empty link list, a missing field or any other mismatch is not a proof (a run whose pull request has since closed reads as an empty list). Runs are found by workflow, event, status and branch, newest 30 only, and a run that fails any rule is skipped, not trusted;
-- the current base commit must be on the base branch. GitHub can refresh the attached pull request after the run, so this check does not date the validator code. The verifier must record the commit it actually checked out as `validator_sha`; the receipt's `base` and `validator_sha` must both equal the current base. If the base advances, a new verification is needed;
-- the pull request was open when the run started, targeted the same base branch then and since, and has no `base_ref_changed` event after the run started (the same timeline rule as for trusted `pull_request_target` runs);
-- exactly one unexpired artifact named `verifier.artifact` with `{head}` replaced by the head, produced by that same run;
-- the receipt is a JSON object of at most 200000 bytes with `repository` (this repository), `pr_number` (this number, an integer), `head` (the head under review), `base` and `validator_sha` (both the pull request's current base commit, which the verifier checked out), `producer_sha` (the merge base of the head and the base), and `added_sha256`: the sha256 of the added file paths, sorted by bytes (`LC_ALL=C` order), each followed by a newline, which must equal the digest of the files this plan treats as added data. Extra keys are ignored;
-- the pull request's live head still equals the planned head when the receipt is read.
-
-Anything else, including an API error, an expired artifact or a malformed receipt, is not a proof: the change is planned as a full review and the reason is logged as `validated additions '<name>' not used: <reason>`. A SHIP is never given on an unverified head. A pull request run `pull_request_target` check on the base commit, or a job anyone can name the same, proves nothing here; only the exact workflow path, the exact event, the receipt contents and the head they name do.
-
-Consumer glue: the verifier workflow must run on `pull_request_target` from the base branch, validate the head's added files and metadata with code from the base checkout, fail unless they validate, and upload the receipt artifact with the fields above for the head it checked. Whether to require the verifier before merge is the consumer's own ruleset; Theseus does not rely on it, and adds no required status of its own. The reviewer reads the receipt only to bound what it does not read: it says `validated, not reproduced` because it never reruns the validation.
-
-Rolling the pinned Theseus version back to one without this key leaves `evidence` with an unknown key, which refuses the policy.
+The older `verifier` receipt bound the added *path names*, not the validated bytes. It is not an exact-file receipt and cannot enable a metadata review. Rolling back to a Theseus version without `validated_additions` causes policy validation to fail on the unknown key.
 
 ## Review depth
 
