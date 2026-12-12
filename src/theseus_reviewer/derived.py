@@ -552,7 +552,10 @@ def record_of(plan: Mapping[str, Any]) -> dict[str, Any] | None:
     held = plan.get("derived")
     if not isinstance(held, Mapping):
         return None
-    return {"entry": held["entry"], "digest": held["digest"], "paths": list(held["paths"])}
+    record = {"entry": held["entry"], "digest": held["digest"], "paths": list(held["paths"])}
+    if held.get("check"):
+        record["base_sha"] = plan["base_sha"]
+    return record
 
 
 def recorded_plan(entries: Iterable[DerivedEntry], recorded: Mapping[str, Any] | None) -> dict[str, Any] | None:

@@ -194,6 +194,37 @@ def _paged(api: Api, path: str, key: str) -> list[dict[str, Any]]:
     raise ValueError(f"more than {ATTEST_PAGES * 100} {key.replace('_', ' ')} to read")
 
 
+GITHUB_ACTIONS_APP_ID = 15368
+
+
+def _execution_refusal(run: Mapping[str, Any], subject: PullSubject, api: Api) -> str | None:
+    attempt = api.get_json(f"repos/{subject.repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}")
+    merge_shas = {
+        ref["sha"]
+        for ref in attempt.get("referenced_workflows") or []
+        if ref.get("ref") == f"refs/pull/{subject.pr}/merge"
+        and SHA.fullmatch(_text(ref.get("sha")))
+        and _text(ref.get("path")).casefold().startswith(f"{subject.repo}/.github/workflows/".casefold())
+        and ref["path"].endswith(f"@{ref['sha']}")
+    }
+    if len(merge_shas) != 1:
+        return "the validator attempt does not identify one tested PR merge commit"
+    merge = api.get_json(f"repos/{subject.repo}/commits/{merge_shas.pop()}")
+    if [parent["sha"] for parent in merge["parents"]] != [subject.base_sha, subject.head]:
+        return "the validator ran on a different base or head"
+    return None
+
+
+def _required_job(name: str, subject: PullSubject, api: Api) -> bool:
+    rules = api.get_json(f"repos/{subject.repo}/rules/branches/{quote(subject.base_ref, safe='')}?per_page=100")
+    return any(
+        check.get("context") == name and check.get("integration_id") == GITHUB_ACTIONS_APP_ID
+        for rule in rules
+        if rule["type"] == "required_status_checks"
+        for check in rule["parameters"]["required_status_checks"]
+    )
+
+
 def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) -> bool | str:
     api = api or Api()
     name = entry.attested_by
@@ -226,6 +257,18 @@ def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) 
             for job in _paged(api, f"repos/{subject.repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs", "jobs")
             if job.get("name") == name and job.get("head_sha") == subject.head
         ]
+        if not jobs:
+            return f"no workflow job named {name!r} for this head"
+        if bad := next(
+            (job for job in jobs if job.get("status") != "completed" or job.get("conclusion") != "success"), None
+        ):
+            return f"job {name!r} has not succeeded for this head ({bad.get('status')}/{bad.get('conclusion')})"
+        if len(jobs) != 1:
+            return f"multiple workflow jobs named {name!r} for this head"
+        if refusal := _execution_refusal(run, subject, api):
+            return refusal
+        if not _required_job(name, subject, api):
+            return f"the base ruleset does not require Actions job {name!r} at merge"
         current = api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")
         if (
             current.get("state") != "open"
@@ -241,13 +284,6 @@ def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) 
             return "the pull request base or head moved while the check was read"
     except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return f"the check could not be read: {exc}"
-    if not jobs:
-        return f"no workflow job named {name!r} for this head"
-    bad = [job for job in jobs if job.get("status") != "completed" or job.get("conclusion") != "success"]
-    if bad:
-        return f"job {name!r} has not succeeded for this head ({bad[0].get('status')}/{bad[0].get('conclusion')})"
-    if len(jobs) != 1:
-        return f"multiple workflow jobs named {name!r} for this head"
     return True
 
 

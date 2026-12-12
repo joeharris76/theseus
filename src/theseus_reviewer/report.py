@@ -965,9 +965,11 @@ def finalize(
     absent_causes = unavailable.causes(step, attempts, plan)
     detail = _detail(step, pending_cause, gone) if judgement is None else ""
     degraded_suffix = f"{status_text.DEGRADED_MARK}{', '.join(degraded)}" if degraded else ""
-    notice_causes = (
-        (unavailable.PENDING_CAUSES[pending_cause],) if pending_cause in unavailable.PENDING_CAUSES else absent_causes
-    )
+    if pending_cause == OVERSIZE and plan.get("full_oversize_recovery"):
+        notice_cause = unavailable.FULL_TOO_LARGE
+    else:
+        notice_cause = unavailable.PENDING_CAUSES.get(pending_cause)
+    notice_causes = (notice_cause,) if notice_cause else absent_causes
     listed = [*placement.inline, *placement.summary, *(judgement.not_counted if judgement is not None else ())]
     decided = judgement is not None and not unrecorded
     shown_strikes = strikes if decided else int(rules.get("strikes", 0))

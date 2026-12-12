@@ -44,6 +44,7 @@ PROVIDER_ERROR = Cause(
 )
 RUN_FAILED = Cause("run-failed", "the reviewer failed to run", SWEEP_RETRIES)
 TOO_LARGE = Cause("too-large", "the change is too large for the reviewer to read", SPLIT)
+FULL_TOO_LARGE = Cause("full-too-large", TOO_LARGE.reason, "Dispatch for this head after its validator succeeds.")
 GATEWAY = Cause("gateway-unreachable", "the model gateway could not be reached", SWEEP_RETRIES)
 GATEWAY_REJECTED = Cause("gateway-rejected", "the model gateway rejected the review's client token", SWEEP_RETRIES)
 GATEWAY_ERROR = Cause("gateway-error", "the model gateway gave an unusable answer or is misconfigured", SWEEP_RETRIES)
@@ -71,7 +72,7 @@ ABSENCE_CAUSES: dict[str, Cause] = {
 PENDING_CAUSES: dict[str, Cause] = {
     retry.INTEGRITY: ARTIFACTS,
     retry.OVERSIZE: TOO_LARGE,
-    retry.FULL_OVERSIZE: TOO_LARGE,
+    retry.FULL_OVERSIZE: FULL_TOO_LARGE,
     retry.SCOPED_OVERSIZE: TOO_LARGE,
     retry.STOPPED: BLOCKED,
     retry.UNREPORTED: NO_REPORT,
@@ -86,6 +87,7 @@ CAUSES = (
     PROVIDER_ERROR,
     RUN_FAILED,
     TOO_LARGE,
+    FULL_TOO_LARGE,
     GATEWAY,
     GATEWAY_REJECTED,
     GATEWAY_ERROR,

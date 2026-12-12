@@ -255,7 +255,10 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             comments=comments,
         )
 
-        def check_scope(scope: dict[str, Any]) -> str | None:
+        def check_scope(record: dict[str, Any]) -> str | None:
+            scope = record["derived"]
+            if record["base_ref"] != base:
+                return "the recorded review targeted another base branch"
             evidence = parse_policy(
                 yaml.safe_load(fetch_text(token, repo, config.policy_path, pull["base"]["sha"]))
             ).evidence
@@ -263,6 +266,8 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
                 if entry.name != scope["entry"] or entry.digest() != scope["digest"]:
                     continue
                 if isinstance(entry, validated.ValidatedEntry) and entry.attested_by:
+                    if scope.get("base_sha") != pull["base"]["sha"]:
+                        return "the base changed since the metadata review"
                     subject = validated.PullSubject(repo, pr, head_sha, pull["head"]["ref"], pull["base"]["sha"], base)
                     actions_token = os.environ.get("JOB_TOKEN") or token
                     api = validated.Api(

@@ -288,6 +288,7 @@ def _env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, event_name: str, event
         "SURFACE_TOKEN": "surface-token",
         "GITHUB_REPOSITORY": REPO,
         "GITHUB_RUN_ID": "99",
+        "GITHUB_SHA": BASE,
         "GITHUB_EVENT_NAME": event_name,
         "GITHUB_EVENT_PATH": str(event_path),
         "GITHUB_REF": ref,
@@ -1911,7 +1912,7 @@ def test_an_oversize_head_is_not_retried_until_a_new_push(monkeypatch: pytest.Mo
     assert fake.dispatched == []
     pushed = tmp_path / "pushed"
     pushed.mkdir()
-    _, values, plan = _plan(monkeypatch, pushed, FakeGitHub(_pull(), SOUNDNESS, oversize))
+    _, values, plan = _plan(monkeypatch, pushed, FakeGitHub(_pull(), SOUNDNESS, replace(oversize, head_sha=OTHER_HEAD)))
     assert values["decision"] == "review" and plan["brief_mode"] == "inline"
 
 
@@ -1961,6 +1962,8 @@ def test_dispatch_cannot_reopen_an_oversized_head_without_a_new_scope(
         retries=(now,) * policy.retry.daily_budget if case == "spent" else (),
         pending_cause={"legacy": "oversize", "scoped": "scoped-oversize"}.get(case, "full-oversize"),
         attempted_at=now if case == "attempted" else None,
+        base_ref="develop",
+        base_sha=BASE,
     )
     pull = _pull(head={"sha": HEAD, "ref": "seed", "repo": {"full_name": "fork/repo" if case == "fork" else REPO}})
     inputs = {"reason": "results-data succeeded", "head": OTHER_HEAD if case == "stale" else HEAD}
@@ -2011,6 +2014,18 @@ def test_dispatch_cannot_reopen_an_oversized_head_without_a_new_scope(
             assert not fake.built
         return
     assert code == 0 and values["decision"] == "skip" and values["post"] == "false"
+
+
+def test_retargeting_the_same_head_keeps_prior_findings_for_disposition(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record = _record(
+        TWO_FILE_DIFF, "SHIP_WITH_FIXES", head_sha=HEAD, base_ref="release", open_defects=[DEFECT], next_id=2
+    )
+    fake = _fake(_review(record, commit_id=HEAD))
+    code, _, plan = _plan(monkeypatch, tmp_path, fake)
+    assert code == 0 and plan["decision"] == "review" and plan["protocol"]["prior"] == [DEFECT]
+    assert plan["protocol"]["cycle"] == 1 and plan["protocol"]["round"] == 2
 
 
 def _decided_head(open_defects: list[dict[str, Any]] | None = None) -> dict[str, Any]:

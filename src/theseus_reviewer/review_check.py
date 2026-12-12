@@ -354,9 +354,11 @@ def decide(
             if receipt is not None:
                 from .protocol import decode_marker
 
-                scope = decode_marker(receipt["body"]).get("derived")
-                if scope is not None:
-                    refusal = check_scope(scope) if check_scope else "no policy for the recorded review scope"
+                record = decode_marker(receipt["body"])
+                if record.get("derived") is not None:
+                    if standin is not None:
+                        return PASS, status_text.gate_pass_standin(standin.get("login"))
+                    refusal = check_scope(record) if check_scope else "no policy for the recorded review scope"
                     if refusal:
                         return WAITING, status_text.gate_refusals("review evidence refused", [refusal])
                 return PASS, status_text.GATE_PASS_VERDICT

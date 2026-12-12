@@ -501,7 +501,12 @@ def _live_pull(head: str = HEAD) -> dict[str, Any]:
 
 
 def _checks_api(
-    jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, Any]] | None = None
+    jobs: list[dict[str, Any]],
+    head: str = HEAD,
+    runs: list[dict[str, Any]] | None = None,
+    *,
+    parents: tuple[str, ...] = (BASE, HEAD),
+    required_app: int | None = 15368,
 ) -> validated.Api:
     listed = [_workflow_run()] if runs is None else runs
 
@@ -510,6 +515,17 @@ def _checks_api(
             return {"workflow_runs": listed, "total_count": len(listed)}
         if path.startswith(f"repos/{REPO}/actions/runs/") and "/attempts/1/jobs?per_page=100&page=" in path:
             return {"jobs": jobs, "total_count": len(jobs)}
+        if path == f"repos/{REPO}/actions/runs/11/attempts/1":
+            return listed[0]
+        if path == f"repos/{REPO}/commits/{MERGE_BASE}":
+            return {"parents": [{"sha": sha} for sha in parents]}
+        if path == f"repos/{REPO}/rules/branches/develop?per_page=100":
+            return [
+                {
+                    "type": "required_status_checks",
+                    "parameters": {"required_status_checks": [{"context": CHECK, "integration_id": required_app}]},
+                }
+            ]
         if path == f"repos/{REPO}/pulls/7":
             return _live_pull(head)
         raise AssertionError(path)
@@ -529,6 +545,9 @@ def _workflow_run(**over: Any) -> dict[str, Any]:
         "repository": {**_attached()["head"]["repo"], "full_name": REPO},
         "head_repository": {**_attached()["head"]["repo"], "full_name": REPO},
         "pull_requests": [_attached()],
+        "referenced_workflows": [
+            {"ref": "refs/pull/7/merge", "sha": MERGE_BASE, "path": f"{REPO}/.github/workflows/check.yml@{MERGE_BASE}"}
+        ],
         **over,
     }
 
@@ -540,6 +559,21 @@ def _run(**over: Any) -> dict[str, Any]:
 def _attest(jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, Any]] | None = None) -> Any:
     (entry,) = _policy(_attested_entry()).evidence.validated_additions
     return validated.attest(entry, _subject(), _checks_api(jobs, head, runs))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"parents": (MERGE_BASE, HEAD)},
+        {"parents": (BASE, MERGE_BASE)},
+        {"required_app": None},
+        {"required_app": 7},
+        {"runs": [_workflow_run(referenced_workflows=[])]},
+    ],
+)
+def test_success_needs_immutable_tested_parents_and_an_enforced_actions_job(change: dict[str, Any]) -> None:
+    (entry,) = _policy(_attested_entry()).evidence.validated_additions
+    assert validated.attest(entry, _subject(), _checks_api([_run()], **change)) is not True
 
 
 def test_attest_accepts_only_a_completed_successful_check_for_the_head() -> None:
@@ -655,14 +689,19 @@ def test_attested_status_and_verdict_name_the_check(policy: Policy, tmp_path: Pa
         "attested_by": "seed-corpus",
         "check": CHECK,
     }
-    final = _final(policy, tmp_path, {**_protocol_plan(policy), "derived": held}, _v("fine"))
+    final = _final(policy, tmp_path, {**_protocol_plan(policy), "base_sha": BASE, "derived": held}, _v("fine"))
     expected = f"metadata reviewed · data attested by {CHECK}, not read"
     assert status_text.derived_note(status_text.AttestedAdditions(CHECK)) == expected
     assert "summary only" not in expected
     assert final.description == f"SHIP · {expected}"
     assert final.review is not None and f"\n{expected}\n" in final.review["body"]
     assert "validated, not reproduced" not in final.review["body"]
-    assert _record(final)["derived"] == {"entry": "seed-corpus", "digest": entry.digest(), "paths": [BUNDLE_A]}
+    assert _record(final)["derived"] == {
+        "entry": "seed-corpus",
+        "digest": entry.digest(),
+        "paths": [BUNDLE_A],
+        "base_sha": BASE,
+    }
 
 
 def test_a_gate_path_may_be_a_reviewed_file_but_never_unread_payload(

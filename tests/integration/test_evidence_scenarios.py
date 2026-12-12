@@ -73,6 +73,22 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
 
     repo = {"full_name": harness.github.slug, "id": 17, "url": f"https://api.github.com/repos/{harness.github.slug}"}
     attached = {key: {**pull[key], "repo": repo} for key in ("head", "base")}
+    merge = harness.github.git(
+        "commit-tree", f"{head}^{{tree}}", "-p", pull["base"]["sha"], "-p", head, "-m", "test merge"
+    ).strip()
+    refs = [
+        {
+            "ref": "refs/pull/88/merge",
+            "sha": merge,
+            "path": f"{harness.github.slug}/.github/workflows/local.yml@{merge}",
+        }
+    ]
+    harness.github.rulesets.append(
+        {
+            "type": "required_status_checks",
+            "parameters": {"required_status_checks": [{"context": check, "integration_id": 15368}]},
+        }
+    )
     ci = harness.github.add_run(
         "ci.yml",
         event="pull_request",
@@ -80,12 +96,18 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
         head_sha=head,
         head_branch=pull["head"]["ref"],
         pull_requests=[{"number": 88, **attached}],
+        referenced_workflows=refs,
         repository=repo,
         head_repository=repo,
     )
     harness.github.complete_run(ci, "success")
     harness.github.jobs[ci["id"]]["jobs"][0].update(name=check, head_sha=head, status="completed", conclusion="success")
     harness.script_omp([{**SHIP, "files_examined": [metadata]}])
+    if ordering == "review-first":
+        replay = harness.review(
+            88, event_name="pull_request_target", action="synchronize", plan_env={"GITHUB_RUN_ATTEMPT": "2"}
+        )
+        assert replay.plan["decision"] == "skip" and not replay.attempts()
     if ordering == "interrupted":
 
         def stop_before_finalize(_attempts: Path) -> None:
@@ -121,6 +143,8 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
         assert state["head_sha"] == head and len(state["retries"]) == int(ordering != "ci-first")
         if ordering == "metadata-oversize":
             assert state["pending_cause"] == "scoped-oversize"
+            assert "this head is not retried" in harness.github.reviews[88][-1]["body"]
+            assert "dispatch a review" in harness.github.reviews[88][-2]["body"]
             assert harness.github.review_statuses(head)[-1]["state"] == "pending"
         else:
             record = protocol.decode_marker(harness.github.reviews[88][-1]["body"])
@@ -133,6 +157,13 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
     assert duplicate.plan["decision"] != "review" and not duplicate.attempts()
     if ordering in ("guard-fails", "metadata-oversize"):
         assert duplicate.plan["decision"] == "skip" and "publish" not in duplicate.steps
+    if ordering == "ci-first":
+        policy["classifier"]["logic_paths"].append(payload)
+        harness.write({POLICY: yaml.safe_dump(policy, sort_keys=False)}, "require reviews to read the payload")
+        harness.github.refresh(88)
+        harness.gate(88)
+        status = harness.github.gate_statuses(head)[-1]
+        assert status["state"] == "failure" and "base changed" in status["description"]
 
 
 def _line(prompt: str, path: str) -> str:

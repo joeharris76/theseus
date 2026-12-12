@@ -359,7 +359,8 @@ def test_latest_state_fails_closed_when_the_pull_requests_cannot_be_read(monkeyp
     _serve(monkeypatch, _full_run())
     monkeypatch.setattr(github, "get_paginated", broken)
     monkeypatch.setattr(github, "download_state_artifact", _no_download)
-    assert github.latest_state(REPO, 7, BASE) is None
+    with pytest.raises(github.GitHubError, match="HTTP 502"):
+        github.latest_state(REPO, 7, BASE)
 
 
 def test_latest_state_downloads_a_run_whose_head_pull_requests_all_target_develop(
@@ -666,6 +667,26 @@ def test_latest_state_falls_back_to_the_attempt_state_when_publishing_failed(mon
     downloaded = _state_sources(monkeypatch, {attempt: [_artifact(1)]}, {"1": _run(path=github.WORKFLOW_PATH)})
     assert github.latest_state(REPO, 7, BASE) is not None
     assert downloaded == [attempt]
+
+
+def test_unreadable_newer_dispatch_claim_cannot_fall_back_to_older_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempt = github.attempt_state_artifact_name(7)
+    downloaded = _state_sources(
+        monkeypatch,
+        {attempt: [{**_artifact(2), "id": 22}], github.state_artifact_name(7): [{**_artifact(1), "id": 11}]},
+        {"2": _run(event="workflow_dispatch"), "1": _run()},
+    )
+    read = github.get_json
+
+    def fail_compare(path: str) -> Any:
+        if "/compare/" in path:
+            raise github.GitHubError("comparison unavailable")
+        return read(path)
+
+    monkeypatch.setattr(github, "get_json", fail_compare)
+    with pytest.raises(github.GitHubError, match="comparison unavailable"):
+        github.latest_state(REPO, 7, BASE)
+    assert not downloaded
 
 
 def test_latest_state_prefers_the_published_state_over_a_same_second_attempt(monkeypatch: pytest.MonkeyPatch) -> None:

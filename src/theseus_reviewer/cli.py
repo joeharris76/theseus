@@ -837,9 +837,11 @@ def command_plan(args: argparse.Namespace) -> int:
     )
     if _is_adjudication(event_name, event):
         return _plan_adjudication(out_dir, plan, policy, event)
+    can_attest = same_repo and os.environ.get("GITHUB_SHA") == plan["base_sha"]
     try:
         previous = github.latest_state(repo, pr, plan["base_ref"])
     except (github.GitHubError, KeyError, ValueError) as exc:
+        can_attest = False
         if manual:
             plan["decision_reason"] = f"the retry state could not be read: {exc}"
             return _refused_marked(_finish_plan(out_dir, plan), marked, plan)
@@ -848,6 +850,14 @@ def command_plan(args: argparse.Namespace) -> int:
     reset_at = _backoff_reset(
         repo, pr, plan["head_sha"], plan["run_id"], manual, previous, policy.binding(), plan["base_ref"]
     )
+    if previous and previous.head_sha == plan["head_sha"] and previous.pending_cause in retry.SIZE_STOPS:
+        new_diff = bool(
+            new_diff
+            and action == "edited"
+            and previous.base_ref
+            and previous.base_ref != plan["base_ref"]
+            and os.environ.get("GITHUB_RUN_ATTEMPT", "1") == "1"
+        )
     rerun = retry.decide_rerun(
         manual=manual,
         new_diff=new_diff,
@@ -868,6 +878,7 @@ def command_plan(args: argparse.Namespace) -> int:
         and previous.head_sha == plan["head_sha"]
         and previous.outcome == retry.PENDING
         and previous.pending_cause == retry.FULL_OVERSIZE
+        and (previous.base_ref, previous.base_sha) == (plan["base_ref"], plan["base_sha"])
         and previous.attempted_at is None
         and len(retry.recent_retries(previous, now)) < policy.retry.daily_budget
         and any(entry.attestation_workflow for entry in policy.evidence.validated_additions)
@@ -955,7 +966,7 @@ def command_plan(args: argparse.Namespace) -> int:
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
             prove=lambda entry, added: validated.prove(entry, _validated_subject(added)),
-            attest=(lambda entry, added: validated.attest(entry, _validated_subject(added))) if same_repo else None,
+            attest=(lambda entry, added: validated.attest(entry, _validated_subject(added))) if can_attest else None,
         ),
         matchers,
     )
@@ -1382,6 +1393,7 @@ def _protocol_round(
         found,
         head_sha=plan["head_sha"],
         base_ref=base_ref,
+        base_sha=plan.get("base_sha"),
         digest=digest,
         patches=current,
         paths=paths,
@@ -2217,6 +2229,8 @@ def command_finalize(args: argparse.Namespace) -> int:
             manual=bool(plan["manual"]) and not plan.get("recovery_claim"),
             now=now,
             pool_blocked_until=selection.pool_resets(selection_input, loaded.attempts),
+            base_ref=plan.get("base_ref"),
+            base_sha=plan.get("base_sha"),
             pending_cause=(
                 retry.FULL_OVERSIZE
                 if plan.get("full_oversize_recovery")

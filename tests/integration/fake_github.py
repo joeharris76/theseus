@@ -453,6 +453,7 @@ class FakeGitHub:
             ("GET", r"/actions/runs/(\d+)", lambda request, match: (200, self._run(int(match[1])), {})),
             ("GET", r"/actions/runs/(\d+)/jobs", self._jobs),
             ("GET", r"/actions/runs/(\d+)/attempts/1/jobs", self._jobs),
+            ("GET", r"/actions/runs/(\d+)/attempts/1", lambda request, match: (200, self._run(int(match[1])), {})),
             (
                 "GET",
                 r"/check-runs/(\d+)/annotations",
@@ -678,7 +679,12 @@ class FakeGitHub:
 
     def _commit(self, request: Request, match: re.Match[str]) -> Response:
         date = self.git("show", "-s", "--format=%cI", match[1]).strip()
-        return 200, {"sha": match[1], "commit": {"committer": {"date": date}}}, {}
+        parents = self.git("show", "-s", "--format=%P", match[1]).split()
+        return (
+            200,
+            {"sha": match[1], "commit": {"committer": {"date": date}}, "parents": [{"sha": p} for p in parents]},
+            {},
+        )
 
     def _status_list(self, request: Request, match: re.Match[str]) -> Response:
         return self._page(list(reversed(self.statuses[match[1]])), request)
