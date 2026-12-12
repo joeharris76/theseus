@@ -8,7 +8,7 @@
     "Prove both CI-first and review-first including persisted retry state through plan, guard and final post. Current successful trusted attestation yields scoped verdict.",
     "Failed, missing, stale, fork, mixed, protected, genuine oversize and duplicate dispatch cannot falsely qualify or loop. Preserve ordinary full review and retry budgets."
   ],
-  "context": "PR https://github.com/joeharris76/theseus/pull/174 ready for review at 5feead7f19dbea441d5e596dafdd3633451514b1. Ruff check and format clean; 473 focused tests passed in test_evidence_scenarios, test_cli_plan, test_validated_additions and test_retry. Workflow tests cover both orderings, failed guard and persisted attempt, scoped oversize, duplicate dispatch, scoped verdict and gate. Awaiting reviewed merge and release; no tag or published wheel yet.",
+  "context": "PR https://github.com/joeharris76/theseus/pull/174 ready for review at 5feead7f19dbea441d5e596dafdd3633451514b1. Ruff check and format clean; 473 focused tests passed in test_evidence_scenarios, test_cli_plan, test_validated_additions and test_retry. Workflow tests cover both orderings, failed guard and persisted attempt, scoped oversize, duplicate dispatch, scoped verdict and gate. Awaiting reviewed merge and release; no tag or published wheel yet.\n\nPublication stopped at the exact-head approval gate: https://github.com/joeharris76/theseus/pull/174#pullrequestreview-6313655594 returned SHIP WITH FIXES (D1–D9), not SHIP. Both review-verdict and review-gate failed. The focused test evidence is not release approval. No independent SHIP, merge, tag, or release asset. Resume at the review threads on 5feead7f19dbea441d5e596dafdd3633451514b1.",
   "decisions": [
     {
       "actor": "SeedReviewRecovery",
@@ -53,6 +53,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "7c56d3de6ba842efa9f37714dda163bd",
+      "session_id": "1b23b13a522f43018afb69e0fb53504b"
+    },
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T15:26:37Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "0b1470b24a764c6b9314b13bfb819f65",
       "session_id": "1b23b13a522f43018afb69e0fb53504b"
     }
   ]
