@@ -54,6 +54,11 @@ OVERSIZE_NOTE = (
     "so no reviewer can run and this head is not retried. Split it into smaller pull requests, or ask the "
     "owner for a stand-in review of this head."
 )
+FULL_OVERSIZE_NOTE = (
+    "The full review is too large. After the configured validator succeeds, dispatch a review for this "
+    "exact head. If a smaller metadata review is proven and budget remains, it can run once. The sweep "
+    "will not retry this head. Otherwise split the pull request."
+)
 MARKER_LIMIT_DESCRIPTION = status_text.MARKER_LIMIT
 MARKER_LIMIT_NOTE = (
     "The decision and its defects are listed in full in this review, but the protocol record they must be saved in "
@@ -984,7 +989,7 @@ def finalize(
         if unrecorded:
             lines += [MARKER_LIMIT_NOTE, ""]
         if pending_cause == OVERSIZE:
-            lines += [OVERSIZE_NOTE, ""]
+            lines += [FULL_OVERSIZE_NOTE if plan.get("full_oversize_recovery") else OVERSIZE_NOTE, ""]
         if cap is not None:
             lines += [_size_notice(listed, cap), ""]
         if rules.get("step_back"):

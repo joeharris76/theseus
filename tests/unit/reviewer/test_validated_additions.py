@@ -101,7 +101,7 @@ CHECK = "Verify the seed corpus"
 
 
 def _attested_entry(**over: Any) -> dict[str, Any]:
-    entry = {**_entry(), "attested_by": CHECK, **over}
+    entry = {**_entry(), "attested_by": CHECK, "attestation_workflow": WORKFLOW, **over}
     entry.pop("verifier")
     return entry
 
@@ -112,6 +112,16 @@ def test_a_policy_parses_an_attested_entry() -> None:
     (other,) = _policy(_attested_entry(attested_by="Another check")).evidence.validated_additions
     (verified,) = _policy().evidence.validated_additions
     assert len({entry.digest(), other.digest(), verified.digest()}) == 3
+
+
+def test_unbound_attestation_parses_but_keeps_the_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    old = _attested_entry()
+    del old["attestation_workflow"]
+    assert "derived" not in _plan(Scenario(), _policy(old), tmp_path, monkeypatch)
+    bound = _policy(_attested_entry()).evidence.validated_additions[0]
+    assert bound.digest() != _policy(old).evidence.validated_additions[0].digest()
+    with pytest.raises(PolicyError, match="attestation_workflow"):
+        _policy(_attested_entry(attestation_workflow="ci.yml"))
 
 
 def test_an_entry_needs_exactly_one_of_verifier_and_attested_by() -> None:
@@ -468,8 +478,26 @@ def test_a_refused_attestation_does_not_hide_a_later_verifier_entry(
     assert plan["derived"]["entry"] == "seed-corpus"
 
 
-def _subject() -> validated.Subject:
-    return validated.Subject(REPO, 7, HEAD, "seed", BASE, "develop", BASE, (BUNDLE_A,))
+REPO_ID = 1135770337
+HEAD_REF = "chore/seed-corpus-20261201-3"
+
+
+def _attached(**over: Any) -> dict[str, Any]:
+    repo = {"id": REPO_ID, "url": f"https://api.github.com/repos/{REPO}", "name": "repo"}
+    pull = {
+        "number": 7,
+        "head": {"ref": HEAD_REF, "sha": HEAD, "repo": dict(repo)},
+        "base": {"ref": "develop", "sha": BASE, "repo": dict(repo)},
+    }
+    return {**pull, **over}
+
+
+def _live_pull(head: str = HEAD) -> dict[str, Any]:
+    pull = _attached(state="open")
+    pull["head"]["sha"] = head
+    for key in ("base", "head"):
+        pull[key]["repo"]["full_name"] = REPO
+    return pull
 
 
 def _checks_api(
@@ -480,10 +508,10 @@ def _checks_api(
     def get_json(path: str) -> Any:
         if path.startswith(f"repos/{REPO}/actions/runs?head_sha={HEAD}&per_page=100&page="):
             return {"workflow_runs": listed, "total_count": len(listed)}
-        if path.startswith(f"repos/{REPO}/actions/runs/") and "/jobs?filter=latest&per_page=100&page=" in path:
+        if path.startswith(f"repos/{REPO}/actions/runs/") and "/attempts/1/jobs?per_page=100&page=" in path:
             return {"jobs": jobs, "total_count": len(jobs)}
         if path == f"repos/{REPO}/pulls/7":
-            return {"head": {"sha": head}}
+            return _live_pull(head)
         raise AssertionError(path)
 
     return validated.Api(get_json=get_json)
@@ -493,8 +521,14 @@ def _workflow_run(**over: Any) -> dict[str, Any]:
     return {
         "id": 11,
         "head_sha": HEAD,
-        "repository": {"full_name": REPO},
-        "head_repository": {"full_name": REPO},
+        "path": WORKFLOW,
+        "event": "pull_request",
+        "head_branch": HEAD_REF,
+        "run_attempt": 1,
+        "status": "completed",
+        "repository": {**_attached()["head"]["repo"], "full_name": REPO},
+        "head_repository": {**_attached()["head"]["repo"], "full_name": REPO},
+        "pull_requests": [_attached()],
         **over,
     }
 
@@ -536,10 +570,26 @@ def test_attest_ignores_a_job_that_is_not_the_named_job_for_the_head(job: dict[s
         _workflow_run(head_repository={"full_name": "fork/repo"}),
         _workflow_run(head_repository=None),
         _workflow_run(id=True),
+        _workflow_run(path=".github/workflows/other.yml"),
+        _workflow_run(event="push"),
     ],
 )
 def test_attest_ignores_a_workflow_run_for_another_head_or_repository(run: dict[str, Any]) -> None:
     assert "no workflow job named" in _attest([_run()], runs=[run])
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"pull_requests": []},
+        {"pull_requests": [_attached(number=8)]},
+        {"pull_requests": [_attached(), _attached(number=8)]},
+        {"pull_requests": [_attached(base={**_attached()["base"], "sha": "d" * 40})]},
+        {"status": "queued", "run_attempt": 2},
+    ],
+)
+def test_an_older_success_does_not_cover_an_unbound_or_superseding_run(change: dict[str, Any]) -> None:
+    assert _attest([_run()], runs=[_workflow_run(), _workflow_run(id=12, **change)]) is not True
 
 
 def test_attest_reads_every_page_and_refuses_what_it_cannot_read_in_full() -> None:
@@ -552,7 +602,7 @@ def test_attest_reads_every_page_and_refuses_what_it_cannot_read_in_full() -> No
             if "/actions/runs?" in path:
                 return {"workflow_runs": [_workflow_run()], "total_count": 1}
             if path == f"repos/{REPO}/pulls/7":
-                return {"head": {"sha": HEAD}}
+                return _live_pull()
             page = int(path.rsplit("page=", 1)[1])
             return {"jobs": {1: first, 2: second}.get(page, []), "total_count": total}
 
@@ -748,20 +798,6 @@ def test_the_validated_note_survives_every_status_length(limit: int) -> None:
     fitted = status_text.with_derived(text, status_text.VALIDATED, limit)
     assert fitted.endswith(status_text.VALIDATED_NOTE) and len(fitted) <= limit
     assert status_text.fit(fitted, limit) == fitted
-
-
-REPO_ID = 1135770337
-HEAD_REF = "chore/seed-corpus-20261201-3"
-
-
-def _attached(**over: Any) -> dict[str, Any]:
-    repo = {"id": REPO_ID, "url": f"https://api.github.com/repos/{REPO}", "name": "repo"}
-    pull = {
-        "number": 7,
-        "head": {"ref": HEAD_REF, "sha": HEAD, "repo": dict(repo)},
-        "base": {"ref": "develop", "sha": BASE, "repo": dict(repo)},
-    }
-    return {**pull, **over}
 
 
 class Github:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from theseus_reviewer import protocol
@@ -35,14 +37,22 @@ INERT_WITHOUT_MARKDOWN = (
 )
 
 
-@pytest.mark.parametrize("ordering", ["ci-first", "review-first", "guard-fails", "metadata-oversize"])
+@pytest.mark.parametrize(
+    "ordering", ["ci-first", "review-first", "guard-fails", "interrupted", "ci-rerun", "metadata-oversize"]
+)
 def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, ordering: str) -> None:
     metadata = "seed/inventory.json"
     payload = "seed/data/run.json"
     check = "Verify seed results"
     policy = yaml.safe_load(harness.policy_file.read_text(encoding="utf-8"))
     policy["evidence"]["validated_additions"] = [
-        {"name": "seeds", "added": ["seed/data/*.json"], "reviewed": [metadata], "attested_by": check}
+        {
+            "name": "seeds",
+            "added": ["seed/data/*.json"],
+            "reviewed": [metadata],
+            "attested_by": check,
+            "attestation_workflow": ".github/workflows/ci.yml",
+        }
     ]
     trusted = yaml.safe_dump(policy, sort_keys=False)
     harness.policy_file.write_text(trusted, encoding="utf-8")
@@ -51,23 +61,48 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
     head = harness.branch(
         "feat/seeds", {metadata: large if ordering == "metadata-oversize" else "1\n", payload: large}, "add results"
     )
-    harness.github.open_pull(88, "feat/seeds")
+    pull = harness.github.open_pull(88, "feat/seeds")
     state_name = "review-verdict-state-88"
     if ordering != "ci-first":
         first = harness.review(88)
         assert set(first.plan["evidence_files"]) == {metadata, payload}
-        assert harness.github.artifact_json(state_name, "state.json")["pending_cause"] == "oversize"
+        assert harness.github.artifact_json(state_name, "state.json")["pending_cause"] == "full-oversize"
         assert harness.github.review_statuses(head)[-1]["state"] == "pending"
         premature = harness.review(88, event_name="workflow_dispatch", inputs={"reason": check})
         assert premature.plan["decision"] == "skip" and "publish" not in premature.steps
 
-    ci = harness.github.add_run("ci.yml", event="push", pr=88, head_sha=head)
+    repo = {"full_name": harness.github.slug, "id": 17, "url": f"https://api.github.com/repos/{harness.github.slug}"}
+    attached = {key: {**pull[key], "repo": repo} for key in ("head", "base")}
+    ci = harness.github.add_run(
+        "ci.yml",
+        event="pull_request",
+        pr=88,
+        head_sha=head,
+        head_branch=pull["head"]["ref"],
+        pull_requests=[{"number": 88, **attached}],
+        repository=repo,
+        head_repository=repo,
+    )
     harness.github.complete_run(ci, "success")
     harness.github.jobs[ci["id"]]["jobs"][0].update(name=check, head_sha=head, status="completed", conclusion="success")
     harness.script_omp([{**SHIP, "files_examined": [metadata]}])
+    if ordering == "interrupted":
+
+        def stop_before_finalize(_attempts: Path) -> None:
+            assert harness.omp_prompts()
+            raise InterruptedError("after reviewer exit")
+
+        with pytest.raises(InterruptedError, match="after reviewer exit"):
+            harness.review(88, event_name="workflow_dispatch", tamper_attempts=stop_before_finalize)
+        attempt = harness.github.artifact_json("review-verdict-state-attempt-88", "state.json")
+        assert attempt["attempted_at"] and len(attempt["retries"]) == 1
+        assert harness.review(88, event_name="workflow_dispatch").plan["decision"] == "skip"
+        return
+
     run = harness.review(
         88,
         event_name="pull_request_target" if ordering == "ci-first" else "workflow_dispatch",
+        before_gate=(lambda: ci.update(status="queued", run_attempt=2)) if ordering == "ci-rerun" else None,
         before_guard=(lambda: harness.github.fail("GET", r"/pulls/88/reviews", 502, 100))
         if ordering == "guard-fails"
         else None,
@@ -91,7 +126,8 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
             record = protocol.decode_marker(harness.github.reviews[88][-1]["body"])
             assert record["head_sha"] == head and record["decision"] == protocol.SHIP
             assert record["derived"]["digest"] == run.plan["derived"]["digest"]
-            assert harness.github.gate_statuses(head)[-1]["state"] == "success"
+            gate = harness.github.gate_statuses(head)[-1]
+            assert gate["state"] == ("failure" if ordering == "ci-rerun" else "success"), gate
 
     duplicate = harness.review(88, event_name="workflow_dispatch", inputs={"reason": check})
     assert duplicate.plan["decision"] != "review" and not duplicate.attempts()

@@ -1915,13 +1915,36 @@ def test_an_oversize_head_is_not_retried_until_a_new_push(monkeypatch: pytest.Mo
     assert values["decision"] == "review" and plan["brief_mode"] == "inline"
 
 
-@pytest.mark.parametrize("case", ["failed", "mixed", "protected", "fork", "stale", "unbound", "spent", "attempted"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "failed",
+        "mixed",
+        "protected",
+        "fork",
+        "stale",
+        "unbound",
+        "spent",
+        "attempted",
+        "legacy",
+        "scoped",
+        "previous",
+        "retargeted",
+        "rendered",
+    ],
+)
 def test_dispatch_cannot_reopen_an_oversized_head_without_a_new_scope(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, case: str
 ) -> None:
     meta = "publication/inventory.json"
     payload = "results-data/bundles/a" + (".override" if case == "protected" else "") + ".json"
-    entry = derived.ValidatedEntry("seeds", ("results-data/bundles/*.json",), (meta,), None, "results-data")
+    entry = derived.ValidatedEntry(
+        "seeds",
+        ("results-data/bundles/*.json",),
+        (meta,),
+        attested_by="results-data",
+        attestation_workflow=".github/workflows/ci.yml",
+    )
     policy = replace(policy, evidence=replace(policy.evidence, validated_additions=(entry,)))
     monkeypatch.setattr(cli, "load_policy", lambda _: policy)
     monkeypatch.setattr(cli.validated, "attest", lambda *_: "check failed" if case == "failed" else True)
@@ -1936,20 +1959,57 @@ def test_dispatch_cannot_reopen_an_oversized_head_without_a_new_scope(
         "pending",
         now,
         retries=(now,) * policy.retry.daily_budget if case == "spent" else (),
-        pending_cause="oversize",
+        pending_cause={"legacy": "oversize", "scoped": "scoped-oversize"}.get(case, "full-oversize"),
         attempted_at=now if case == "attempted" else None,
     )
     pull = _pull(head={"sha": HEAD, "ref": "seed", "repo": {"full_name": "fork/repo" if case == "fork" else REPO}})
     inputs = {"reason": "results-data succeeded", "head": OTHER_HEAD if case == "stale" else HEAD}
     if case == "unbound":
         del inputs["head"]
-    code, values, _ = _plan(
+    fake = FakeGitHub(pull, files, state, diff=diff)
+    if case in ("previous", "retargeted"):
+        record = _record(diff, "SHIP", head_sha=HEAD, base_ref="main" if case == "retargeted" else "develop")
+        fake.reviews = [_review(record, commit_id=HEAD)]
+    if case == "rendered":
+        monkeypatch.setattr(cli, "BRIEF_MAX_BYTES", 100)
+    code, values, plan = _plan(
         monkeypatch,
         tmp_path,
-        FakeGitHub(pull, files, state, diff=diff),
+        fake,
         event_name="workflow_dispatch",
         event={"inputs": inputs},
     )
+    if case in ("retargeted", "rendered"):
+        assert code == 0 and values["decision"] == ("scoped-oversize" if case == "rendered" else "review")
+        assert values["post"] == "true" and values["recovery_claim"] == "true" and plan["derived"]["entry"] == "seeds"
+        if case == "rendered":
+            assert plan["brief_mode"] == "oversize"
+            directory = tmp_path / "final"
+            assert (
+                cli.main(
+                    [
+                        "finalize",
+                        "--plan",
+                        str(tmp_path / "plan/plan.json"),
+                        "--attempts-dir",
+                        str(tmp_path / "attempts"),
+                        "--out-dir",
+                        str(directory),
+                    ]
+                )
+                == 0
+            )
+            fake.state = State.from_json(json.loads((directory / "state/state.json").read_text()))
+            assert fake.state.pending_cause == "scoped-oversize"
+            fake.built.clear()
+            assert (
+                _plan(monkeypatch, tmp_path, fake, event_name="workflow_dispatch", event={"inputs": inputs})[1][
+                    "decision"
+                ]
+                == "skip"
+            )
+            assert not fake.built
+        return
     assert code == 0 and values["decision"] == "skip" and values["post"] == "false"
 
 

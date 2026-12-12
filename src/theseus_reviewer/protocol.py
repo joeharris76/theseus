@@ -609,7 +609,7 @@ def plan_round(
         return Round(REFUSAL, f"{strike_count} DO NOT SHIP decisions on this pull request", cycle, 0, latest)
     if latest is None:
         return Round(FIRST, "first review of this pull request")
-    if latest["head_sha"] == head_sha:
+    if latest["head_sha"] == head_sha and latest["base_ref"] == base_ref:
         if force and latest["decision"] in (SHIP, SHIP_WITH_FIXES):
             return _forced_round(
                 found.records,

@@ -452,6 +452,7 @@ class FakeGitHub:
             ("POST", r"/actions/workflows/([^/]+)/dispatches", self._dispatch),
             ("GET", r"/actions/runs/(\d+)", lambda request, match: (200, self._run(int(match[1])), {})),
             ("GET", r"/actions/runs/(\d+)/jobs", self._jobs),
+            ("GET", r"/actions/runs/(\d+)/attempts/1/jobs", self._jobs),
             (
                 "GET",
                 r"/check-runs/(\d+)/annotations",

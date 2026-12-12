@@ -71,6 +71,8 @@ ABSENCE_CAUSES: dict[str, Cause] = {
 PENDING_CAUSES: dict[str, Cause] = {
     retry.INTEGRITY: ARTIFACTS,
     retry.OVERSIZE: TOO_LARGE,
+    retry.FULL_OVERSIZE: TOO_LARGE,
+    retry.SCOPED_OVERSIZE: TOO_LARGE,
     retry.STOPPED: BLOCKED,
     retry.UNREPORTED: NO_REPORT,
 }

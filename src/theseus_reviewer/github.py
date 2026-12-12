@@ -372,7 +372,7 @@ def _latest_state(repo: str, pr: int, names: Sequence[str], workflow_paths: Coll
         for item in get_json(f"repos/{repo}/actions/artifacts?name={name}&per_page=30").get("artifacts", [])
         if not item.get("expired")
     ]
-    pairs.sort(key=lambda pair: pair[1].get("created_at", ""), reverse=True)
+    pairs.sort(key=lambda pair: (pair[1].get("created_at", ""), pair[1].get("id", 0)), reverse=True)
     for name, candidate in pairs:
         run_id = str(candidate["workflow_run"]["id"])
         run = get_json(f"repos/{repo}/actions/runs/{run_id}")

@@ -23,13 +23,17 @@ API_ROOT = "https://api.github.com"
 
 
 @dataclass(frozen=True)
-class Subject:
+class PullSubject:
     repo: str
     pr: int
     head: str
     head_ref: str
     base_sha: str
     base_ref: str
+
+
+@dataclass(frozen=True)
+class Subject(PullSubject):
     merge_base: str
     added: tuple[str, ...]
 
@@ -58,7 +62,7 @@ def _repo_identity(value: Any, repo: str, repo_id: Any) -> bool:
     return value.get("id") == repo_id and url == f"{API_ROOT}/repos/{repo}".casefold()
 
 
-def _attached_refusal(run: Mapping[str, Any], subject: Subject) -> str | None:
+def _attached_refusal(run: Mapping[str, Any], subject: PullSubject) -> str | None:
     pulls = [pull for pull in run.get("pull_requests") or [] if isinstance(pull, Mapping)]
     if not pulls:
         return "run has no attached pull request"
@@ -190,28 +194,51 @@ def _paged(api: Api, path: str, key: str) -> list[dict[str, Any]]:
     raise ValueError(f"more than {ATTEST_PAGES * 100} {key.replace('_', ' ')} to read")
 
 
-def attest(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> bool | str:
+def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) -> bool | str:
     api = api or Api()
     name = entry.attested_by
+    if not entry.attestation_workflow or not name:
+        return "no workflow bound to the attestation"
     repo = subject.repo.casefold()
     try:
         runs = [
             run
             for run in _paged(api, f"repos/{subject.repo}/actions/runs?head_sha={subject.head}", "workflow_runs")
             if run.get("head_sha") == subject.head
+            and run.get("path") == entry.attestation_workflow
+            and run.get("event") == "pull_request"
+            and run.get("head_branch") == subject.head_ref
             and isinstance(run.get("id"), int)
             and not isinstance(run["id"], bool)
             and _text((run.get("repository") or {}).get("full_name")).casefold() == repo
             and _text((run.get("head_repository") or {}).get("full_name")).casefold() == repo
         ]
+        if not runs:
+            return f"no workflow job named {name!r} for this head"
+        run = max(runs, key=lambda item: item["id"])
+        if len(run.get("pull_requests") or []) != 1 or _attached_refusal(run, subject):
+            return "the latest validator run is not bound to this pull request and base"
+        attempt = run.get("run_attempt")
+        if type(attempt) is not int or attempt < 1 or run.get("status") not in ("in_progress", "completed"):
+            return "the latest validator attempt has not started"
         jobs = [
             job
-            for run in runs
-            for job in _paged(api, f"repos/{subject.repo}/actions/runs/{run['id']}/jobs?filter=latest", "jobs")
+            for job in _paged(api, f"repos/{subject.repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs", "jobs")
             if job.get("name") == name and job.get("head_sha") == subject.head
         ]
-        if api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")["head"]["sha"] != subject.head:
-            return "the head moved while the check was read"
+        current = api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")
+        if (
+            current.get("state") != "open"
+            or current.get("number") != subject.pr
+            or any(
+                ref["sha"] != sha or ref["ref"] != branch or ref["repo"]["full_name"].casefold() != repo
+                for ref, sha, branch in (
+                    (current["head"], subject.head, subject.head_ref),
+                    (current["base"], subject.base_sha, subject.base_ref),
+                )
+            )
+        ):
+            return "the pull request base or head moved while the check was read"
     except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return f"the check could not be read: {exc}"
     if not jobs:
@@ -219,6 +246,8 @@ def attest(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> b
     bad = [job for job in jobs if job.get("status") != "completed" or job.get("conclusion") != "success"]
     if bad:
         return f"job {name!r} has not succeeded for this head ({bad[0].get('status')}/{bad[0].get('conclusion')})"
+    if len(jobs) != 1:
+        return f"multiple workflow jobs named {name!r} for this head"
     return True
 
 

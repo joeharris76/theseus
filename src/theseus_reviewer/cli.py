@@ -257,7 +257,16 @@ def _base_plan(policy: Policy, repo: str, pr: int | None, run_id: str) -> dict[s
 
 def _finish_plan(out_dir: Path, plan: dict[str, Any]) -> int:
     _write_json(out_dir / PLAN_FILE, plan)
-    post = plan["pr"] is not None and plan["decision"] in (REVIEW, SUCCESS, FORK, CARRY, REPOST, REFUSED, HOLD)
+    post = plan["pr"] is not None and plan["decision"] in (
+        REVIEW,
+        SUCCESS,
+        FORK,
+        CARRY,
+        REPOST,
+        REFUSED,
+        HOLD,
+        retry.SCOPED_OVERSIZE,
+    )
     _output(
         {
             "decision": plan["decision"],
@@ -858,10 +867,10 @@ def command_plan(args: argparse.Namespace) -> int:
         and previous.pr == pr
         and previous.head_sha == plan["head_sha"]
         and previous.outcome == retry.PENDING
-        and previous.pending_cause == retry.OVERSIZE
+        and previous.pending_cause == retry.FULL_OVERSIZE
         and previous.attempted_at is None
         and len(retry.recent_retries(previous, now)) < policy.retry.daily_budget
-        and any(entry.attested_by for entry in policy.evidence.validated_additions)
+        and any(entry.attestation_workflow for entry in policy.evidence.validated_additions)
     )
     deferred: retry.RerunDecision | None = None
     if not rerun.allowed and not recover_oversize:
@@ -1068,7 +1077,7 @@ def _derived_eligibility(
         policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
     ):
         if candidate.entry.verifier is None:
-            if inputs.attest is None:
+            if not candidate.entry.attestation_workflow or inputs.attest is None:
                 continue
             attested = inputs.attest(candidate.entry, candidate.added)
             if attested is True:
@@ -1139,9 +1148,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     ):
         eligible = None
     if inputs.recover_oversize and (
-        not isinstance(eligible, derived.ValidatedEligible)
-        or not eligible.entry.attested_by
-        or (inputs.found.latest or {}).get("head_sha") == plan["head_sha"]
+        not isinstance(eligible, derived.ValidatedEligible) or not eligible.entry.attested_by
     ):
         plan["decision_reason"] = "the oversized head has no new attested review scope"
         return _finish_plan(out_dir, plan)
@@ -1166,6 +1173,9 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         manual=inputs.manual,
         derived_digest=derived_digest,
     )
+    if inputs.recover_oversize and step.kind not in (protocol.FIRST, protocol.FOLLOW_UP):
+        plan["decision_reason"] = step.reason
+        return _finish_plan(out_dir, plan)
     threads, comments, step = _dispute_step(
         plan,
         policy,
@@ -1241,9 +1251,21 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         matchers,
         eligible=eligible,
     )
-    if inputs.recover_oversize and plan["brief_mode"] == "oversize":
-        plan.update(decision=SKIP, decision_reason="the attested scope still exceeds the review brief limit")
-        return _finish_plan(out_dir, plan)
+    if inputs.recover_oversize:
+        previous = retry.State.from_json(plan["previous_state"])
+        now = _now()
+        charged = replace(previous, retries=(*retry.recent_retries(previous, now), now), attempted_at=now)
+        _write_json(out_dir / "attempt" / github.STATE_FILE, charged.to_json())
+        plan.update(previous_state=charged.to_json(), recovery_claim=True)
+        if plan["brief_mode"] == "oversize":
+            plan["decision"] = retry.SCOPED_OVERSIZE
+        _output({"recovery_claim": "true"})
+    plan["full_oversize_recovery"] = (
+        inputs.attest is not None
+        and eligible is None
+        and plan["scope"] == "full"
+        and any(entry.attestation_workflow for entry in policy.evidence.validated_additions)
+    )
     plan["added_lines"] = _added_ranges(inputs.full_diff)
     plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
     plan["changed_paths"] = sorted({path for item in inputs.files for path in item.paths})
@@ -2141,7 +2163,7 @@ def command_finalize(args: argparse.Namespace) -> int:
             pr=plan["pr"],
             head_sha=plan["head_sha"],
             outcome=final.state,
-            manual=bool(plan["manual"]),
+            manual=bool(plan["manual"]) and not plan.get("recovery_claim"),
             now=now,
             pool_blocked_until=_carried_blocks(previous, plan["head_sha"], now, False),
             pending_cause=final.pending_cause,
@@ -2161,7 +2183,7 @@ def command_finalize(args: argparse.Namespace) -> int:
             pr=plan["pr"],
             head_sha=plan["head_sha"],
             outcome=final.state,
-            manual=bool(plan["manual"]),
+            manual=bool(plan["manual"]) and not plan.get("recovery_claim"),
             now=now,
             pool_blocked_until=_carried_blocks(previous, plan["head_sha"], now, False),
             strikes=final.strikes,
@@ -2192,11 +2214,17 @@ def command_finalize(args: argparse.Namespace) -> int:
             pr=plan["pr"],
             head_sha=plan["head_sha"],
             outcome=final.state,
-            manual=bool(plan["manual"]),
+            manual=bool(plan["manual"]) and not plan.get("recovery_claim"),
             now=now,
             pool_blocked_until=selection.pool_resets(selection_input, loaded.attempts),
-            pending_cause=retry.SCOPED_OVERSIZE
-            if final.pending_cause == retry.OVERSIZE and plan.get("derived")
+            pending_cause=(
+                retry.FULL_OVERSIZE
+                if plan.get("full_oversize_recovery")
+                else retry.SCOPED_OVERSIZE
+                if plan.get("derived")
+                else retry.OVERSIZE
+            )
+            if final.pending_cause == retry.OVERSIZE
             else final.pending_cause,
             strikes=final.strikes,
             dispatched=os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
