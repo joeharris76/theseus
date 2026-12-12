@@ -358,15 +358,10 @@
       "title": "Report canaries for discovery omp removed as retired instead of blind"
     },
     "retry-attested-oversize-review-20261212": {
-      "claim": {
-        "expires_at": "2026-12-13T15:12:43Z",
-        "generation": "e4a531719181460f8c01c044d20a0702",
-        "renewals": 0,
-        "worker": "SeedReviewRecovery"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "open",
       "title": "Recover an oversized data review after exact-head attestation becomes available"
     },
     "review-diagnose-unserved-uncatalogued-models-20261211": {
