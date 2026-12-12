@@ -244,9 +244,21 @@ evidence:
 
 Instead of `verifier`, an entry may declare `attested_by: "<exact Actions job name>"`. After upgrading the reviewer and workflow pins, add `attestation_workflow: .github/workflows/ci.yml` (use the path of your validator). Without that binding the policy still parses, but the reviewer reads the full change. Neither dispatch text nor a same-name job in another workflow is evidence.
 
-For a metadata review, the latest matching `pull_request` workflow run must identify this open same-repository PR, its exact head and current base. The named job must have completed successfully in the current run attempt. GitHub can refresh a run's PR association, so the validator must also use a same-repository reusable workflow that GitHub records at `refs/pull/<number>/merge` for that attempt. The recorded merge commit must have exactly the reviewed base and head, in that order, as parents. Missing or ambiguous evidence means full review.
+For a metadata review, the latest matching `pull_request` run must identify this open same-repository PR. GitHub can refresh that association. The named job must itself contain a successful step whose name binds the original event's base and head:
 
-The base branch must have an active required-status-check ruleset for the named job with GitHub Actions as its expected source. That native check remains a merge prerequisite if validation reruns after Theseus posts its status. The review records the base commit used for policy, protected paths and the diff. Before accepting the scoped verdict, the gate rechecks that base, the policy entry, the ruleset and the current validation. A verdict on an older comparison cannot clear the new one. The proof section below applies only to entries with a `verifier`.
+```yaml
+- name: Validate ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}
+  env:
+    BASE: ${{ github.event.pull_request.base.sha }}
+    HEAD: ${{ github.event.pull_request.head.sha }}
+  run: ./validate-results "$BASE" "$HEAD"
+```
+
+Use the name on the actual validation command, not on a separate reporting step. The job must run unconditionally and without dependencies or a matrix. Neither the job nor the validation step can ignore failures. Theseus checks the trusted base workflow and refuses a PR that changes it.
+
+A status name alone does not enforce the source workflow, and GitHub considers skipped checks passing. The base's active rules must require **both** the workflow itself (same repository, path and base ref or commit) and a strict, up-to-date status check for that job from GitHub Actions. GitHub then enforces the workflow even after Theseus posts a green status; a same-name sibling is not a substitute. Without these protections the reviewer reads the full change. Upgrading a pin and setting the path do not enable metadata review on their own.
+
+Both verifier-backed and job-attested metadata reviews record the base used for policy, protected paths and the diff. The gate rejects an unknown or changed reviewed base; for an attested job it also rechecks the workflow, rule and job result. The proof section below applies only to entries with a `verifier`.
 
 An `attested_by` entry may also declare `derived`: exact `.json` paths that the attesting check regenerates, such as an inventory. They are not read, and are not required to change. Theseus does not confirm that the named check rebuilds or validates them, so list only files the check really covers.
 

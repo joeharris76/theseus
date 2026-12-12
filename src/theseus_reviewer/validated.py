@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -11,6 +12,7 @@ from typing import Any
 from urllib.parse import quote
 
 from . import github
+from ._vendor import yaml
 from .derived import ValidatedEntry
 
 RECEIPT_MAX_BYTES = 200_000
@@ -197,32 +199,57 @@ def _paged(api: Api, path: str, key: str) -> list[dict[str, Any]]:
 GITHUB_ACTIONS_APP_ID = 15368
 
 
-def _execution_refusal(run: Mapping[str, Any], subject: PullSubject, api: Api) -> str | None:
-    attempt = api.get_json(f"repos/{subject.repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}")
-    merge_shas = {
-        ref["sha"]
-        for ref in attempt.get("referenced_workflows") or []
-        if ref.get("ref") == f"refs/pull/{subject.pr}/merge"
-        and SHA.fullmatch(_text(ref.get("sha")))
-        and _text(ref.get("path")).casefold().startswith(f"{subject.repo}/.github/workflows/".casefold())
-        and ref["path"].endswith(f"@{ref['sha']}")
-    }
-    if len(merge_shas) != 1:
-        return "the validator attempt does not identify one tested PR merge commit"
-    merge = api.get_json(f"repos/{subject.repo}/commits/{merge_shas.pop()}")
-    if [parent["sha"] for parent in merge["parents"]] != [subject.base_sha, subject.head]:
-        return "the validator ran on a different base or head"
-    return None
+COMPARISON_STEP = "Validate ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
 
 
-def _required_job(name: str, subject: PullSubject, api: Api) -> bool:
+def _merge_enforced(run: Mapping[str, Any], subject: PullSubject, api: Api, name: str) -> bool:
     rules = api.get_json(f"repos/{subject.repo}/rules/branches/{quote(subject.base_ref, safe='')}?per_page=100")
-    return any(
+    strict = any(
         check.get("context") == name and check.get("integration_id") == GITHUB_ACTIONS_APP_ID
         for rule in rules
         if rule["type"] == "required_status_checks"
+        and rule["parameters"].get("strict_required_status_checks_policy") is True
         for check in rule["parameters"]["required_status_checks"]
     )
+    return strict and any(
+        workflow.get("path") == run["path"]
+        and workflow.get("repository_id") == run["repository"]["id"]
+        and (
+            workflow.get("sha") == subject.base_sha
+            or (not workflow.get("sha") and workflow.get("ref") == f"refs/heads/{subject.base_ref}")
+        )
+        for rule in rules
+        if rule["type"] == "workflows"
+        for workflow in rule["parameters"]["workflows"]
+    )
+
+
+def _execution_refusal(run: Mapping[str, Any], job: Mapping[str, Any], subject: PullSubject, api: Api) -> str | None:
+    name = job["name"]
+    if not _merge_enforced(run, subject, api, name):
+        return "the base does not strictly require the validator workflow and its Actions job at merge"
+    stamp = f"Validate {subject.base_sha}...{subject.head}"
+    matching = [step for step in job.get("steps") or [] if step.get("name") == stamp]
+    if len(matching) != 1 or (matching[0].get("status"), matching[0].get("conclusion")) != ("completed", "success"):
+        return "the named job has no successful validation step bound to this comparison"
+    path = f"repos/{subject.repo}/contents/{run['path']}?ref="
+    base = api.get_json(path + subject.base_sha)
+    head = api.get_json(path + subject.head)
+    if (
+        base.get("type") != "file"
+        or base.get("encoding") != "base64"
+        or not SHA.fullmatch(_text(base.get("sha")))
+        or base["sha"] != head.get("sha")
+    ):
+        return "the validator workflow differs from the trusted base workflow"
+    workflow = yaml.safe_load(base64.b64decode(base["content"]))
+    jobs = [job for key, job in workflow["jobs"].items() if job.get("name", key) == name]
+    if len(jobs) != 1 or any(key in jobs[0] for key in ("uses", "if", "needs", "strategy", "continue-on-error")):
+        return "the required workflow does not unconditionally run the named validator job"
+    steps = [step for step in jobs[0]["steps"] if step.get("name") == COMPARISON_STEP]
+    if len(steps) != 1 or not steps[0].get("run") or any(key in steps[0] for key in ("if", "continue-on-error")):
+        return "the trusted validator does not require successful validation of this comparison"
+    return None
 
 
 def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) -> bool | str:
@@ -265,10 +292,8 @@ def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) 
             return f"job {name!r} has not succeeded for this head ({bad.get('status')}/{bad.get('conclusion')})"
         if len(jobs) != 1:
             return f"multiple workflow jobs named {name!r} for this head"
-        if refusal := _execution_refusal(run, subject, api):
+        if refusal := _execution_refusal(run, jobs[0], subject, api):
             return refusal
-        if not _required_job(name, subject, api):
-            return f"the base ruleset does not require Actions job {name!r} at merge"
         current = api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")
         if (
             current.get("state") != "open"
@@ -282,7 +307,7 @@ def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) 
             )
         ):
             return "the pull request base or head moved while the check was read"
-    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError) as exc:
         return f"the check could not be read: {exc}"
     return True
 

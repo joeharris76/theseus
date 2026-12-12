@@ -38,7 +38,7 @@ INERT_WITHOUT_MARKDOWN = (
 
 
 @pytest.mark.parametrize(
-    "ordering", ["ci-first", "review-first", "guard-fails", "interrupted", "ci-rerun", "metadata-oversize"]
+    "ordering", ["ci-first", "review-first", "guard-fails", "interrupted", "ci-rerun", "metadata-oversize", "expired"]
 )
 def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, ordering: str) -> None:
     metadata = "seed/inventory.json"
@@ -56,7 +56,17 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
     ]
     trusted = yaml.safe_dump(policy, sort_keys=False)
     harness.policy_file.write_text(trusted, encoding="utf-8")
-    harness.write({POLICY: trusted, metadata: "0\n"}, "require CI validation of new results")
+    validate = {
+        "name": "Validate ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}",
+        "run": "./validate",
+    }
+    validator = yaml.safe_dump(
+        {"on": "pull_request", "jobs": {"validate": {"name": check, "runs-on": "ubuntu-latest", "steps": [validate]}}}
+    )
+    harness.write(
+        {POLICY: trusted, metadata: "0\n", ".github/workflows/ci.yml": validator},
+        "require CI validation of new results",
+    )
     large = '"' + "x" * 2_500_000 + '"\n'
     head = harness.branch(
         "feat/seeds", {metadata: large if ordering == "metadata-oversize" else "1\n", payload: large}, "add results"
@@ -73,21 +83,24 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
 
     repo = {"full_name": harness.github.slug, "id": 17, "url": f"https://api.github.com/repos/{harness.github.slug}"}
     attached = {key: {**pull[key], "repo": repo} for key in ("head", "base")}
-    merge = harness.github.git(
-        "commit-tree", f"{head}^{{tree}}", "-p", pull["base"]["sha"], "-p", head, "-m", "test merge"
-    ).strip()
-    refs = [
-        {
-            "ref": "refs/pull/88/merge",
-            "sha": merge,
-            "path": f"{harness.github.slug}/.github/workflows/local.yml@{merge}",
-        }
-    ]
-    harness.github.rulesets.append(
-        {
-            "type": "required_status_checks",
-            "parameters": {"required_status_checks": [{"context": check, "integration_id": 15368}]},
-        }
+    harness.github.rulesets.extend(
+        [
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "strict_required_status_checks_policy": True,
+                    "required_status_checks": [{"context": check, "integration_id": 15368}],
+                },
+            },
+            {
+                "type": "workflows",
+                "parameters": {
+                    "workflows": [
+                        {"path": ".github/workflows/ci.yml", "repository_id": 17, "ref": "refs/heads/develop"}
+                    ]
+                },
+            },
+        ]
     )
     ci = harness.github.add_run(
         "ci.yml",
@@ -96,18 +109,34 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
         head_sha=head,
         head_branch=pull["head"]["ref"],
         pull_requests=[{"number": 88, **attached}],
-        referenced_workflows=refs,
         repository=repo,
         head_repository=repo,
     )
     harness.github.complete_run(ci, "success")
-    harness.github.jobs[ci["id"]]["jobs"][0].update(name=check, head_sha=head, status="completed", conclusion="success")
+    job = harness.github.jobs[ci["id"]]["jobs"][0]
+    job.update(
+        name=check,
+        head_sha=head,
+        status="completed",
+        conclusion="success",
+        steps=[{"name": f"Validate {pull['base']['sha']}...{head}", "status": "completed", "conclusion": "success"}],
+    )
     harness.script_omp([{**SHIP, "files_examined": [metadata]}])
     if ordering == "review-first":
         replay = harness.review(
             88, event_name="pull_request_target", action="synchronize", plan_env={"GITHUB_RUN_ATTEMPT": "2"}
         )
         assert replay.plan["decision"] == "skip" and not replay.attempts()
+    if ordering == "expired":
+        harness.github.artifacts.clear()
+        for event, options in (
+            ("pull_request_target", {"plan_env": {"GITHUB_RUN_ATTEMPT": "2"}}),
+            ("pull_request_target", {}),
+            ("workflow_dispatch", {}),
+        ):
+            replay = harness.review(88, event_name=event, **options)
+            assert replay.plan["decision"] == "skip" and not replay.attempts() and "publish" not in replay.steps
+        return
     if ordering == "interrupted":
 
         def stop_before_finalize(_attempts: Path) -> None:
@@ -158,6 +187,10 @@ def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, order
     if ordering in ("guard-fails", "metadata-oversize"):
         assert duplicate.plan["decision"] == "skip" and "publish" not in duplicate.steps
     if ordering == "ci-first":
+        job["conclusion"] = "skipped"
+        harness.gate(88)
+        assert harness.github.gate_statuses(head)[-1]["state"] == "failure"
+        job["conclusion"] = "success"
         policy["classifier"]["logic_paths"].append(payload)
         harness.write({POLICY: yaml.safe_dump(policy, sort_keys=False)}, "require reviews to read the payload")
         harness.github.refresh(88)

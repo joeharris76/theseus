@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import itertools
@@ -453,7 +454,6 @@ class FakeGitHub:
             ("GET", r"/actions/runs/(\d+)", lambda request, match: (200, self._run(int(match[1])), {})),
             ("GET", r"/actions/runs/(\d+)/jobs", self._jobs),
             ("GET", r"/actions/runs/(\d+)/attempts/1/jobs", self._jobs),
-            ("GET", r"/actions/runs/(\d+)/attempts/1", lambda request, match: (200, self._run(int(match[1])), {})),
             (
                 "GET",
                 r"/check-runs/(\d+)/annotations",
@@ -481,6 +481,17 @@ class FakeGitHub:
             data = self.git_bytes("show", f"{ref}:{path}")
         except subprocess.CalledProcessError:
             return 404, {"message": "Not Found"}, {}
+        if "raw" not in request.accept:
+            return (
+                200,
+                {
+                    "type": "file",
+                    "sha": self.git("rev-parse", f"{ref}:{path}").strip(),
+                    "encoding": "base64",
+                    "content": base64.b64encode(data).decode(),
+                },
+                {},
+            )
         return 200, data, {"Content-Type": "text/plain; charset=utf-8"}
 
     def add_release(

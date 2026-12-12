@@ -373,12 +373,16 @@ def latest_state(repo: str, pr: int, base: str) -> State | None:
 
 
 def _latest_state(repo: str, pr: int, names: Sequence[str], workflow_paths: Collection[str], base: str) -> State | None:
-    pairs = [
-        (name, item)
-        for name in names
-        for item in get_json(f"repos/{repo}/actions/artifacts?name={name}&per_page=30").get("artifacts", [])
-        if not item.get("expired")
-    ]
+    pairs = []
+    for name in names:
+        for page in range(1, 11):
+            listing = get_json(f"repos/{repo}/actions/artifacts?name={name}&per_page=100&page={page}")
+            items = listing["artifacts"]
+            pairs.extend((name, item) for item in items if not item.get("expired"))
+            if len(items) < 100:
+                break
+        else:
+            raise GitHubError(f"cannot safely choose the latest state from more than 1,000 {name} artifacts")
     pairs.sort(key=lambda pair: (pair[1].get("created_at", ""), pair[1].get("id", 0)), reverse=True)
     for name, candidate in pairs:
         run_id = str(candidate["workflow_run"]["id"])

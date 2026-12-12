@@ -618,6 +618,31 @@ def plan_round(
     changed_base = latest["base_ref"] != base_ref or (
         recorded is not None and recorded.get("base_sha") is not None and recorded["base_sha"] != base_sha
     )
+    if latest["decision"] == DO_NOT_SHIP and latest["patch_digest"] == digest and not digest.startswith(UNREAD_DIGEST):
+        return (
+            _decided_again(latest, head_sha, manual, allow_carry=True)
+            if latest["head_sha"] == head_sha
+            and not changed_base
+            and not base_change_unreadable
+            and base_changed_at is None
+            else Round(
+                CARRY, "the patch is unchanged since the DO NOT SHIP decision", latest["cycle"], latest["round"], latest
+            )
+        )
+    if (
+        derived_bound
+        and latest.get("open_defects")
+        and (manual or changed_base or base_change_unreadable or base_changed_at is not None)
+    ):
+        return Round(
+            FOLLOW_UP,
+            "the previous scope is no longer attested; review all paths and dispose of the open findings",
+            latest["cycle"],
+            latest["round"] + 1,
+            latest,
+            frozenset(paths),
+            step_back=True,
+        )
     if latest["head_sha"] == head_sha and not changed_base:
         if force and latest["decision"] in (SHIP, SHIP_WITH_FIXES):
             return _forced_round(
@@ -686,8 +711,6 @@ def plan_round(
             f"the {LABELS[latest['decision']]} decision on head {latest['head_sha']} relied on derived data that this"
             " review does not attest"
         )
-        if latest["decision"] == DO_NOT_SHIP:
-            return Round(FIRST, unattested, restart, 1, latest)
         return Round(FOLLOW_UP, unattested, latest["cycle"], latest["round"] + 1, latest, frozenset(paths))
     if latest["patch_digest"] == digest and not digest.startswith(UNREAD_DIGEST):
         if force and latest["decision"] in (SHIP, SHIP_WITH_FIXES):

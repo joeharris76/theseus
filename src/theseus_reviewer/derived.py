@@ -553,7 +553,7 @@ def record_of(plan: Mapping[str, Any]) -> dict[str, Any] | None:
     if not isinstance(held, Mapping):
         return None
     record = {"entry": held["entry"], "digest": held["digest"], "paths": list(held["paths"])}
-    if held.get("check"):
+    if held.get("kind") == "validated":
         record["base_sha"] = plan["base_sha"]
     return record
 

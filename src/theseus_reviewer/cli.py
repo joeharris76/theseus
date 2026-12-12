@@ -53,6 +53,7 @@ from . import (
     status_text,
     suggestions,
     sweep,
+    unavailable,
     validated,
 )
 from . import (
@@ -837,7 +838,8 @@ def command_plan(args: argparse.Namespace) -> int:
     )
     if _is_adjudication(event_name, event):
         return _plan_adjudication(out_dir, plan, policy, event)
-    can_attest = same_repo and os.environ.get("GITHUB_SHA") == plan["base_sha"]
+    trusted_comparison = os.environ.get("GITHUB_SHA") == plan["base_sha"]
+    can_attest = same_repo and trusted_comparison
     try:
         previous = github.latest_state(repo, pr, plan["base_ref"])
     except (github.GitHubError, KeyError, ValueError) as exc:
@@ -850,6 +852,21 @@ def command_plan(args: argparse.Namespace) -> int:
     reset_at = _backoff_reset(
         repo, pr, plan["head_sha"], plan["run_id"], manual, previous, policy.binding(), plan["base_ref"]
     )
+    if (not previous or previous.head_sha != plan["head_sha"]) and any(
+        entry.attestation_workflow for entry in policy.evidence.validated_additions
+    ):
+        if not manual and os.environ.get("GITHUB_RUN_ATTEMPT", "1") != "1":
+            plan["decision_reason"] = "this replay has no authoritative retry state for the head"
+            return _finish_plan(out_dir, plan)
+        try:
+            posts = unavailable.posts_of(github.issue_comments(repo, pr), github.reviews(repo, pr))
+            last = unavailable.previous_key(posts, plan["head_sha"], plan["bot_login"])
+        except (github.GitHubError, KeyError, ValueError) as exc:
+            plan["decision_reason"] = f"the previous size notice could not be read: {exc}"
+            return _finish_plan(out_dir, plan)
+        if last and last[1] in (unavailable.FULL_TOO_LARGE.key, unavailable.TOO_LARGE.key):
+            plan["decision_reason"] = "a published size stop has no authoritative retry state for this head"
+            return _finish_plan(out_dir, plan)
     if previous and previous.head_sha == plan["head_sha"] and previous.pending_cause in retry.SIZE_STOPS:
         new_diff = bool(
             new_diff
@@ -965,7 +982,9 @@ def command_plan(args: argparse.Namespace) -> int:
             title=pull.get("title") or "",
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
-            prove=lambda entry, added: validated.prove(entry, _validated_subject(added)),
+            prove=(lambda entry, added: validated.prove(entry, _validated_subject(added)))
+            if trusted_comparison
+            else None,
             attest=(lambda entry, added: validated.attest(entry, _validated_subject(added))) if can_attest else None,
         ),
         matchers,

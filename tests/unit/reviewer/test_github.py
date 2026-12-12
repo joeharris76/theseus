@@ -632,7 +632,9 @@ def _state_sources(
 
     def get_json(path: str) -> Any:
         if path.startswith(f"repos/{REPO}/actions/artifacts?name="):
-            return {"artifacts": artifacts.get(path.split("name=", 1)[1].split("&", 1)[0], [])}
+            items = artifacts.get(path.split("name=", 1)[1].split("&", 1)[0], [])
+            page = int(path.rsplit("page=", 1)[1])
+            return {"artifacts": items[100 * (page - 1) : 100 * page], "total_count": len(items)}
         if path.startswith(f"repos/{REPO}/actions/runs/"):
             return runs[path.rsplit("/", 1)[1]]
         if "/compare/" in path:
@@ -667,6 +669,18 @@ def test_latest_state_falls_back_to_the_attempt_state_when_publishing_failed(mon
     downloaded = _state_sources(monkeypatch, {attempt: [_artifact(1)]}, {"1": _run(path=github.WORKFLOW_PATH)})
     assert github.latest_state(REPO, 7, BASE) is not None
     assert downloaded == [attempt]
+
+
+def test_unrelated_artifacts_cannot_hide_an_interrupted_claim_on_page_two(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = github.attempt_state_artifact_name(7)
+    published = github.state_artifact_name(7)
+    ignored = [{**_artifact(3), "id": i} for i in range(103, 3, -1)]
+    got = _state_sources(
+        monkeypatch,
+        {attempts: [*ignored, {**_artifact(2), "id": 2}], published: [{**_artifact(1), "id": 1}]},
+        {"1": _run(), "2": _run(), "3": _run(path=".github/workflows/unrelated.yml")},
+    )
+    assert github.latest_state(REPO, 7, BASE) is not None and got == [attempts]
 
 
 def test_unreadable_newer_dispatch_claim_cannot_fall_back_to_older_state(monkeypatch: pytest.MonkeyPatch) -> None:

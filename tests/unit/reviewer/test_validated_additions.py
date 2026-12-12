@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import copy
 import json
 from datetime import UTC, datetime
@@ -298,7 +299,12 @@ def test_a_proven_change_is_planned_as_validated_with_the_metadata_diffs_in_revi
         for path in REVIEWED:
             assert f"new metadata for {path}" in text
         assert BUNDLE_A not in text and BUNDLE_B not in text and '"data"' not in text
-    assert derived.record_of(plan) == {"entry": "seed-corpus", "digest": entry.digest(), "paths": [BUNDLE_A, BUNDLE_B]}
+    assert derived.record_of(plan) == {
+        "entry": "seed-corpus",
+        "digest": entry.digest(),
+        "paths": [BUNDLE_A, BUNDLE_B],
+        "base_sha": BASE,
+    }
 
 
 def test_without_a_proof_the_change_is_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -505,8 +511,11 @@ def _checks_api(
     head: str = HEAD,
     runs: list[dict[str, Any]] | None = None,
     *,
-    parents: tuple[str, ...] = (BASE, HEAD),
+    strict: bool = True,
     required_app: int | None = 15368,
+    required_workflow: str = WORKFLOW,
+    conditional: bool = False,
+    workflow_changed: bool = False,
 ) -> validated.Api:
     listed = [_workflow_run()] if runs is None else runs
 
@@ -515,16 +524,34 @@ def _checks_api(
             return {"workflow_runs": listed, "total_count": len(listed)}
         if path.startswith(f"repos/{REPO}/actions/runs/") and "/attempts/1/jobs?per_page=100&page=" in path:
             return {"jobs": jobs, "total_count": len(jobs)}
-        if path == f"repos/{REPO}/actions/runs/11/attempts/1":
-            return listed[0]
-        if path == f"repos/{REPO}/commits/{MERGE_BASE}":
-            return {"parents": [{"sha": sha} for sha in parents]}
+        if path.startswith(f"repos/{REPO}/contents/{WORKFLOW}?ref="):
+            job = {"name": CHECK, "steps": [{"name": validated.COMPARISON_STEP, "run": "./validate"}]}
+            if conditional:
+                job["if"] = "github.event_name == 'pull_request'"
+            content = yaml.safe_dump({"jobs": {"validate": job}})
+            return {
+                "type": "file",
+                "sha": HEAD if workflow_changed and path.endswith(HEAD) else BASE,
+                "encoding": "base64",
+                "content": base64.b64encode(content.encode()).decode(),
+            }
         if path == f"repos/{REPO}/rules/branches/develop?per_page=100":
             return [
                 {
                     "type": "required_status_checks",
-                    "parameters": {"required_status_checks": [{"context": CHECK, "integration_id": required_app}]},
-                }
+                    "parameters": {
+                        "strict_required_status_checks_policy": strict,
+                        "required_status_checks": [{"context": CHECK, "integration_id": required_app}],
+                    },
+                },
+                {
+                    "type": "workflows",
+                    "parameters": {
+                        "workflows": [
+                            {"path": required_workflow, "ref": "refs/heads/develop", "repository_id": REPO_ID}
+                        ]
+                    },
+                },
             ]
         if path == f"repos/{REPO}/pulls/7":
             return _live_pull(head)
@@ -545,15 +572,13 @@ def _workflow_run(**over: Any) -> dict[str, Any]:
         "repository": {**_attached()["head"]["repo"], "full_name": REPO},
         "head_repository": {**_attached()["head"]["repo"], "full_name": REPO},
         "pull_requests": [_attached()],
-        "referenced_workflows": [
-            {"ref": "refs/pull/7/merge", "sha": MERGE_BASE, "path": f"{REPO}/.github/workflows/check.yml@{MERGE_BASE}"}
-        ],
         **over,
     }
 
 
 def _run(**over: Any) -> dict[str, Any]:
-    return {"name": CHECK, "head_sha": HEAD, "status": "completed", "conclusion": "success", **over}
+    stamp = {"name": f"Validate {BASE}...{HEAD}", "status": "completed", "conclusion": "success"}
+    return {"name": CHECK, "head_sha": HEAD, "status": "completed", "conclusion": "success", "steps": [stamp], **over}
 
 
 def _attest(jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, Any]] | None = None) -> Any:
@@ -564,14 +589,15 @@ def _attest(jobs: list[dict[str, Any]], head: str = HEAD, runs: list[dict[str, A
 @pytest.mark.parametrize(
     "change",
     [
-        {"parents": (MERGE_BASE, HEAD)},
-        {"parents": (BASE, MERGE_BASE)},
+        {"strict": False},
+        {"conditional": True},
+        {"workflow_changed": True},
         {"required_app": None},
         {"required_app": 7},
-        {"runs": [_workflow_run(referenced_workflows=[])]},
+        {"required_workflow": ".github/workflows/other.yml"},
     ],
 )
-def test_success_needs_immutable_tested_parents_and_an_enforced_actions_job(change: dict[str, Any]) -> None:
+def test_success_needs_an_unconditional_merge_enforced_workflow(change: dict[str, Any]) -> None:
     (entry,) = _policy(_attested_entry()).evidence.validated_additions
     assert validated.attest(entry, _subject(), _checks_api([_run()], **change)) is not True
 
@@ -582,6 +608,8 @@ def test_attest_accepts_only_a_completed_successful_check_for_the_head() -> None
         _run(conclusion="failure"),
         _run(conclusion=None, status="in_progress"),
         _run(conclusion="skipped"),
+        _run(steps=[]),
+        _run(steps=[{"name": f"Validate {MERGE_BASE}...{HEAD}", "status": "completed", "conclusion": "success"}]),
     ):
         assert isinstance(_attest([run]), str)
 
@@ -808,7 +836,12 @@ def test_status_and_verdict_say_validated_not_reproduced(policy: Policy, tmp_pat
     expected = "validated, not reproduced · added data not read"
     assert final.description == f"SHIP · no open findings · {expected}"
     assert final.review is not None and f"\n{expected}\n" in final.review["body"]
-    assert _record(final)["derived"] == {"entry": "seed-corpus", "digest": entry.digest(), "paths": [BUNDLE_A]}
+    assert _record(final)["derived"] == {
+        "entry": "seed-corpus",
+        "digest": entry.digest(),
+        "paths": [BUNDLE_A],
+        "base_sha": _protocol_plan(policy)["base_sha"],
+    }
 
 
 def test_a_finding_on_a_reviewed_metadata_file_stays_there(policy: Policy, tmp_path: Path) -> None:
