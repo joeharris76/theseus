@@ -1294,12 +1294,13 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         if plan["brief_mode"] == "oversize":
             plan["decision"] = retry.SCOPED_OVERSIZE
         _output({"recovery_claim": "true"})
-    plan["full_oversize_recovery"] = (
+    if (
         inputs.attest is not None
         and eligible is None
         and plan["scope"] == "full"
         and any(entry.attestation_workflow for entry in policy.evidence.validated_additions)
-    )
+    ):
+        plan["full_oversize_recovery"] = True
     plan["added_lines"] = _added_ranges(inputs.full_diff)
     plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
     plan["changed_paths"] = sorted({path for item in inputs.files for path in item.paths})
