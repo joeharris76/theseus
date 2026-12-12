@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Prove both CI-first and review-first including persisted retry state through plan, guard and final post. Current successful trusted attestation yields scoped verdict.",
+    "Failed, missing, stale, fork, mixed, protected, genuine oversize and duplicate dispatch cannot falsely qualify or loop. Preserve ordinary full review and retry budgets.",
+    "Merge to main, release next normal patch under release policy, record tests, SHA, tag and verified wheel digest for BenchBox adoption."
+  ],
+  "description": "BenchBox #5027 recorded oversize before results-data. The consumer already dispatches after CI. Allow bounded same-head recovery only when a newly proven validated-additions scope changes the decision. No general oversize retry, attestation by reason text, duplicate dispatcher, or gate bypass. Stop on publication/approval failures.",
+  "sessions": [
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T15:05:14Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "a510496db2f647cdb820bdf7da71f60d",
+      "session_id": "b4267587e4f1486a85c2696949ab4381"
+    }
+  ]
+}
