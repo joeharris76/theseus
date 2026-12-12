@@ -487,6 +487,14 @@ def test_an_unreadable_diff_digest_is_never_a_counted_patch(policy: Policy, tmp_
         verdict,
     )
     assert final.strikes == 2
+    merge_base = "a1" * 20
+    bound = _final(
+        policy,
+        tmp_path / "bound",
+        {**_protocol_plan(policy, patch_digest=unread), "unread_merge_base": merge_base},
+        verdict,
+    )
+    assert (_record(bound)["rejected_merge_base"], _record(bound)["head_sha"]) == (merge_base, HEAD)
 
 
 def test_finalize_writes_the_strike_count_into_the_state_artifact(

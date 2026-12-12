@@ -239,6 +239,7 @@ def _plan(
     monkeypatch: pytest.MonkeyPatch,
     found: protocol.History | None = None,
     since: Any = None,
+    in_scope: set[str] | None = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     matchers = load_matchers(policy.consumer, POLICY_PATH.parents[1])
@@ -248,7 +249,7 @@ def _plan(
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     inputs = cli.RoundInputs(
         files=scenario.files,
-        in_scope={item.path for item in scenario.files},
+        in_scope={item.path for item in scenario.files} if in_scope is None else in_scope,
         full_diff=scenario.diff,
         states=scenario.states,
         found=found or protocol.History(records=[]),
@@ -1035,9 +1036,13 @@ def test_a_success_repost_keeps_the_derived_note() -> None:
 def test_a_changed_entry_digest_is_planned_as_a_full_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stale = {**_recorded(), "digest": "f" * 64}
     latest = _marker_record(decision="SHIP", coverage=1, patch_map={}, head_sha="c" * 40, derived=stale)
-    plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch, _found(latest))
-    assert "derived" not in plan
-    assert {MANIFEST, SHARD} <= set(plan["evidence_files"])
+    policy = _policy()
+    exempt = replace(policy.evidence, exempt_paths=(f"{DATA_DIR}/*.json",))
+    plan = _plan(
+        Scenario(), replace(policy, evidence=exempt), tmp_path, monkeypatch, _found(latest), in_scope={SUMMARY}
+    )
+    assert "derived" not in plan and plan["brief_mode"] == "file-list"
+    assert {MANIFEST, SHARD} <= set(plan["evidence_files"]) & set(plan["evidence_protected_files"])
     assert {MANIFEST, SHARD} <= set(plan["protocol"]["changed"])
     assert MANIFEST in _written(tmp_path)
 

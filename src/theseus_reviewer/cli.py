@@ -848,29 +848,49 @@ def command_plan(args: argparse.Namespace) -> int:
     reset_at = _backoff_reset(
         repo, pr, plan["head_sha"], plan["run_id"], manual, previous, policy.binding(), plan["base_ref"]
     )
-    if (not previous or previous.head_sha != plan["head_sha"]) and any(
-        entry.attestation_workflow for entry in policy.evidence.validated_additions
+    size_subject = any(
+        entry.attestation_workflow and any(entry.is_added_data(item.path) for item in files)
+        for entry in policy.evidence.validated_additions
+    )
+    if size_subject:
+        plan["size_base"] = plan["base_sha"]
+    base_edit = (event.get("changes") or {}).get("base") or {}
+    old_base = (base_edit.get("ref") or {}).get("from")
+    old_sha = (base_edit.get("sha") or {}).get("from")
+    event_pull = event.get("pull_request") or {}
+    retarget = (
+        event_name == "pull_request_target"
+        and action == "edited"
+        and isinstance(old_base, str)
+        and old_base != plan["base_ref"]
+        and (event_pull.get("head") or {}).get("sha") == plan["head_sha"]
+        and (event_pull.get("base") or {}).get("ref") == plan["base_ref"]
+        and (event_pull.get("base") or {}).get("sha") == plan["base_sha"]
+        and os.environ.get("GITHUB_RUN_ATTEMPT", "1") == "1"
+    )
+    if size_subject and (
+        previous is None or previous.head_sha != plan["head_sha"] or previous.base_ref != plan["base_ref"]
     ):
         try:
             posts = unavailable.posts_of(github.issue_comments(repo, pr), github.reviews(repo, pr))
-            last = unavailable.previous_key(posts, plan["head_sha"], plan["bot_login"])
+            legacy_retarget = (
+                retarget
+                and isinstance(old_sha, str)
+                and re.fullmatch("[0-9a-f]{40}", old_sha)
+                and old_sha != plan["base_sha"]
+            )
+            stopped = unavailable.size_stopped(
+                posts, plan["head_sha"], plan["bot_login"], plan["base_sha"], retarget, bool(legacy_retarget)
+            )
         except (github.GitHubError, KeyError, ValueError) as exc:
             plan["decision_reason"] = f"the previous size notice could not be read: {exc}"
             return _finish_plan(out_dir, plan)
-        if last and last[1] in (
-            unavailable.FULL_TOO_LARGE.key,
-            unavailable.TOO_LARGE.key,
-            unavailable.RECOVERY_SPENT.key,
-        ):
-            plan["decision_reason"] = "a published size stop has no authoritative retry state for this head"
+        if stopped:
+            plan["decision_reason"] = "a published size stop has no authoritative retry state for this comparison"
             return _finish_plan(out_dir, plan)
     if previous and previous.head_sha == plan["head_sha"] and previous.pending_cause in retry.SIZE_STOPS:
         new_diff = bool(
-            new_diff
-            and action == "edited"
-            and previous.base_ref
-            and previous.base_ref != plan["base_ref"]
-            and os.environ.get("GITHUB_RUN_ATTEMPT", "1") == "1"
+            retarget and old_base == previous.base_ref and previous.base_sha and previous.base_sha != plan["base_sha"]
         )
     rerun = retry.decide_rerun(
         manual=manual,
@@ -919,6 +939,12 @@ def command_plan(args: argparse.Namespace) -> int:
     full_diff = built.text
     complete = len(files) >= int(pull.get("changed_files") or 0)
     states = _file_states(plan, files, merge_base) if complete else None
+    if states is None:
+        plan["unread_merge_base"] = merge_base
+    elif (found.latest or {}).get("decision") == DO_NOT_SHIP and _distinct_rejected_patch(
+        repo, found.latest, merge_base, plan["head_sha"]
+    ):
+        plan["distinct_rejected_patch"] = True
     base_changed_at, base_change_unreadable = _base_changed_at(repo, pr, event_name, event)
     owner_reset = retry.reset_applies(previous, plan["head_sha"], reset_at)
     lock_record, lock_hold = _ci_lock_verification(repo, plan, policy, files)
@@ -1149,6 +1175,11 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
         plan["derived"] = eligible.to_plan()
+    restored = set()
+    if recorded and eligible is None:
+        omitted = set(recorded["paths"])
+        restored = {item.path for item in inputs.files if omitted.intersection(item.paths)}
+        inputs = replace(inputs, in_scope=inputs.in_scope | restored)
     scoped = (
         list(inputs.files) if eligible is not None else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
     )
@@ -1244,6 +1275,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.pool_blocks,
         matchers,
         eligible=eligible,
+        restored=restored,
     )
     if inputs.recover_oversize:
         previous = retry.State.from_json(plan["previous_state"])
@@ -1355,6 +1387,28 @@ def _file_states(plan: dict[str, Any], files: list[ChangedFile], merge_base: str
     return states
 
 
+def _distinct_rejected_patch(repo: str, record: Mapping[str, Any], merge_base: str, head: str) -> bool:
+    old_base, old_head = record.get("rejected_merge_base"), record["head_sha"]
+    if not old_base or (old_base, old_head) == (merge_base, head):
+        return False
+    trees = {}
+    for sha in {old_base, old_head, merge_base, head}:
+        tree = github.tree_blobs(repo, sha)
+        if tree is None:
+            return False
+        trees[sha] = tree
+
+    def delta(base: str, tip: str) -> dict:
+        before, after = trees[base], trees[tip]
+        return {
+            path: (before.get(path), after.get(path))
+            for path in before.keys() | after.keys()
+            if before.get(path) != after.get(path)
+        }
+
+    return delta(old_base, old_head) != delta(merge_base, head)
+
+
 def _protocol_round(
     plan: dict[str, Any],
     policy: Policy,
@@ -1389,6 +1443,7 @@ def _protocol_round(
         manual=manual,
         max_finding_rounds=policy.protocol.max_finding_rounds,
         derived_digest=derived_digest,
+        distinct_rejected_patch=plan.get("distinct_rejected_patch", False),
     )
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
@@ -1414,6 +1469,13 @@ def _protocol_round(
         "finding_rounds": len(protocol.finding_streak(found.records, latest["cycle"])) if follow_up else 0,
         "previous_head": latest.get("head_sha") if follow_up else None,
     }
+    prior_scope = latest.get("derived")
+    if (
+        follow_up
+        and latest.get("open_defects")
+        and (latest["base_ref"] != base_ref or (prior_scope and prior_scope["digest"] != derived_digest))
+    ):
+        plan["protocol"]["preserve_priors"] = True
     if step.forced:
         plan["protocol"]["maintained"] = protocol.maintained_counts(found.records, digest)
     return step
@@ -1507,11 +1569,12 @@ def _plan_review(
     matchers: Matchers,
     *,
     eligible: derived.Eligible | derived.ValidatedEligible | None = None,
+    restored: set[str],
 ) -> None:
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
     changed = [item for item in scoped if follow_up and step.changed is not None and item.path in step.changed]
-    partial = follow_up and 0 < len(changed) < len(scoped) and eligible is None
+    partial = follow_up and 0 < len(changed) < len(scoped) and eligible is None and not restored
     diff_text = full_diff
     if partial and full_diff is not None:
         diff_text = select_files(full_diff, frozenset(path for item in changed for path in item.paths))
@@ -1534,7 +1597,7 @@ def _plan_review(
     evidence_files = (
         sorted(eligible.required)
         if eligible is not None
-        else sorted({item.path for item in reviewed_now if item.path in in_scope and not item.removed})
+        else sorted(restored | {item.path for item in reviewed_now if item.path in in_scope and not item.removed})
     )
     held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths, *policy.classifier.data_paths)
 
@@ -1553,6 +1616,7 @@ def _plan_review(
                         if item.path in set(evidence_files) and any(_protected(path) for path in item.paths)
                     ),
                     *(eligible.required if eligible is not None else ()),
+                    *restored,
                 }
             ),
             "evidence_exempt_paths": list(policy.evidence.exempt_paths),
@@ -1918,6 +1982,8 @@ def compose_brief(
         plan["protocol"].get("claimed") or (),
         plan.get("scope") != "changed",
     )
+    if plan["protocol"].get("preserve_priors"):
+        prior_rule += " A change of target or review scope is not a fix. Keep prior defects open unless withdrawing one on a verified dispute."
     if prior and plan["protocol"].get("step_back"):
         prior_rule += " " + STEP_BACK_RULE.format(rounds=int(plan["protocol"].get("finding_rounds") or 0))
     if plan["protocol"].get("pre_existing") == "advisory":

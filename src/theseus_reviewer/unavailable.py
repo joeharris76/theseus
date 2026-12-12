@@ -46,6 +46,7 @@ RUN_FAILED = Cause("run-failed", "the reviewer failed to run", SWEEP_RETRIES)
 TOO_LARGE = Cause("too-large", "the change is too large for the reviewer to read", SPLIT)
 FULL_TOO_LARGE = Cause("full-too-large", TOO_LARGE.reason, "Dispatch for this head after its validator succeeds.")
 RECOVERY_SPENT = Cause(retry.RECOVERY_SPENT, "the single metadata review did not produce a decision", NEW_HEAD)
+SIZE_KEYS = (TOO_LARGE.key, FULL_TOO_LARGE.key, RECOVERY_SPENT.key)
 GATEWAY = Cause("gateway-unreachable", "the model gateway could not be reached", SWEEP_RETRIES)
 GATEWAY_REJECTED = Cause("gateway-rejected", "the model gateway rejected the review's client token", SWEEP_RETRIES)
 GATEWAY_ERROR = Cause("gateway-error", "the model gateway gave an unusable answer or is misconfigured", SWEEP_RETRIES)
@@ -209,12 +210,20 @@ def excluded_line(item: Attempt, plan: Mapping[str, Any]) -> str:
     return f"- excluded after {provider} failed (attempt {item.slot}, {item.reviewer}): {attempt_cause(item).reason}"
 
 
-def marker(head: str, found: Sequence[Cause]) -> str:
-    return f"{MARKER_OPEN} {MARKER_VERSION} {head} {cause_key(found)} -->"
+def marker(head: str, found: Sequence[Cause], *, size_base: str | None = None) -> str:
+    key = cause_key(found)
+    if key in SIZE_KEYS and size_base:
+        key += f"+base-{size_base}"
+    return f"{MARKER_OPEN} {MARKER_VERSION} {head} {key} -->"
 
 
-def notice(head: str, found: Sequence[Cause], *, with_next_step: bool = True) -> list[str]:
-    return [*([f"Next step: {next_step(found)}", ""] if with_next_step else []), marker(head, found)]
+def notice(
+    head: str, found: Sequence[Cause], *, with_next_step: bool = True, size_base: str | None = None
+) -> list[str]:
+    return [
+        *([f"Next step: {next_step(found)}", ""] if with_next_step else []),
+        marker(head, found, size_base=size_base),
+    ]
 
 
 def _record_head(body: str) -> str | None:
@@ -276,6 +285,23 @@ def previous_key(posts: Sequence[Mapping[str, Any]], head: str, bot_login: str) 
     latest = max(stamped, key=lambda pair: pair[0])[1]
     found = MARKER_PATTERN.findall(str(latest.get("body") or ""))
     return found[-1] if found else None
+
+
+def size_stopped(
+    posts: Sequence[Mapping[str, Any]], head: str, bot_login: str, base: str, retarget: bool, legacy_retarget: bool
+) -> bool:
+    for post in posts:
+        if not _bot_post(post, bot_login):
+            continue
+        body = str(post.get("body") or "").rstrip()
+        marker_line = body.rpartition("\n")[2]
+        measured_stop = MARKER_PATTERN.fullmatch(marker_line)
+        if not measured_stop or measured_stop["head"] != head:
+            continue
+        cause, _, measured = measured_stop["key"].partition("+base-")
+        if cause in SIZE_KEYS and (not retarget or measured == base or (not measured and not legacy_retarget)):
+            return True
+    return False
 
 
 def repeats(posts: Sequence[Mapping[str, Any]], head: str, body: str, bot_login: str) -> bool:

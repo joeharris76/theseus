@@ -23,6 +23,8 @@ from theseus_reviewer.retry import State
 from theseus_reviewer.selection import PoolBlock
 
 from .conftest import POLICY_PATH
+from .test_attempts import _v
+from .test_rounds import _final, _protocol_plan
 
 pytestmark = [pytest.mark.unit, pytest.mark.fast, pytest.mark.usefixtures("consumer_cwd")]
 
@@ -2003,16 +2005,132 @@ def test_configured_attestation_does_not_suppress_an_ordinary_full_review_replay
     assert "derived" not in plan and "full_oversize_recovery" not in plan
 
 
-def test_retargeting_the_same_head_keeps_prior_findings_for_disposition(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("disputed", [True, False])
+def test_retargeting_an_identical_patch_cannot_clear_a_finding(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, disputed: bool
 ) -> None:
     record = _record(
         TWO_FILE_DIFF, "SHIP_WITH_FIXES", head_sha=HEAD, base_ref="release", open_defects=[DEFECT], next_id=2
     )
     fake = _fake(_review(record, commit_id=HEAD))
-    code, _, plan = _plan(monkeypatch, tmp_path, fake)
-    assert code == 0 and plan["decision"] == "review" and plan["protocol"]["prior"] == [DEFECT]
-    assert plan["protocol"]["cycle"] == 1 and plan["protocol"]["round"] == 2
+    if disputed:
+        fake.threads = [_disputed_thread()]
+    _, _, plan = _plan(monkeypatch, tmp_path, fake)
+    if not disputed:
+        assert plan["decision"] == "carry"
+        final = cli.report.carried(plan)
+        assert final.state == "failure" and protocol.decode_marker(final.body)["open_defects"] == [DEFECT]
+        return
+    assert plan["protocol"]["forced"] and plan["protocol"]["prior"] == [DEFECT]
+    final = _attempt_fix(policy, plan, tmp_path)
+    assert final.state != "success" and final.judgement is None
+
+
+def _attempt_fix(policy: Policy, plan: dict, tmp_path: Path) -> cli.report.Final:
+    verdict = _v("fixed", decision="SHIP")
+    verdict["prior_defects"] = [{"id": "D1", "status": "fixed", "evidence": f"{CAPTURE}:2", "concedes": False}]
+    attempt = {**_protocol_plan(policy, **plan["protocol"]), "disputes": plan["disputes"]}
+    return _final(policy, tmp_path / "attempt", attempt, verdict)
+
+
+def test_lost_scope_and_a_changed_second_file_do_not_fix_the_disputed_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy
+) -> None:
+    record = _record(
+        TWO_FILE_DIFF,
+        "SHIP_WITH_FIXES",
+        head_sha=HEAD,
+        open_defects=[DEFECT],
+        next_id=2,
+        derived={"entry": "old", "digest": "e" * 64, "paths": [CHECKER], "base_sha": OLD_HEAD},
+    )
+    fake = _fake(_review(record, commit_id=HEAD))
+    read_tree = fake._tree
+
+    def changed_base(repo: str, sha: str):
+        tree = read_tree(repo, sha)
+        if tree and sha == MERGE_BASE:
+            tree[CHECKER] = (MODE, OTHER_HEAD)
+        return tree
+
+    fake._tree = changed_base
+    fake.threads = [_disputed_thread()]
+    _, _, plan = _plan(monkeypatch, tmp_path, fake)
+    assert plan["scope"] == "full" and plan["disputes"]
+    final = _attempt_fix(policy, plan, tmp_path)
+    assert final.state == "failure" and protocol.decode_marker(final.body)["open_defects"] == [DEFECT]
+
+
+@pytest.mark.parametrize(
+    ("historical", "expected"), [("unavailable", "skip"), ("identical", "skip"), ("changed", "review")]
+)
+def test_a_rejection_with_unread_trees_reopens_only_for_proven_rework(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, historical: str, expected: str
+) -> None:
+    rejected = _record("", "DO_NOT_SHIP", rejected_merge_base=MERGE_BASE)
+    fake = _fake(_review(rejected))
+    tree = fake._tree
+
+    def recovered(repo: str, sha: str):
+        if sha != OLD_HEAD:
+            return tree(repo, sha)
+        if historical == "unavailable":
+            return None
+        before = tree(repo, HEAD)
+        if historical == "changed":
+            before[CAPTURE] = (MODE, OTHER_HEAD)
+        return before
+
+    fake._tree = recovered
+    _, _, plan = _plan(monkeypatch, tmp_path, fake)
+    assert plan["decision"] == expected and plan["protocol"]["strikes"] == 1
+    if expected == "review":
+        assert plan["protocol"]["kind"] == "first" and plan["protocol"]["cycle"] == 2
+
+
+@pytest.mark.parametrize(
+    ("measured", "attempt", "expected"),
+    [
+        (BASE, "1", "skip"),
+        (OTHER_HEAD, "1", "review"),
+        (OTHER_HEAD, "2", "skip"),
+        (None, "1", "review"),
+        (None, "2", "skip"),
+    ],
+)
+def test_lost_size_state_is_bound_to_the_measured_comparison(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, measured: str | None, attempt: str, expected: str
+) -> None:
+    payload = "results-data/bundles/a.json"
+    entry = derived.ValidatedEntry(
+        "seeds",
+        ("results-data/bundles/*.json",),
+        ("inventory.json",),
+        attested_by="results-data",
+        attestation_workflow=".github/workflows/ci.yml",
+    )
+    monkeypatch.setattr(
+        cli, "load_policy", lambda _: replace(policy, evidence=replace(policy.evidence, validated_additions=(entry,)))
+    )
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", attempt)
+    fake = _fake(
+        files=[*SOUNDNESS, {"filename": payload, "status": "added"}], diff=DIFF + DIFF.replace(CHECKER, payload)
+    )
+    fake.comments = [
+        {
+            "user": {"login": f"{policy.bot_login}[bot]", "type": "Bot"},
+            "body": cli.unavailable.marker(HEAD, [cli.unavailable.TOO_LARGE], size_base=measured),
+        }
+    ]
+    edited = {
+        "action": "edited",
+        "pull_request": fake.pull,
+        "changes": {"base": {"ref": {"from": "release"}, "sha": {"from": OTHER_HEAD}}},
+    }
+    _, _, plan = _plan(monkeypatch, tmp_path, fake, event=edited)
+    assert plan["decision"] == expected
+    if expected == "review":
+        assert "derived" not in plan and CHECKER in plan["evidence_files"]
 
 
 def _decided_head(open_defects: list[dict[str, Any]] | None = None) -> dict[str, Any]:

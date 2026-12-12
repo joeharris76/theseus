@@ -329,6 +329,8 @@ def _record(
         "forced": bool(rules.get("forced", False)),
         "summary": summary if decision == protocol.DO_NOT_SHIP else "",
     }
+    if decision == protocol.DO_NOT_SHIP and plan.get("unread_merge_base"):
+        record["rejected_merge_base"] = plan["unread_merge_base"]
     if escalated:
         record["escalated"] = list(escalated)
     if disputed:
@@ -1021,7 +1023,7 @@ def finalize(
         ):
             if pending_cause != OVERSIZE:
                 lines += [f"Next step: {unavailable.next_step(notice_causes)}", ""]
-            hidden = unavailable.marker(plan["head_sha"], notice_causes)
+            hidden = unavailable.marker(plan["head_sha"], notice_causes, size_base=plan.get("size_base"))
         return _close(lines, plan, state, marker, hidden)
 
     body = _fit(render)
@@ -1291,7 +1293,9 @@ def fixed(state: str, description: str) -> Final:
 
 def omp_install_failed(plan: Mapping[str, Any]) -> Final:
     if plan.get("recovery_claim"):
-        body = "\n".join(unavailable.notice(plan["head_sha"], [unavailable.RECOVERY_SPENT]))
+        body = "\n".join(
+            unavailable.notice(plan["head_sha"], [unavailable.RECOVERY_SPENT], size_base=plan.get("size_base"))
+        )
         return Final(PENDING, status_text.OMP_INSTALL, body, None, None, RECOVERY_SPENT)
     return Final(PENDING, status_text.OMP_INSTALL, "", None, None, OMP_INSTALL)
 

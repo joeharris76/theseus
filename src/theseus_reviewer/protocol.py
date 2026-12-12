@@ -100,6 +100,7 @@ RECORD_KEYS = frozenset(
 OPTIONAL_RECORD_KEYS = frozenset(
     {
         "patch_map",
+        "rejected_merge_base",
         "forced",
         "run_uuid",
         "escalated",
@@ -355,6 +356,15 @@ def _valid_record(record: Any) -> bool:
         and isinstance(record["open_defects"], list)
         and all(_valid_defect(item) for item in record["open_defects"])
         and (record.get("patch_map") is None or _valid_patches(record["patch_map"]))
+        and (
+            "rejected_merge_base" not in record
+            or (
+                record["decision"] == DO_NOT_SHIP
+                and record["patch_digest"] == UNREAD_DIGEST + record["head_sha"]
+                and isinstance(record["rejected_merge_base"], str)
+                and re.fullmatch("[0-9a-f]{40}", record["rejected_merge_base"]) is not None
+            )
+        )
         and ("promotion" not in record or promotion.valid_promotion_record(record["promotion"]))
         and ("derived" not in record or _valid_derived(record["derived"]))
         and ("coverage" not in record or (type(record["coverage"]) is int and record["coverage"] >= 1))
@@ -604,6 +614,7 @@ def plan_round(
     max_finding_rounds: int | None = None,
     derived_digest: str | None = None,
     base_sha: str | None = None,
+    distinct_rejected_patch: bool = False,
 ) -> Round:
     latest = found.latest
     recorded = latest.get("derived") if latest is not None else None
@@ -620,6 +631,8 @@ def plan_round(
     )
     unknown_patch = digest.startswith(UNREAD_DIGEST) or latest["patch_digest"].startswith(UNREAD_DIGEST)
     if latest["decision"] == DO_NOT_SHIP and unknown_patch:
+        if distinct_rejected_patch and not digest.startswith(UNREAD_DIGEST):
+            return Round(FIRST, "the immutable comparison changed after DO NOT SHIP", latest["cycle"] + 1, 1, latest)
         return Round(SKIP, "cannot establish a distinct patch since the DO NOT SHIP decision")
     if latest["decision"] == DO_NOT_SHIP and latest["patch_digest"] == digest and not digest.startswith(UNREAD_DIGEST):
         return (
@@ -632,20 +645,11 @@ def plan_round(
                 CARRY, "the patch is unchanged since the DO NOT SHIP decision", latest["cycle"], latest["round"], latest
             )
         )
-    if (
-        derived_bound
-        and latest.get("open_defects")
-        and (
-            latest["patch_digest"] == digest
-            or unknown_patch
-            or manual
-            or changed_base
-            or base_change_unreadable
-            or base_changed_at is not None
-        )
-    ):
-        if latest["patch_digest"] == digest or unknown_patch:
-            if force and not unknown_patch:
+    if (derived_bound or changed_base) and latest.get("open_defects"):
+        if unknown_patch:
+            return Round(SKIP, "the change to the blocked comparison cannot be established")
+        if latest["patch_digest"] == digest:
+            if force:
                 return _forced_round(
                     found.records,
                     digest=digest,
@@ -655,14 +659,14 @@ def plan_round(
                 )
             return Round(
                 CARRY,
-                "losing attestation is not a fix to the outstanding findings",
+                "a change of scope or target is not a fix to the outstanding findings",
                 latest["cycle"],
                 latest["round"],
                 latest,
             )
         return Round(
             FOLLOW_UP,
-            "the previous scope is no longer attested; review all paths and dispose of the open findings",
+            "review the new comparison in full and preserve unresolved findings",
             latest["cycle"],
             latest["round"] + 1,
             latest,
@@ -725,10 +729,6 @@ def plan_round(
             if latest["base_ref"] != base_ref
             else "the attested review covered an older base commit"
         )
-        if latest.get("open_defects"):
-            return Round(
-                FOLLOW_UP, reason, latest["cycle"], latest["round"] + 1, latest, frozenset(paths), step_back=True
-            )
         return Round(FIRST, reason, restart, 1, latest)
     if latest["decision"] == REFUSED:
         return Round(FIRST, "the strike limit no longer applies", restart, 1, latest)
@@ -967,6 +967,22 @@ def judge_planned(
             defects=tuple(_on_summary(item, summary, own, required) for item in verdict.defects),
             prior_defects=tuple(
                 replace(item, status=NOT_FIXED) if item.id in unread and item.status in (FIXED, WITHDRAWN) else item
+                for item in verdict.prior_defects
+            ),
+        )
+    if rules.get("preserve_priors"):
+        claims = disputed_claims(plan)
+        problems = dispute_problems(verdict, plan)
+        verdict = replace(
+            verdict,
+            prior_defects=tuple(
+                replace(item, status=NOT_FIXED)
+                if item.status == FIXED
+                or (
+                    item.status == WITHDRAWN
+                    and (item.id not in claims or item.id in problems or not withdrawal_cited(item.evidence, read))
+                )
+                else item
                 for item in verdict.prior_defects
             ),
         )
