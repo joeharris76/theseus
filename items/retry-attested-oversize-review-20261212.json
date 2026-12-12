@@ -171,6 +171,15 @@
       "op": "decide",
       "op_id": "63e63408520e4a7580bf8ea8f3c96704",
       "session_id": "65eed449f7a3448da5b4b58562b60280"
+    },
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T20:15:43Z",
+      "client": "omp-coding-agent",
+      "generation": "a7d394e3d472404a9b38fd56ad9c84a5",
+      "op": "take",
+      "op_id": "9964e40656104688a82071939f5d0ae9",
+      "session_id": "6b22a0bc9d99494aad851ea8163bbede"
     }
   ]
 }
