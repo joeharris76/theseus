@@ -202,6 +202,7 @@ def attest(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> b
             and isinstance(run.get("id"), int)
             and not isinstance(run["id"], bool)
             and _text((run.get("repository") or {}).get("full_name")).casefold() == repo
+            and _text((run.get("head_repository") or {}).get("full_name")).casefold() == repo
         ]
         jobs = [
             job

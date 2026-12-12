@@ -749,7 +749,7 @@ def _initial_scope_stop(
     pull: Mapping[str, Any],
     files: list[ChangedFile],
     policy: Policy,
-    repo: str,
+    same_repo: bool,
     matchers: Matchers,
     maintainer_requested: bool,
 ) -> tuple[set[str] | None, bool]:
@@ -767,8 +767,7 @@ def _initial_scope_stop(
         plan["decision"] = SUCCESS
         plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
         return None, True
-    is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
-    if is_fork and not maintainer_requested:
+    if not same_repo and not maintainer_requested:
         plan["decision"] = FORK
         plan["decision_reason"] = "fork: owner review"
         return None, True
@@ -808,8 +807,9 @@ def command_plan(args: argparse.Namespace) -> int:
     if event_name == "issue_comment" and not (_is_rerun_command(event) or _is_adjudication(event_name, event)):
         plan["decision_reason"] = "the comment is not a review command"
         return _finish_plan(out_dir, plan)
+    same_repo = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() == repo.casefold()
     in_scope_initial, stopped = _initial_scope_stop(
-        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
+        plan, pull, files, policy, same_repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
     )
     if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
         plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})
@@ -848,8 +848,23 @@ def command_plan(args: argparse.Namespace) -> int:
         rules=policy.retry,
         reset_at=reset_at,
     )
+    recover_oversize = (
+        event_name == "workflow_dispatch"
+        and not marked
+        and same_repo
+        and isinstance(event_inputs, dict)
+        and event_inputs.get("head") == plan["head_sha"]
+        and previous is not None
+        and previous.pr == pr
+        and previous.head_sha == plan["head_sha"]
+        and previous.outcome == retry.PENDING
+        and previous.pending_cause == retry.OVERSIZE
+        and previous.attempted_at is None
+        and len(retry.recent_retries(previous, now)) < policy.retry.daily_budget
+        and any(entry.attested_by for entry in policy.evidence.validated_additions)
+    )
     deferred: retry.RerunDecision | None = None
-    if not rerun.allowed:
+    if not rerun.allowed and not recover_oversize:
         if not rerun.exemptible:
             plan["decision_reason"] = rerun.reason
             return _refused_marked(_finish_plan(out_dir, plan), marked, plan)
@@ -921,7 +936,8 @@ def command_plan(args: argparse.Namespace) -> int:
             event_name=event_name,
             base_changed_at=base_changed_at,
             base_change_unreadable=base_change_unreadable,
-            reason_suffix=rerun.reason,
+            recover_oversize=recover_oversize,
+            reason_suffix="newly attested review scope" if recover_oversize else rerun.reason,
             deferred=deferred,
             marked=marked,
             body=pull.get("body") or "",
@@ -930,7 +946,7 @@ def command_plan(args: argparse.Namespace) -> int:
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
             prove=lambda entry, added: validated.prove(entry, _validated_subject(added)),
-            attest=lambda entry, added: validated.attest(entry, _validated_subject(added)),
+            attest=(lambda entry, added: validated.attest(entry, _validated_subject(added))) if same_repo else None,
         ),
         matchers,
     )
@@ -960,6 +976,7 @@ class RoundInputs:
     lock_record: Mapping[str, Any] | None = None
     description: str | None = None
     allow_derived: bool = True
+    recover_oversize: bool = False
     prove: Callable[[derived.ValidatedEntry, tuple[str, ...]], dict[str, Any] | str] | None = None
     attest: Callable[[derived.ValidatedEntry, tuple[str, ...]], bool | str] | None = None
 
@@ -1121,6 +1138,13 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         for item in (inputs.found.latest or {}).get("open_defects", ())
     ):
         eligible = None
+    if inputs.recover_oversize and (
+        not isinstance(eligible, derived.ValidatedEligible)
+        or not eligible.entry.attested_by
+        or (inputs.found.latest or {}).get("head_sha") == plan["head_sha"]
+    ):
+        plan["decision_reason"] = "the oversized head has no new attested review scope"
+        return _finish_plan(out_dir, plan)
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
         plan["derived"] = eligible.to_plan()
@@ -1217,6 +1241,9 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         matchers,
         eligible=eligible,
     )
+    if inputs.recover_oversize and plan["brief_mode"] == "oversize":
+        plan.update(decision=SKIP, decision_reason="the attested scope still exceeds the review brief limit")
+        return _finish_plan(out_dir, plan)
     plan["added_lines"] = _added_ranges(inputs.full_diff)
     plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
     plan["changed_paths"] = sorted({path for item in inputs.files for path in item.paths})
@@ -2168,7 +2195,9 @@ def command_finalize(args: argparse.Namespace) -> int:
             manual=bool(plan["manual"]),
             now=now,
             pool_blocked_until=selection.pool_resets(selection_input, loaded.attempts),
-            pending_cause=final.pending_cause,
+            pending_cause=retry.SCOPED_OVERSIZE
+            if final.pending_cause == retry.OVERSIZE and plan.get("derived")
+            else final.pending_cause,
             strikes=final.strikes,
             dispatched=os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
         )

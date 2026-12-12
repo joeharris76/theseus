@@ -5,6 +5,7 @@ import json
 import re
 import stat
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,11 +13,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from theseus_reviewer import adjudication, cli, coverage, gitdiff, github, protocol, render, status_text, sweep
+from theseus_reviewer import adjudication, cli, coverage, derived, gitdiff, github, protocol, render, status_text, sweep
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
 from theseus_reviewer.dedup import fingerprint
-from theseus_reviewer.policy import BRIEF_MAX_BYTES, INLINE_BRIEF_MAX_BYTES
+from theseus_reviewer.policy import BRIEF_MAX_BYTES, INLINE_BRIEF_MAX_BYTES, Policy
 from theseus_reviewer.render import dispute_listing
 from theseus_reviewer.retry import State
 from theseus_reviewer.selection import PoolBlock
@@ -1912,6 +1913,44 @@ def test_an_oversize_head_is_not_retried_until_a_new_push(monkeypatch: pytest.Mo
     pushed.mkdir()
     _, values, plan = _plan(monkeypatch, pushed, FakeGitHub(_pull(), SOUNDNESS, oversize))
     assert values["decision"] == "review" and plan["brief_mode"] == "inline"
+
+
+@pytest.mark.parametrize("case", ["failed", "mixed", "protected", "fork", "stale", "unbound", "spent", "attempted"])
+def test_dispatch_cannot_reopen_an_oversized_head_without_a_new_scope(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, case: str
+) -> None:
+    meta = "publication/inventory.json"
+    payload = "results-data/bundles/a" + (".override" if case == "protected" else "") + ".json"
+    entry = derived.ValidatedEntry("seeds", ("results-data/bundles/*.json",), (meta,), None, "results-data")
+    policy = replace(policy, evidence=replace(policy.evidence, validated_additions=(entry,)))
+    monkeypatch.setattr(cli, "load_policy", lambda _: policy)
+    monkeypatch.setattr(cli.validated, "attest", lambda *_: "check failed" if case == "failed" else True)
+    files = [{"filename": meta, "status": "modified"}, {"filename": payload, "status": "added"}]
+    if case == "mixed":
+        files.append({"filename": CHECKER, "status": "modified"})
+    diff = "".join(DIFF.replace(CHECKER, item["filename"]) for item in files)
+    now = datetime.now(UTC)
+    state = State(
+        7,
+        HEAD,
+        "pending",
+        now,
+        retries=(now,) * policy.retry.daily_budget if case == "spent" else (),
+        pending_cause="oversize",
+        attempted_at=now if case == "attempted" else None,
+    )
+    pull = _pull(head={"sha": HEAD, "ref": "seed", "repo": {"full_name": "fork/repo" if case == "fork" else REPO}})
+    inputs = {"reason": "results-data succeeded", "head": OTHER_HEAD if case == "stale" else HEAD}
+    if case == "unbound":
+        del inputs["head"]
+    code, values, _ = _plan(
+        monkeypatch,
+        tmp_path,
+        FakeGitHub(pull, files, state, diff=diff),
+        event_name="workflow_dispatch",
+        event={"inputs": inputs},
+    )
+    assert code == 0 and values["decision"] == "skip" and values["post"] == "false"
 
 
 def _decided_head(open_defects: list[dict[str, Any]] | None = None) -> dict[str, Any]:

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import pytest
 
+from theseus_reviewer import protocol
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.render import REQUIRED_READS_HEADER, UNREAD_MARK, retry_note
 
-from .harness import ALPHA_ROOT, CHECKER, Harness, ReviewRun
+from .harness import ALPHA_ROOT, CHECKER, POLICY, Harness, ReviewRun
 
 pytestmark = [pytest.mark.integration, pytest.mark.medium]
 
@@ -32,6 +33,70 @@ INERT_WITHOUT_MARKDOWN = (
     )
     + "\n"
 )
+
+
+@pytest.mark.parametrize("ordering", ["ci-first", "review-first", "guard-fails", "metadata-oversize"])
+def test_dispatch_after_attestation_on_an_oversized_head(harness: Harness, ordering: str) -> None:
+    metadata = "seed/inventory.json"
+    payload = "seed/data/run.json"
+    check = "Verify seed results"
+    policy = yaml.safe_load(harness.policy_file.read_text(encoding="utf-8"))
+    policy["evidence"]["validated_additions"] = [
+        {"name": "seeds", "added": ["seed/data/*.json"], "reviewed": [metadata], "attested_by": check}
+    ]
+    trusted = yaml.safe_dump(policy, sort_keys=False)
+    harness.policy_file.write_text(trusted, encoding="utf-8")
+    harness.write({POLICY: trusted, metadata: "0\n"}, "require CI validation of new results")
+    large = '"' + "x" * 2_500_000 + '"\n'
+    head = harness.branch(
+        "feat/seeds", {metadata: large if ordering == "metadata-oversize" else "1\n", payload: large}, "add results"
+    )
+    harness.github.open_pull(88, "feat/seeds")
+    state_name = "review-verdict-state-88"
+    if ordering != "ci-first":
+        first = harness.review(88)
+        assert set(first.plan["evidence_files"]) == {metadata, payload}
+        assert harness.github.artifact_json(state_name, "state.json")["pending_cause"] == "oversize"
+        assert harness.github.review_statuses(head)[-1]["state"] == "pending"
+        premature = harness.review(88, event_name="workflow_dispatch", inputs={"reason": check})
+        assert premature.plan["decision"] == "skip" and "publish" not in premature.steps
+
+    ci = harness.github.add_run("ci.yml", event="push", pr=88, head_sha=head)
+    harness.github.complete_run(ci, "success")
+    harness.github.jobs[ci["id"]]["jobs"][0].update(name=check, head_sha=head, status="completed", conclusion="success")
+    harness.script_omp([{**SHIP, "files_examined": [metadata]}])
+    run = harness.review(
+        88,
+        event_name="pull_request_target" if ordering == "ci-first" else "workflow_dispatch",
+        before_guard=(lambda: harness.github.fail("GET", r"/pulls/88/reviews", 502, 100))
+        if ordering == "guard-fails"
+        else None,
+    )
+    assert run.plan["decision"] == "review" and run.plan["evidence_files"] == [metadata]
+    assert run.plan["derived"]["check"] == check
+    if ordering == "guard-fails":
+        assert run.steps["publish"].code != 0
+        attempt = harness.github.artifact_json("review-verdict-state-attempt-88", "state.json")
+        assert attempt["attempted_at"] and len(attempt["retries"]) == 1
+        assert harness.github.review_statuses(head)[-1]["state"] == "pending"
+        harness.github.failures.clear()
+    else:
+        assert run.steps["publish"].outputs["state_recorded"] == "true"
+        state = harness.github.artifact_json(state_name, "state.json")
+        assert state["head_sha"] == head and len(state["retries"]) == int(ordering != "ci-first")
+        if ordering == "metadata-oversize":
+            assert state["pending_cause"] == "scoped-oversize"
+            assert harness.github.review_statuses(head)[-1]["state"] == "pending"
+        else:
+            record = protocol.decode_marker(harness.github.reviews[88][-1]["body"])
+            assert record["head_sha"] == head and record["decision"] == protocol.SHIP
+            assert record["derived"]["digest"] == run.plan["derived"]["digest"]
+            assert harness.github.gate_statuses(head)[-1]["state"] == "success"
+
+    duplicate = harness.review(88, event_name="workflow_dispatch", inputs={"reason": check})
+    assert duplicate.plan["decision"] != "review" and not duplicate.attempts()
+    if ordering in ("guard-fails", "metadata-oversize"):
+        assert duplicate.plan["decision"] == "skip" and "publish" not in duplicate.steps
 
 
 def _line(prompt: str, path: str) -> str:

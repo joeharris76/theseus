@@ -490,7 +490,13 @@ def _checks_api(
 
 
 def _workflow_run(**over: Any) -> dict[str, Any]:
-    return {"id": 11, "head_sha": HEAD, "repository": {"full_name": REPO}, **over}
+    return {
+        "id": 11,
+        "head_sha": HEAD,
+        "repository": {"full_name": REPO},
+        "head_repository": {"full_name": REPO},
+        **over,
+    }
 
 
 def _run(**over: Any) -> dict[str, Any]:
@@ -524,7 +530,13 @@ def test_attest_ignores_a_job_that_is_not_the_named_job_for_the_head(job: dict[s
 
 @pytest.mark.parametrize(
     "run",
-    [_workflow_run(head_sha="f" * 40), _workflow_run(repository={"full_name": "fork/repo"}), _workflow_run(id=True)],
+    [
+        _workflow_run(head_sha="f" * 40),
+        _workflow_run(repository={"full_name": "fork/repo"}),
+        _workflow_run(head_repository={"full_name": "fork/repo"}),
+        _workflow_run(head_repository=None),
+        _workflow_run(id=True),
+    ],
 )
 def test_attest_ignores_a_workflow_run_for_another_head_or_repository(run: dict[str, Any]) -> None:
     assert "no workflow job named" in _attest([_run()], runs=[run])

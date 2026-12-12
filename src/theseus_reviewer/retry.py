@@ -16,6 +16,7 @@ ALL_ABSENT = "all-absent"
 INTEGRITY = "integrity"
 UNREPORTED = "unreported"
 OVERSIZE = "oversize"
+SCOPED_OVERSIZE = "scoped-oversize"
 MARKER_LIMIT = "marker-limit"
 OMP_INSTALL = "omp-install"
 UNPUBLISHED = "unpublished"
@@ -29,6 +30,7 @@ PENDING_CAUSES = (
     INTEGRITY,
     UNREPORTED,
     OVERSIZE,
+    SCOPED_OVERSIZE,
     MARKER_LIMIT,
     OMP_INSTALL,
     UNPUBLISHED,

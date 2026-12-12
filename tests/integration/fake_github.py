@@ -446,6 +446,7 @@ class FakeGitHub:
             ("GET", r"/commits/([0-9a-f]{40})/status", self._combined_status),
             ("GET", r"/commits/([0-9a-f]{40})/check-runs", self._check_runs),
             ("POST", r"/statuses/([0-9a-f]{40})", self._create_status),
+            ("GET", "/actions/runs", self._head_runs),
             ("GET", r"/actions/workflows/([^/]+)/runs", self._workflow_runs),
             ("GET", r"/actions/workflows/([^/]+)", self._workflow),
             ("POST", r"/actions/workflows/([^/]+)/dispatches", self._dispatch),
@@ -707,6 +708,10 @@ class FakeGitHub:
 
     def _workflow_name(self, value: str) -> str:
         return value if value in WORKFLOWS else next(key for key, number in WORKFLOWS.items() if str(number) == value)
+
+    def _head_runs(self, request: Request, match: re.Match[str]) -> Response:
+        runs = [run for run in self.runs if run["head_sha"] == request.query["head_sha"]]
+        return self._page(runs, request, "workflow_runs", len(runs))
 
     def _workflow_runs(self, request: Request, match: re.Match[str]) -> Response:
         name = self._workflow_name(match[1])
