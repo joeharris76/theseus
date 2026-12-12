@@ -79,6 +79,15 @@
       "op": "update",
       "op_id": "58998c12381046fbaf948fa08dcc21c3",
       "session_id": "1b23b13a522f43018afb69e0fb53504b"
+    },
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T15:55:14Z",
+      "client": "omp-coding-agent",
+      "generation": "3ae4e54aa5fc41cc9afdf8e78c6036bb",
+      "op": "take",
+      "op_id": "ae98dfd69061460aba6d56ab26f7bcb8",
+      "session_id": "b54bd700bfb747a284be62a1887f65b5"
     }
   ]
 }
