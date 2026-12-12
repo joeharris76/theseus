@@ -27,6 +27,15 @@
       "session": "65eed449f7a3448da5b4b58562b60280",
       "source": "Owner choice dialog 2026-12-12",
       "text": "Authorize trusted exact-file validator receipts and a required gate bound to the tested merge comparison; reuse existing evidence, otherwise full review. No protected rules changes or merge queue activation without separate owner action."
+    },
+    {
+      "actor": "SeedContractReview",
+      "id": 3,
+      "kind": "decision",
+      "recorded_at": "2026-12-12T20:14:14Z",
+      "session": "65eed449f7a3448da5b4b58562b60280",
+      "source": "Owner choice dialog 2026-12-12",
+      "text": "Keep ordinary PRs unchanged. Implement and test exact comparison receipt, allow scoped verdict only with positive evidence of immutable enforcement. Disabled otherwise. No repository-wide queue rollout; stop for owner action before activation."
     }
   ],
   "description": "BenchBox #5027 recorded oversize before results-data. The consumer already dispatches after CI. Allow bounded same-head recovery only when a newly proven validated-additions scope changes the decision. No general oversize retry, attestation by reason text, duplicate dispatcher, or gate bypass. Stop on publication/approval failures.",
@@ -153,6 +162,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "2652a4e6d1034e358de93dfdf1d1bbb8",
+      "session_id": "65eed449f7a3448da5b4b58562b60280"
+    },
+    {
+      "actor": "SeedContractReview",
+      "at": "2026-12-12T20:14:14Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "63e63408520e4a7580bf8ea8f3c96704",
       "session_id": "65eed449f7a3448da5b4b58562b60280"
     }
   ]
