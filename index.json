@@ -361,7 +361,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Recover an oversized data review after exact-head attestation becomes available"
     },
     "review-diagnose-unserved-uncatalogued-models-20261211": {
