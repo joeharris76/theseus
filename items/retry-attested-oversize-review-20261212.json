@@ -32,6 +32,15 @@
       "op": "decide",
       "op_id": "05d2627e35e8493592ba9d20acca1e89",
       "session_id": "b4267587e4f1486a85c2696949ab4381"
+    },
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T15:12:43Z",
+      "client": "omp-coding-agent",
+      "generation": "e4a531719181460f8c01c044d20a0702",
+      "op": "take",
+      "op_id": "08de33ebfc2a4718a276bb1fcb395a08",
+      "session_id": "1b23b13a522f43018afb69e0fb53504b"
     }
   ]
 }
