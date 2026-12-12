@@ -295,7 +295,12 @@ def _valid_defect(item: Any) -> bool:
 def _valid_derived(value: Any) -> bool:
     return (
         isinstance(value, dict)
-        and set(value) == {"entry", "digest", "paths"}
+        and set(value) - {"base_sha"} == {"entry", "digest", "paths"}
+        and (
+            "base_sha" not in value
+            or isinstance(value["base_sha"], str)
+            and re.fullmatch(r"[0-9a-f]{40}", value["base_sha"]) is not None
+        )
         and isinstance(value["entry"], str)
         and DERIVED_NAME.fullmatch(value["entry"]) is not None
         and isinstance(value["digest"], str)
@@ -598,6 +603,7 @@ def plan_round(
     manual: bool = False,
     max_finding_rounds: int | None = None,
     derived_digest: str | None = None,
+    base_sha: str | None = None,
 ) -> Round:
     latest = found.latest
     recorded = latest.get("derived") if latest is not None else None
@@ -609,7 +615,35 @@ def plan_round(
         return Round(REFUSAL, f"{strike_count} DO NOT SHIP decisions on this pull request", cycle, 0, latest)
     if latest is None:
         return Round(FIRST, "first review of this pull request")
-    if latest["head_sha"] == head_sha:
+    changed_base = latest["base_ref"] != base_ref or (
+        recorded is not None and recorded.get("base_sha") is not None and recorded["base_sha"] != base_sha
+    )
+    if latest["decision"] == DO_NOT_SHIP and latest["patch_digest"] == digest and not digest.startswith(UNREAD_DIGEST):
+        return (
+            _decided_again(latest, head_sha, manual, allow_carry=True)
+            if latest["head_sha"] == head_sha
+            and not changed_base
+            and not base_change_unreadable
+            and base_changed_at is None
+            else Round(
+                CARRY, "the patch is unchanged since the DO NOT SHIP decision", latest["cycle"], latest["round"], latest
+            )
+        )
+    if (
+        derived_bound
+        and latest.get("open_defects")
+        and (manual or changed_base or base_change_unreadable or base_changed_at is not None)
+    ):
+        return Round(
+            FOLLOW_UP,
+            "the previous scope is no longer attested; review all paths and dispose of the open findings",
+            latest["cycle"],
+            latest["round"] + 1,
+            latest,
+            frozenset(paths),
+            step_back=True,
+        )
+    if latest["head_sha"] == head_sha and not changed_base:
         if force and latest["decision"] in (SHIP, SHIP_WITH_FIXES):
             return _forced_round(
                 found.records,
@@ -659,8 +693,17 @@ def plan_round(
                 latest,
             )
     restart = latest["cycle"] + 1
-    if latest["base_ref"] != base_ref:
-        return Round(FIRST, f"the base changed from {latest['base_ref']} to {base_ref}", restart, 1, latest)
+    if changed_base:
+        reason = (
+            f"the base changed from {latest['base_ref']} to {base_ref}"
+            if latest["base_ref"] != base_ref
+            else "the attested review covered an older base commit"
+        )
+        if latest.get("open_defects"):
+            return Round(
+                FOLLOW_UP, reason, latest["cycle"], latest["round"] + 1, latest, frozenset(paths), step_back=True
+            )
+        return Round(FIRST, reason, restart, 1, latest)
     if latest["decision"] == REFUSED:
         return Round(FIRST, "the strike limit no longer applies", restart, 1, latest)
     if derived_bound and latest["patch_digest"] == digest and not digest.startswith(UNREAD_DIGEST):
@@ -668,8 +711,6 @@ def plan_round(
             f"the {LABELS[latest['decision']]} decision on head {latest['head_sha']} relied on derived data that this"
             " review does not attest"
         )
-        if latest["decision"] == DO_NOT_SHIP:
-            return Round(FIRST, unattested, restart, 1, latest)
         return Round(FOLLOW_UP, unattested, latest["cycle"], latest["round"] + 1, latest, frozenset(paths))
     if latest["patch_digest"] == digest and not digest.startswith(UNREAD_DIGEST):
         if force and latest["decision"] in (SHIP, SHIP_WITH_FIXES):

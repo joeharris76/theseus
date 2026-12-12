@@ -160,17 +160,17 @@ def _receipt_agrees(receipt: dict[str, Any], head_sha: str, status_uuid: str | N
     return receipt_uuid is not None and receipt_uuid == status_uuid
 
 
-def _receipt_backed_success(
+def _success_receipt(
     verdicts: list[dict[str, Any]],
     reviews: Iterable[dict[str, Any]],
     head_sha: str,
     base_time: datetime | None,
     bot_login: str,
-) -> bool:
+) -> dict[str, Any] | None:
     candidates = _receipt_candidates(reviews, head_sha, base_time, bot_login)
     for status in reversed(verdicts):
         if status["state"] != "success":
-            return False
+            return None
         if strip_run_suffix(status.get("description")) == EXEMPT_SUCCESS_DESCRIPTION:
             continue
         status_uuid = _status_run_uuid(status)
@@ -179,8 +179,8 @@ def _receipt_backed_success(
         ]
         latest = max(own, key=lambda review: (_parse_time(review["submitted_at"]), review.get("id") or 0), default=None)
         if latest is not None:
-            return _receipt_agrees(latest, head_sha, status_uuid)
-    return False
+            return latest if _receipt_agrees(latest, head_sha, status_uuid) else None
+    return None
 
 
 def _verdict_statuses(
@@ -300,6 +300,7 @@ def decide(
     bump_refusals: Iterable[str] = (),
     promotion_refusals: Iterable[str] = (),
     is_promotion: bool = False,
+    check_scope: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> tuple[int, str]:
     refused = list(bump_refusals)
     if refused:
@@ -349,7 +350,17 @@ def decide(
             if standin is None:
                 return WAITING, status_text.GATE_EXEMPT_STALE
         else:
-            if _receipt_backed_success(verdicts, reviews, head_sha, base_time, binding.bot_login):
+            receipt = _success_receipt(verdicts, reviews, head_sha, base_time, binding.bot_login)
+            if receipt is not None:
+                from .protocol import decode_marker
+
+                record = decode_marker(receipt["body"])
+                if record.get("derived") is not None:
+                    if standin is not None:
+                        return PASS, status_text.gate_pass_standin(standin.get("login"))
+                    refusal = check_scope(record) if check_scope else "no policy for the recorded review scope"
+                    if refusal:
+                        return WAITING, status_text.gate_refusals("review evidence refused", [refusal])
                 return PASS, status_text.GATE_PASS_VERDICT
             if standin is None:
                 return WAITING, status_text.GATE_UNMATCHED_SUCCESS

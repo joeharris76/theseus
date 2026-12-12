@@ -242,12 +242,19 @@ TRUSTED_EVENTS = frozenset({"pull_request_target", "issue_comment", "schedule", 
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 
+def _check_on_base(repo: str, sha: str, base: str) -> bool:
+    comparison = get_json(f"repos/{repo}/compare/{sha}...{base}")
+    status = comparison.get("status")
+    if status not in ("ahead", "identical", "behind", "diverged"):
+        raise GitHubError("the base comparison has no known status")
+    return status in ("ahead", "identical")
+
+
 def on_base(repo: str, sha: str, base: str) -> bool:
     try:
-        comparison = get_json(f"repos/{repo}/compare/{sha}...{base}")
+        return _check_on_base(repo, sha, base)
     except GitHubError:
         return False
-    return comparison.get("status") in ("ahead", "identical")
 
 
 def _targets_base(run: dict[str, Any], pr: int, base: str) -> bool:
@@ -366,23 +373,24 @@ def latest_state(repo: str, pr: int, base: str) -> State | None:
 
 
 def _latest_state(repo: str, pr: int, names: Sequence[str], workflow_paths: Collection[str], base: str) -> State | None:
-    pairs = [
-        (name, item)
-        for name in names
-        for item in get_json(f"repos/{repo}/actions/artifacts?name={name}&per_page=30").get("artifacts", [])
-        if not item.get("expired")
-    ]
-    pairs.sort(key=lambda pair: pair[1].get("created_at", ""), reverse=True)
+    pairs = []
+    for name in names:
+        for page in range(1, 11):
+            listing = get_json(f"repos/{repo}/actions/artifacts?name={name}&per_page=100&page={page}")
+            items = listing["artifacts"]
+            pairs.extend((name, item) for item in items if not item.get("expired"))
+            if len(items) < 100:
+                break
+        else:
+            raise GitHubError(f"cannot safely choose the latest state from more than 1,000 {name} artifacts")
+    pairs.sort(key=lambda pair: (pair[1].get("created_at", ""), pair[1].get("id", 0)), reverse=True)
     for name, candidate in pairs:
         run_id = str(candidate["workflow_run"]["id"])
         run = get_json(f"repos/{repo}/actions/runs/{run_id}")
         pulls: list[HeadPull] | None = None
-        if run.get("event") == "pull_request_target":
-            try:
-                pulls = head_pulls(repo, run)
-            except GitHubError:
-                continue
-        if not trusted_run(run, repo, pr, base, pulls=pulls, workflow_paths=workflow_paths):
+        if run.get("event") == "pull_request_target" and _targets_base(run, pr, base):
+            pulls = head_pulls(repo, run)
+        if not trusted_run(run, repo, pr, base, is_on_base=_check_on_base, pulls=pulls, workflow_paths=workflow_paths):
             continue
         with tempfile.TemporaryDirectory() as directory:
             download_state_artifact(repo, run_id, name, directory)

@@ -16,6 +16,9 @@ ALL_ABSENT = "all-absent"
 INTEGRITY = "integrity"
 UNREPORTED = "unreported"
 OVERSIZE = "oversize"
+FULL_OVERSIZE = "full-oversize"
+SCOPED_OVERSIZE = "scoped-oversize"
+SIZE_STOPS = (OVERSIZE, FULL_OVERSIZE, SCOPED_OVERSIZE)
 MARKER_LIMIT = "marker-limit"
 OMP_INSTALL = "omp-install"
 UNPUBLISHED = "unpublished"
@@ -29,6 +32,8 @@ PENDING_CAUSES = (
     INTEGRITY,
     UNREPORTED,
     OVERSIZE,
+    FULL_OVERSIZE,
+    SCOPED_OVERSIZE,
     MARKER_LIMIT,
     OMP_INSTALL,
     UNPUBLISHED,
@@ -56,6 +61,8 @@ class State:
     strikes: int = 0
     attempted_at: datetime | None = None
     unavailable_runs: tuple[datetime, ...] = ()
+    base_ref: str | None = None
+    base_sha: str | None = None
 
     @property
     def backoff_from(self) -> datetime:
@@ -72,6 +79,8 @@ class State:
             "pending_cause": self.pending_cause,
             "strikes": self.strikes,
         }
+        if self.base_ref and self.base_sha:
+            data.update(base_ref=self.base_ref, base_sha=self.base_sha)
         if self.attempted_at is not None:
             data["attempted_at"] = self.attempted_at.isoformat()
         if self.unavailable_runs:
@@ -94,6 +103,8 @@ class State:
             strikes=int(data.get("strikes") or 0),
             attempted_at=datetime.fromisoformat(data["attempted_at"]) if data.get("attempted_at") else None,
             unavailable_runs=tuple(datetime.fromisoformat(item) for item in data.get("unavailable_runs", [])),
+            base_ref=data.get("base_ref"),
+            base_sha=data.get("base_sha"),
         )
 
 
@@ -189,6 +200,8 @@ def next_state(
     pending_cause: str | None = None,
     strikes: int | None = None,
     dispatched: bool = False,
+    base_ref: str | None = None,
+    base_sha: str | None = None,
 ) -> State:
     cause = pending_cause if outcome == PENDING else None
     spent = manual and cause != UNAVAILABLE
@@ -197,7 +210,20 @@ def next_state(
     unavailable = inherited_unavailable(previous, head_sha, now) + (
         (now,) if dispatched and cause == UNAVAILABLE else ()
     )
-    return State(pr, head_sha, outcome, now, retries, dict(pool_blocked_until), cause, kept, None, unavailable)
+    return State(
+        pr,
+        head_sha,
+        outcome,
+        now,
+        retries,
+        dict(pool_blocked_until),
+        cause,
+        kept,
+        None,
+        unavailable,
+        base_ref if cause in SIZE_STOPS else None,
+        base_sha if cause in SIZE_STOPS else None,
+    )
 
 
 def attempt_state(*, previous: State | None, pr: int, head_sha: str, published: State) -> State:

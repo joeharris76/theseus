@@ -186,7 +186,7 @@ def parse_entries(raw: Any, gate_paths: Sequence[str]) -> tuple[DerivedEntry, ..
     return tuple(entries)
 
 
-VALIDATED_KEYS = frozenset({"name", "added", "reviewed", "derived", "verifier", "attested_by"})
+VALIDATED_KEYS = frozenset({"name", "added", "reviewed", "derived", "verifier", "attested_by", "attestation_workflow"})
 VALIDATED_REQUIRED = frozenset({"name", "added", "reviewed"})
 VERIFIER_KEYS = frozenset({"workflow", "artifact", "receipt"})
 REVIEWED_MAX = 8
@@ -215,6 +215,7 @@ class ValidatedEntry:
     verifier: Verifier | None = None
     attested_by: str | None = None
     derived: tuple[str, ...] = ()
+    attestation_workflow: str | None = None
 
     def digest(self) -> str:
         body: dict[str, Any] = {
@@ -233,6 +234,8 @@ class ValidatedEntry:
             }
         if self.attested_by is not None:
             body["attested_by"] = self.attested_by
+        if self.attestation_workflow is not None:
+            body["attestation_workflow"] = self.attestation_workflow
         canonical = json.dumps(
             body,
             sort_keys=True,
@@ -359,9 +362,16 @@ def parse_validated(raw: Any, gate_paths: Sequence[str], taken: Iterable[str]) -
             raise DerivedError(f"{label} derived is allowed only with attested_by")
         if overlap := sorted(set(reviewed) & set(derived_files)):
             raise DerivedError(f"{label} derived {overlap[0]!r} must not also be reviewed")
+        workflow = item.get("attestation_workflow")
+        if "attestation_workflow" in item and (
+            "attested_by" not in item or not isinstance(workflow, str) or not _WORKFLOW_PATH.fullmatch(workflow)
+        ):
+            raise DerivedError(f"{label} attestation_workflow needs attested_by and a .github/workflows/*.yml path")
         if "attested_by" in item:
             _check_attested(item["attested_by"], label)
-            entries.append(ValidatedEntry(name, tuple(added), reviewed, None, item["attested_by"], derived_files))
+            entries.append(
+                ValidatedEntry(name, tuple(added), reviewed, None, item["attested_by"], derived_files, workflow)
+            )
             continue
         entries.append(
             ValidatedEntry(name, tuple(added), reviewed, _parse_verifier(item["verifier"], label), None, derived_files)
@@ -542,7 +552,10 @@ def record_of(plan: Mapping[str, Any]) -> dict[str, Any] | None:
     held = plan.get("derived")
     if not isinstance(held, Mapping):
         return None
-    return {"entry": held["entry"], "digest": held["digest"], "paths": list(held["paths"])}
+    record = {"entry": held["entry"], "digest": held["digest"], "paths": list(held["paths"])}
+    if held.get("kind") == "validated":
+        record["base_sha"] = plan["base_sha"]
+    return record
 
 
 def recorded_plan(entries: Iterable[DerivedEntry], recorded: Mapping[str, Any] | None) -> dict[str, Any] | None:

@@ -5,6 +5,7 @@ import json
 import re
 import stat
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,11 +13,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from theseus_reviewer import adjudication, cli, coverage, gitdiff, github, protocol, render, status_text, sweep
+from theseus_reviewer import adjudication, cli, coverage, derived, gitdiff, github, protocol, render, status_text, sweep
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
 from theseus_reviewer.dedup import fingerprint
-from theseus_reviewer.policy import BRIEF_MAX_BYTES, INLINE_BRIEF_MAX_BYTES
+from theseus_reviewer.policy import BRIEF_MAX_BYTES, INLINE_BRIEF_MAX_BYTES, Policy
 from theseus_reviewer.render import dispute_listing
 from theseus_reviewer.retry import State
 from theseus_reviewer.selection import PoolBlock
@@ -287,6 +288,7 @@ def _env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, event_name: str, event
         "SURFACE_TOKEN": "surface-token",
         "GITHUB_REPOSITORY": REPO,
         "GITHUB_RUN_ID": "99",
+        "GITHUB_SHA": BASE,
         "GITHUB_EVENT_NAME": event_name,
         "GITHUB_EVENT_PATH": str(event_path),
         "GITHUB_REF": ref,
@@ -1910,8 +1912,120 @@ def test_an_oversize_head_is_not_retried_until_a_new_push(monkeypatch: pytest.Mo
     assert fake.dispatched == []
     pushed = tmp_path / "pushed"
     pushed.mkdir()
-    _, values, plan = _plan(monkeypatch, pushed, FakeGitHub(_pull(), SOUNDNESS, oversize))
+    _, values, plan = _plan(monkeypatch, pushed, FakeGitHub(_pull(), SOUNDNESS, replace(oversize, head_sha=OTHER_HEAD)))
     assert values["decision"] == "review" and plan["brief_mode"] == "inline"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "failed",
+        "mixed",
+        "protected",
+        "fork",
+        "stale",
+        "unbound",
+        "spent",
+        "attempted",
+        "legacy",
+        "scoped",
+        "previous",
+        "retargeted",
+        "rendered",
+    ],
+)
+def test_dispatch_cannot_reopen_an_oversized_head_without_a_new_scope(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, case: str
+) -> None:
+    meta = "publication/inventory.json"
+    payload = "results-data/bundles/a" + (".override" if case == "protected" else "") + ".json"
+    entry = derived.ValidatedEntry(
+        "seeds",
+        ("results-data/bundles/*.json",),
+        (meta,),
+        attested_by="results-data",
+        attestation_workflow=".github/workflows/ci.yml",
+    )
+    policy = replace(policy, evidence=replace(policy.evidence, validated_additions=(entry,)))
+    monkeypatch.setattr(cli, "load_policy", lambda _: policy)
+    monkeypatch.setattr(cli.validated, "attest", lambda *_: "check failed" if case == "failed" else True)
+    files = [{"filename": meta, "status": "modified"}, {"filename": payload, "status": "added"}]
+    if case == "mixed":
+        files.append({"filename": CHECKER, "status": "modified"})
+    diff = "".join(DIFF.replace(CHECKER, item["filename"]) for item in files)
+    now = datetime.now(UTC)
+    state = State(
+        7,
+        HEAD,
+        "pending",
+        now,
+        retries=(now,) * policy.retry.daily_budget if case == "spent" else (),
+        pending_cause={"legacy": "oversize", "scoped": "scoped-oversize"}.get(case, "full-oversize"),
+        attempted_at=now if case == "attempted" else None,
+        base_ref="develop",
+        base_sha=BASE,
+    )
+    pull = _pull(head={"sha": HEAD, "ref": "seed", "repo": {"full_name": "fork/repo" if case == "fork" else REPO}})
+    inputs = {"reason": "results-data succeeded", "head": OTHER_HEAD if case == "stale" else HEAD}
+    if case == "unbound":
+        del inputs["head"]
+    fake = FakeGitHub(pull, files, state, diff=diff)
+    if case in ("previous", "retargeted"):
+        record = _record(diff, "SHIP", head_sha=HEAD, base_ref="main" if case == "retargeted" else "develop")
+        fake.reviews = [_review(record, commit_id=HEAD)]
+    if case == "rendered":
+        monkeypatch.setattr(cli, "BRIEF_MAX_BYTES", 100)
+    code, values, plan = _plan(
+        monkeypatch,
+        tmp_path,
+        fake,
+        event_name="workflow_dispatch",
+        event={"inputs": inputs},
+    )
+    if case in ("retargeted", "rendered"):
+        assert code == 0 and values["decision"] == ("scoped-oversize" if case == "rendered" else "review")
+        assert values["post"] == "true" and values["recovery_claim"] == "true" and plan["derived"]["entry"] == "seeds"
+        if case == "rendered":
+            assert plan["brief_mode"] == "oversize"
+            directory = tmp_path / "final"
+            assert (
+                cli.main(
+                    [
+                        "finalize",
+                        "--plan",
+                        str(tmp_path / "plan/plan.json"),
+                        "--attempts-dir",
+                        str(tmp_path / "attempts"),
+                        "--out-dir",
+                        str(directory),
+                    ]
+                )
+                == 0
+            )
+            fake.state = State.from_json(json.loads((directory / "state/state.json").read_text()))
+            assert fake.state.pending_cause == "scoped-oversize"
+            fake.built.clear()
+            assert (
+                _plan(monkeypatch, tmp_path, fake, event_name="workflow_dispatch", event={"inputs": inputs})[1][
+                    "decision"
+                ]
+                == "skip"
+            )
+            assert not fake.built
+        return
+    assert code == 0 and values["decision"] == "skip" and values["post"] == "false"
+
+
+def test_retargeting_the_same_head_keeps_prior_findings_for_disposition(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    record = _record(
+        TWO_FILE_DIFF, "SHIP_WITH_FIXES", head_sha=HEAD, base_ref="release", open_defects=[DEFECT], next_id=2
+    )
+    fake = _fake(_review(record, commit_id=HEAD))
+    code, _, plan = _plan(monkeypatch, tmp_path, fake)
+    assert code == 0 and plan["decision"] == "review" and plan["protocol"]["prior"] == [DEFECT]
+    assert plan["protocol"]["cycle"] == 1 and plan["protocol"]["round"] == 2
 
 
 def _decided_head(open_defects: list[dict[str, Any]] | None = None) -> dict[str, Any]:

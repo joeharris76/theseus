@@ -364,6 +364,7 @@ class Harness:
         env = {
             **self.base_env(temp),
             "GITHUB_RUN_ID": str(run["id"]),
+            "GITHUB_SHA": pull["base"]["sha"],
             "GITHUB_EVENT_NAME": event_name,
             "GITHUB_EVENT_PATH": str(temp / "event.json"),
             "GITHUB_REF": "refs/heads/develop",

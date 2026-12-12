@@ -523,9 +523,10 @@ def test_a_derived_clearance_is_not_carried_on_the_same_head_after_a_base_change
         assert refused.kind == protocol.FIRST and refused.cycle == 2
 
 
-def test_a_derived_do_not_ship_restarts_instead_of_following_up() -> None:
-    step = _round(_found(_bound("DO_NOT_SHIP")), head_sha=OTHER_HEAD, derived_digest=None)
-    assert step.kind == protocol.FIRST
+def test_an_unchanged_rejected_patch_stays_rejected_when_its_scope_or_base_changes() -> None:
+    for retarget in ({}, {"base_ref": "release"}):
+        step = _round(_found(_bound("DO_NOT_SHIP")), head_sha=OTHER_HEAD, derived_digest=None, **retarget)
+        assert step.kind == protocol.CARRY and step.previous["decision"] == protocol.DO_NOT_SHIP
 
 
 def test_recorded_derived_paths_are_changed_reads_in_a_later_round() -> None:
@@ -628,6 +629,7 @@ def _local_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pr: str = "") ->
         (repo / DATA_DIR / name).write_text("one\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "--quiet", "-m", "base")
+    _git(repo, "switch", "--quiet", "-c", "refresh")
     for name in ("manifest.json", "shard-00.json", "SUMMARY.md"):
         (repo / DATA_DIR / name).write_text("two\n", encoding="utf-8")
     _git(repo, "commit", "--quiet", "-am", "refresh")
@@ -638,7 +640,7 @@ def _local_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pr: str = "") ->
         local.REPOSITORY_ENV: "o/r",
         local.ROOT_ENV: str(repo),
         local.TRUSTED_ENV: str(POLICY_PATH.parents[1]),
-        local.BASE_ENV: "develop~1",
+        local.BASE_ENV: "develop",
         local.HEAD_ENV: _git(repo, "rev-parse", "HEAD"),
         local.STATE_ENV: str(tmp_path / "state"),
         **({local.PR_ENV: pr} if pr else {}),
@@ -1054,6 +1056,12 @@ def test_same_title_findings_on_different_files_stay_distinct(policy: Policy, tm
     assert "Detail for src/a.py." in text and "Detail for src/b.py." in text
 
 
+def test_lost_attestation_preserves_findings_in_a_manual_review() -> None:
+    record = _bound("SHIP_WITH_FIXES", open_defects=[{"id": "D1"}])
+    step = _round(_found(record), manual=True, derived_digest=None)
+    assert step.kind == protocol.FOLLOW_UP and step.previous["open_defects"] == [{"id": "D1"}] and step.step_back
+
+
 def test_a_manual_review_on_the_same_head_reads_derived_data_in_full() -> None:
     held = _round(_found(_bound()), manual=True, derived_digest=DIGEST)
     assert held.kind != protocol.FIRST
@@ -1350,12 +1358,12 @@ def test_a_derived_ship_with_fixes_without_data_findings_allows_a_derived_round(
     assert plan["derived"]["entry"] == "baseline" and plan["evidence_files"] == [SUMMARY]
 
 
-def test_a_same_head_review_and_a_ruling_after_a_derived_do_not_ship_read_in_full(
+def test_a_same_head_review_and_a_ruling_cannot_clear_a_derived_do_not_ship(
     policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     record = _record(_final(policy, tmp_path / "first", _derived_plan(policy), _v("bad", [], decision="DO_NOT_SHIP")))
     step = _round(_found(record), manual=True, derived_digest=None)
-    assert step.kind == protocol.FIRST
+    assert step.kind == protocol.REPOST and step.previous["decision"] == protocol.DO_NOT_SHIP
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     plan = cli._base_plan(_policy(), "owner/repo", 7, "1")

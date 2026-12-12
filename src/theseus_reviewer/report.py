@@ -54,6 +54,11 @@ OVERSIZE_NOTE = (
     "so no reviewer can run and this head is not retried. Split it into smaller pull requests, or ask the "
     "owner for a stand-in review of this head."
 )
+FULL_OVERSIZE_NOTE = (
+    "The full review is too large. After the configured validator succeeds, dispatch a review for this "
+    "exact head. If a smaller metadata review is proven and budget remains, it can run once. The sweep "
+    "will not retry this head. Otherwise split the pull request."
+)
 MARKER_LIMIT_DESCRIPTION = status_text.MARKER_LIMIT
 MARKER_LIMIT_NOTE = (
     "The decision and its defects are listed in full in this review, but the protocol record they must be saved in "
@@ -960,9 +965,11 @@ def finalize(
     absent_causes = unavailable.causes(step, attempts, plan)
     detail = _detail(step, pending_cause, gone) if judgement is None else ""
     degraded_suffix = f"{status_text.DEGRADED_MARK}{', '.join(degraded)}" if degraded else ""
-    notice_causes = (
-        (unavailable.PENDING_CAUSES[pending_cause],) if pending_cause in unavailable.PENDING_CAUSES else absent_causes
-    )
+    if pending_cause == OVERSIZE and plan.get("full_oversize_recovery"):
+        notice_cause = unavailable.FULL_TOO_LARGE
+    else:
+        notice_cause = unavailable.PENDING_CAUSES.get(pending_cause)
+    notice_causes = (notice_cause,) if notice_cause else absent_causes
     listed = [*placement.inline, *placement.summary, *(judgement.not_counted if judgement is not None else ())]
     decided = judgement is not None and not unrecorded
     shown_strikes = strikes if decided else int(rules.get("strikes", 0))
@@ -984,7 +991,7 @@ def finalize(
         if unrecorded:
             lines += [MARKER_LIMIT_NOTE, ""]
         if pending_cause == OVERSIZE:
-            lines += [OVERSIZE_NOTE, ""]
+            lines += [FULL_OVERSIZE_NOTE if plan.get("full_oversize_recovery") else OVERSIZE_NOTE, ""]
         if cap is not None:
             lines += [_size_notice(listed, cap), ""]
         if rules.get("step_back"):

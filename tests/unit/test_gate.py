@@ -43,7 +43,7 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 RUN_UUID = "1" * 32
 
 
-def _receipt_body(run_uuid: str = RUN_UUID) -> str:
+def _receipt_body(run_uuid: str = RUN_UUID, **fields: Any) -> str:
     from theseus_reviewer import protocol
 
     record = {
@@ -63,6 +63,7 @@ def _receipt_body(run_uuid: str = RUN_UUID) -> str:
         "carried": False,
         "summary": "",
         "run_uuid": run_uuid,
+        **fields,
     }
     return f"### review-verdict: success for `{HEAD}`\n\n{protocol.encode_marker(record)}"
 
@@ -302,6 +303,27 @@ def test_exact_standin_for_the_head_passes() -> None:
     assert expected[0] == review_check.PASS
     assert expected[1] == status_text.gate_pass_standin("joeharris76")
     assert gate.decide(HEAD, SOUNDNESS_FILES, [], _matcher(), None, comments, binding=BINDING) == expected
+
+
+def test_valid_owner_evidence_does_not_depend_on_stale_scoped_evidence() -> None:
+    scoped = {"entry": "results", "digest": "b" * 64, "paths": ["data/result.json"], "base_sha": "c" * 40}
+    review = _receipt(body=_receipt_body(derived=scoped))
+    later = "2026-10-01T15:00:00Z"
+    owner = {**_attestation(), "created_at": later, "updated_at": later}
+    for comments, expected in (([], review_check.WAITING), ([owner], review_check.PASS)):
+        code, message = gate.decide(
+            HEAD,
+            SOUNDNESS_FILES,
+            [_success_status()],
+            _matcher(),
+            comments=comments,
+            binding=BINDING,
+            reviews=[review],
+            check_scope=lambda _: "the validator failed",
+        )
+        assert code == expected
+        if comments:
+            assert message == status_text.gate_pass_standin("joeharris76")
 
 
 def test_standin_with_extra_text_waits() -> None:

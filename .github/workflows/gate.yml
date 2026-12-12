@@ -268,6 +268,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          JOB_TOKEN: ${{ github.token }}
           REVIEW_TRUSTED_BASE: ${{ needs.guard.outputs.base }}
           PR_NUMBER: ${{ steps.resolve.outputs.pr }}
           KNOWN_HEAD: ${{ steps.resolve.outputs.head_sha }}
@@ -428,6 +429,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          JOB_TOKEN: ${{ github.token }}
           DISPATCH_TOKEN: ${{ github.token }}
           GATED_BASES: ${{ inputs.gated_base }}
           CALLER_WORKFLOW: ${{ inputs.caller_workflow }}

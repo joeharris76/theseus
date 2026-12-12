@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -11,6 +12,7 @@ from typing import Any
 from urllib.parse import quote
 
 from . import github
+from ._vendor import yaml
 from .derived import ValidatedEntry
 
 RECEIPT_MAX_BYTES = 200_000
@@ -23,13 +25,17 @@ API_ROOT = "https://api.github.com"
 
 
 @dataclass(frozen=True)
-class Subject:
+class PullSubject:
     repo: str
     pr: int
     head: str
     head_ref: str
     base_sha: str
     base_ref: str
+
+
+@dataclass(frozen=True)
+class Subject(PullSubject):
     merge_base: str
     added: tuple[str, ...]
 
@@ -58,7 +64,7 @@ def _repo_identity(value: Any, repo: str, repo_id: Any) -> bool:
     return value.get("id") == repo_id and url == f"{API_ROOT}/repos/{repo}".casefold()
 
 
-def _attached_refusal(run: Mapping[str, Any], subject: Subject) -> str | None:
+def _attached_refusal(run: Mapping[str, Any], subject: PullSubject) -> str | None:
     pulls = [pull for pull in run.get("pull_requests") or [] if isinstance(pull, Mapping)]
     if not pulls:
         return "run has no attached pull request"
@@ -190,34 +196,119 @@ def _paged(api: Api, path: str, key: str) -> list[dict[str, Any]]:
     raise ValueError(f"more than {ATTEST_PAGES * 100} {key.replace('_', ' ')} to read")
 
 
-def attest(entry: ValidatedEntry, subject: Subject, api: Api | None = None) -> bool | str:
+GITHUB_ACTIONS_APP_ID = 15368
+
+
+COMPARISON_STEP = "Validate ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
+
+
+def _merge_enforced(run: Mapping[str, Any], subject: PullSubject, api: Api, name: str) -> bool:
+    rules = api.get_json(f"repos/{subject.repo}/rules/branches/{quote(subject.base_ref, safe='')}?per_page=100")
+    strict = any(
+        check.get("context") == name and check.get("integration_id") == GITHUB_ACTIONS_APP_ID
+        for rule in rules
+        if rule["type"] == "required_status_checks"
+        and rule["parameters"].get("strict_required_status_checks_policy") is True
+        for check in rule["parameters"]["required_status_checks"]
+    )
+    return strict and any(
+        workflow.get("path") == run["path"]
+        and workflow.get("repository_id") == run["repository"]["id"]
+        and (
+            workflow.get("sha") == subject.base_sha
+            or (not workflow.get("sha") and workflow.get("ref") == f"refs/heads/{subject.base_ref}")
+        )
+        for rule in rules
+        if rule["type"] == "workflows"
+        for workflow in rule["parameters"]["workflows"]
+    )
+
+
+def _execution_refusal(run: Mapping[str, Any], job: Mapping[str, Any], subject: PullSubject, api: Api) -> str | None:
+    name = job["name"]
+    if not _merge_enforced(run, subject, api, name):
+        return "the base does not strictly require the validator workflow and its Actions job at merge"
+    stamp = f"Validate {subject.base_sha}...{subject.head}"
+    matching = [step for step in job.get("steps") or [] if step.get("name") == stamp]
+    if len(matching) != 1 or (matching[0].get("status"), matching[0].get("conclusion")) != ("completed", "success"):
+        return "the named job has no successful validation step bound to this comparison"
+    path = f"repos/{subject.repo}/contents/{run['path']}?ref="
+    base = api.get_json(path + subject.base_sha)
+    head = api.get_json(path + subject.head)
+    if (
+        base.get("type") != "file"
+        or base.get("encoding") != "base64"
+        or not SHA.fullmatch(_text(base.get("sha")))
+        or base["sha"] != head.get("sha")
+    ):
+        return "the validator workflow differs from the trusted base workflow"
+    workflow = yaml.safe_load(base64.b64decode(base["content"]))
+    jobs = [job for key, job in workflow["jobs"].items() if job.get("name", key) == name]
+    if len(jobs) != 1 or any(key in jobs[0] for key in ("uses", "if", "needs", "strategy", "continue-on-error")):
+        return "the required workflow does not unconditionally run the named validator job"
+    steps = [step for step in jobs[0]["steps"] if step.get("name") == COMPARISON_STEP]
+    if len(steps) != 1 or not steps[0].get("run") or any(key in steps[0] for key in ("if", "continue-on-error")):
+        return "the trusted validator does not require successful validation of this comparison"
+    return None
+
+
+def attest(entry: ValidatedEntry, subject: PullSubject, api: Api | None = None) -> bool | str:
     api = api or Api()
     name = entry.attested_by
+    if not entry.attestation_workflow or not name:
+        return "no workflow bound to the attestation"
     repo = subject.repo.casefold()
     try:
         runs = [
             run
             for run in _paged(api, f"repos/{subject.repo}/actions/runs?head_sha={subject.head}", "workflow_runs")
             if run.get("head_sha") == subject.head
+            and run.get("path") == entry.attestation_workflow
+            and run.get("event") == "pull_request"
+            and run.get("head_branch") == subject.head_ref
             and isinstance(run.get("id"), int)
             and not isinstance(run["id"], bool)
             and _text((run.get("repository") or {}).get("full_name")).casefold() == repo
+            and _text((run.get("head_repository") or {}).get("full_name")).casefold() == repo
         ]
+        if not runs:
+            return f"no workflow job named {name!r} for this head"
+        run = max(runs, key=lambda item: item["id"])
+        if len(run.get("pull_requests") or []) != 1 or _attached_refusal(run, subject):
+            return "the latest validator run is not bound to this pull request and base"
+        attempt = run.get("run_attempt")
+        if type(attempt) is not int or attempt < 1 or run.get("status") not in ("in_progress", "completed"):
+            return "the latest validator attempt has not started"
         jobs = [
             job
-            for run in runs
-            for job in _paged(api, f"repos/{subject.repo}/actions/runs/{run['id']}/jobs?filter=latest", "jobs")
+            for job in _paged(api, f"repos/{subject.repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs", "jobs")
             if job.get("name") == name and job.get("head_sha") == subject.head
         ]
-        if api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")["head"]["sha"] != subject.head:
-            return "the head moved while the check was read"
-    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        if not jobs:
+            return f"no workflow job named {name!r} for this head"
+        if bad := next(
+            (job for job in jobs if job.get("status") != "completed" or job.get("conclusion") != "success"), None
+        ):
+            return f"job {name!r} has not succeeded for this head ({bad.get('status')}/{bad.get('conclusion')})"
+        if len(jobs) != 1:
+            return f"multiple workflow jobs named {name!r} for this head"
+        if refusal := _execution_refusal(run, jobs[0], subject, api):
+            return refusal
+        current = api.get_json(f"repos/{subject.repo}/pulls/{subject.pr}")
+        if (
+            current.get("state") != "open"
+            or current.get("number") != subject.pr
+            or any(
+                ref["sha"] != sha or ref["ref"] != branch or ref["repo"]["full_name"].casefold() != repo
+                for ref, sha, branch in (
+                    (current["head"], subject.head, subject.head_ref),
+                    (current["base"], subject.base_sha, subject.base_ref),
+                )
+            )
+        ):
+            return "the pull request base or head moved while the check was read"
+    except (github.GitHubError, OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError) as exc:
         return f"the check could not be read: {exc}"
-    if not jobs:
-        return f"no workflow job named {name!r} for this head"
-    bad = [job for job in jobs if job.get("status") != "completed" or job.get("conclusion") != "success"]
-    if bad:
-        return f"job {name!r} has not succeeded for this head ({bad[0].get('status')}/{bad[0].get('conclusion')})"
     return True
 
 

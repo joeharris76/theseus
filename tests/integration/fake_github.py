@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import itertools
@@ -446,11 +447,13 @@ class FakeGitHub:
             ("GET", r"/commits/([0-9a-f]{40})/status", self._combined_status),
             ("GET", r"/commits/([0-9a-f]{40})/check-runs", self._check_runs),
             ("POST", r"/statuses/([0-9a-f]{40})", self._create_status),
+            ("GET", "/actions/runs", self._head_runs),
             ("GET", r"/actions/workflows/([^/]+)/runs", self._workflow_runs),
             ("GET", r"/actions/workflows/([^/]+)", self._workflow),
             ("POST", r"/actions/workflows/([^/]+)/dispatches", self._dispatch),
             ("GET", r"/actions/runs/(\d+)", lambda request, match: (200, self._run(int(match[1])), {})),
             ("GET", r"/actions/runs/(\d+)/jobs", self._jobs),
+            ("GET", r"/actions/runs/(\d+)/attempts/1/jobs", self._jobs),
             (
                 "GET",
                 r"/check-runs/(\d+)/annotations",
@@ -478,6 +481,17 @@ class FakeGitHub:
             data = self.git_bytes("show", f"{ref}:{path}")
         except subprocess.CalledProcessError:
             return 404, {"message": "Not Found"}, {}
+        if "raw" not in request.accept:
+            return (
+                200,
+                {
+                    "type": "file",
+                    "sha": self.git("rev-parse", f"{ref}:{path}").strip(),
+                    "encoding": "base64",
+                    "content": base64.b64encode(data).decode(),
+                },
+                {},
+            )
         return 200, data, {"Content-Type": "text/plain; charset=utf-8"}
 
     def add_release(
@@ -676,7 +690,12 @@ class FakeGitHub:
 
     def _commit(self, request: Request, match: re.Match[str]) -> Response:
         date = self.git("show", "-s", "--format=%cI", match[1]).strip()
-        return 200, {"sha": match[1], "commit": {"committer": {"date": date}}}, {}
+        parents = self.git("show", "-s", "--format=%P", match[1]).split()
+        return (
+            200,
+            {"sha": match[1], "commit": {"committer": {"date": date}}, "parents": [{"sha": p} for p in parents]},
+            {},
+        )
 
     def _status_list(self, request: Request, match: re.Match[str]) -> Response:
         return self._page(list(reversed(self.statuses[match[1]])), request)
@@ -707,6 +726,10 @@ class FakeGitHub:
 
     def _workflow_name(self, value: str) -> str:
         return value if value in WORKFLOWS else next(key for key, number in WORKFLOWS.items() if str(number) == value)
+
+    def _head_runs(self, request: Request, match: re.Match[str]) -> Response:
+        runs = [run for run in self.runs if run["head_sha"] == request.query["head_sha"]]
+        return self._page(runs, request, "workflow_runs", len(runs))
 
     def _workflow_runs(self, request: Request, match: re.Match[str]) -> Response:
         name = self._workflow_name(match[1])

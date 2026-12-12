@@ -53,6 +53,7 @@ from . import (
     status_text,
     suggestions,
     sweep,
+    unavailable,
     validated,
 )
 from . import (
@@ -257,7 +258,16 @@ def _base_plan(policy: Policy, repo: str, pr: int | None, run_id: str) -> dict[s
 
 def _finish_plan(out_dir: Path, plan: dict[str, Any]) -> int:
     _write_json(out_dir / PLAN_FILE, plan)
-    post = plan["pr"] is not None and plan["decision"] in (REVIEW, SUCCESS, FORK, CARRY, REPOST, REFUSED, HOLD)
+    post = plan["pr"] is not None and plan["decision"] in (
+        REVIEW,
+        SUCCESS,
+        FORK,
+        CARRY,
+        REPOST,
+        REFUSED,
+        HOLD,
+        retry.SCOPED_OVERSIZE,
+    )
     _output(
         {
             "decision": plan["decision"],
@@ -749,7 +759,7 @@ def _initial_scope_stop(
     pull: Mapping[str, Any],
     files: list[ChangedFile],
     policy: Policy,
-    repo: str,
+    same_repo: bool,
     matchers: Matchers,
     maintainer_requested: bool,
 ) -> tuple[set[str] | None, bool]:
@@ -767,8 +777,7 @@ def _initial_scope_stop(
         plan["decision"] = SUCCESS
         plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
         return None, True
-    is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
-    if is_fork and not maintainer_requested:
+    if not same_repo and not maintainer_requested:
         plan["decision"] = FORK
         plan["decision_reason"] = "fork: owner review"
         return None, True
@@ -808,8 +817,9 @@ def command_plan(args: argparse.Namespace) -> int:
     if event_name == "issue_comment" and not (_is_rerun_command(event) or _is_adjudication(event_name, event)):
         plan["decision_reason"] = "the comment is not a review command"
         return _finish_plan(out_dir, plan)
+    same_repo = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() == repo.casefold()
     in_scope_initial, stopped = _initial_scope_stop(
-        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
+        plan, pull, files, policy, same_repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
     )
     if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
         plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})
@@ -828,9 +838,12 @@ def command_plan(args: argparse.Namespace) -> int:
     )
     if _is_adjudication(event_name, event):
         return _plan_adjudication(out_dir, plan, policy, event)
+    trusted_comparison = os.environ.get("GITHUB_SHA") == plan["base_sha"]
+    can_attest = same_repo and trusted_comparison
     try:
         previous = github.latest_state(repo, pr, plan["base_ref"])
     except (github.GitHubError, KeyError, ValueError) as exc:
+        can_attest = False
         if manual:
             plan["decision_reason"] = f"the retry state could not be read: {exc}"
             return _refused_marked(_finish_plan(out_dir, plan), marked, plan)
@@ -839,6 +852,29 @@ def command_plan(args: argparse.Namespace) -> int:
     reset_at = _backoff_reset(
         repo, pr, plan["head_sha"], plan["run_id"], manual, previous, policy.binding(), plan["base_ref"]
     )
+    if (not previous or previous.head_sha != plan["head_sha"]) and any(
+        entry.attestation_workflow for entry in policy.evidence.validated_additions
+    ):
+        if not manual and os.environ.get("GITHUB_RUN_ATTEMPT", "1") != "1":
+            plan["decision_reason"] = "this replay has no authoritative retry state for the head"
+            return _finish_plan(out_dir, plan)
+        try:
+            posts = unavailable.posts_of(github.issue_comments(repo, pr), github.reviews(repo, pr))
+            last = unavailable.previous_key(posts, plan["head_sha"], plan["bot_login"])
+        except (github.GitHubError, KeyError, ValueError) as exc:
+            plan["decision_reason"] = f"the previous size notice could not be read: {exc}"
+            return _finish_plan(out_dir, plan)
+        if last and last[1] in (unavailable.FULL_TOO_LARGE.key, unavailable.TOO_LARGE.key):
+            plan["decision_reason"] = "a published size stop has no authoritative retry state for this head"
+            return _finish_plan(out_dir, plan)
+    if previous and previous.head_sha == plan["head_sha"] and previous.pending_cause in retry.SIZE_STOPS:
+        new_diff = bool(
+            new_diff
+            and action == "edited"
+            and previous.base_ref
+            and previous.base_ref != plan["base_ref"]
+            and os.environ.get("GITHUB_RUN_ATTEMPT", "1") == "1"
+        )
     rerun = retry.decide_rerun(
         manual=manual,
         new_diff=new_diff,
@@ -848,8 +884,24 @@ def command_plan(args: argparse.Namespace) -> int:
         rules=policy.retry,
         reset_at=reset_at,
     )
+    recover_oversize = (
+        event_name == "workflow_dispatch"
+        and not marked
+        and same_repo
+        and isinstance(event_inputs, dict)
+        and event_inputs.get("head") == plan["head_sha"]
+        and previous is not None
+        and previous.pr == pr
+        and previous.head_sha == plan["head_sha"]
+        and previous.outcome == retry.PENDING
+        and previous.pending_cause == retry.FULL_OVERSIZE
+        and (previous.base_ref, previous.base_sha) == (plan["base_ref"], plan["base_sha"])
+        and previous.attempted_at is None
+        and len(retry.recent_retries(previous, now)) < policy.retry.daily_budget
+        and any(entry.attestation_workflow for entry in policy.evidence.validated_additions)
+    )
     deferred: retry.RerunDecision | None = None
-    if not rerun.allowed:
+    if not rerun.allowed and not recover_oversize:
         if not rerun.exemptible:
             plan["decision_reason"] = rerun.reason
             return _refused_marked(_finish_plan(out_dir, plan), marked, plan)
@@ -921,7 +973,8 @@ def command_plan(args: argparse.Namespace) -> int:
             event_name=event_name,
             base_changed_at=base_changed_at,
             base_change_unreadable=base_change_unreadable,
-            reason_suffix=rerun.reason,
+            recover_oversize=recover_oversize,
+            reason_suffix="newly attested review scope" if recover_oversize else rerun.reason,
             deferred=deferred,
             marked=marked,
             body=pull.get("body") or "",
@@ -929,8 +982,10 @@ def command_plan(args: argparse.Namespace) -> int:
             title=pull.get("title") or "",
             linked=intent.linked_items(repo, pull.get("body")) if policy.brief.include_intent else (),
             since_diff=functools.partial(_since_review_diff, repo, plan["head_sha"]),
-            prove=lambda entry, added: validated.prove(entry, _validated_subject(added)),
-            attest=lambda entry, added: validated.attest(entry, _validated_subject(added)),
+            prove=(lambda entry, added: validated.prove(entry, _validated_subject(added)))
+            if trusted_comparison
+            else None,
+            attest=(lambda entry, added: validated.attest(entry, _validated_subject(added))) if can_attest else None,
         ),
         matchers,
     )
@@ -960,6 +1015,7 @@ class RoundInputs:
     lock_record: Mapping[str, Any] | None = None
     description: str | None = None
     allow_derived: bool = True
+    recover_oversize: bool = False
     prove: Callable[[derived.ValidatedEntry, tuple[str, ...]], dict[str, Any] | str] | None = None
     attest: Callable[[derived.ValidatedEntry, tuple[str, ...]], bool | str] | None = None
 
@@ -1051,7 +1107,7 @@ def _derived_eligibility(
         policy.evidence.validated_additions, inputs.files, inputs.states, inputs.full_diff, _held_payload
     ):
         if candidate.entry.verifier is None:
-            if inputs.attest is None:
+            if not candidate.entry.attestation_workflow or inputs.attest is None:
                 continue
             attested = inputs.attest(candidate.entry, candidate.added)
             if attested is True:
@@ -1121,6 +1177,11 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         for item in (inputs.found.latest or {}).get("open_defects", ())
     ):
         eligible = None
+    if inputs.recover_oversize and (
+        not isinstance(eligible, derived.ValidatedEligible) or not eligible.entry.attested_by
+    ):
+        plan["decision_reason"] = "the oversized head has no new attested review scope"
+        return _finish_plan(out_dir, plan)
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
         plan["derived"] = eligible.to_plan()
@@ -1142,6 +1203,9 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         manual=inputs.manual,
         derived_digest=derived_digest,
     )
+    if inputs.recover_oversize and step.kind not in (protocol.FIRST, protocol.FOLLOW_UP):
+        plan["decision_reason"] = step.reason
+        return _finish_plan(out_dir, plan)
     threads, comments, step = _dispute_step(
         plan,
         policy,
@@ -1216,6 +1280,21 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.pool_blocks,
         matchers,
         eligible=eligible,
+    )
+    if inputs.recover_oversize:
+        previous = retry.State.from_json(plan["previous_state"])
+        now = _now()
+        charged = replace(previous, retries=(*retry.recent_retries(previous, now), now), attempted_at=now)
+        _write_json(out_dir / "attempt" / github.STATE_FILE, charged.to_json())
+        plan.update(previous_state=charged.to_json(), recovery_claim=True)
+        if plan["brief_mode"] == "oversize":
+            plan["decision"] = retry.SCOPED_OVERSIZE
+        _output({"recovery_claim": "true"})
+    plan["full_oversize_recovery"] = (
+        inputs.attest is not None
+        and eligible is None
+        and plan["scope"] == "full"
+        and any(entry.attestation_workflow for entry in policy.evidence.validated_additions)
     )
     plan["added_lines"] = _added_ranges(inputs.full_diff)
     plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
@@ -1333,6 +1412,7 @@ def _protocol_round(
         found,
         head_sha=plan["head_sha"],
         base_ref=base_ref,
+        base_sha=plan.get("base_sha"),
         digest=digest,
         patches=current,
         paths=paths,
@@ -2114,7 +2194,7 @@ def command_finalize(args: argparse.Namespace) -> int:
             pr=plan["pr"],
             head_sha=plan["head_sha"],
             outcome=final.state,
-            manual=bool(plan["manual"]),
+            manual=bool(plan["manual"]) and not plan.get("recovery_claim"),
             now=now,
             pool_blocked_until=_carried_blocks(previous, plan["head_sha"], now, False),
             pending_cause=final.pending_cause,
@@ -2134,7 +2214,7 @@ def command_finalize(args: argparse.Namespace) -> int:
             pr=plan["pr"],
             head_sha=plan["head_sha"],
             outcome=final.state,
-            manual=bool(plan["manual"]),
+            manual=bool(plan["manual"]) and not plan.get("recovery_claim"),
             now=now,
             pool_blocked_until=_carried_blocks(previous, plan["head_sha"], now, False),
             strikes=final.strikes,
@@ -2165,10 +2245,20 @@ def command_finalize(args: argparse.Namespace) -> int:
             pr=plan["pr"],
             head_sha=plan["head_sha"],
             outcome=final.state,
-            manual=bool(plan["manual"]),
+            manual=bool(plan["manual"]) and not plan.get("recovery_claim"),
             now=now,
             pool_blocked_until=selection.pool_resets(selection_input, loaded.attempts),
-            pending_cause=final.pending_cause,
+            base_ref=plan.get("base_ref"),
+            base_sha=plan.get("base_sha"),
+            pending_cause=(
+                retry.FULL_OVERSIZE
+                if plan.get("full_oversize_recovery")
+                else retry.SCOPED_OVERSIZE
+                if plan.get("derived")
+                else retry.OVERSIZE
+            )
+            if final.pending_cause == retry.OVERSIZE
+            else final.pending_cause,
             strikes=final.strikes,
             dispatched=os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
         )

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import bases, status_text
+from . import bases, review_check, status_text, validated
 from ._vendor import yaml
 from .matchers import Matchers, load_matchers
 from .policy import Binding, Consumer, Policy, PromotionRules, load_policy, parse_policy
@@ -254,6 +254,31 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             rules=promo_policy,
             comments=comments,
         )
+
+        def check_scope(record: dict[str, Any]) -> str | None:
+            scope = record["derived"]
+            if record["base_ref"] != base:
+                return "the recorded review targeted another base branch"
+            evidence = parse_policy(
+                yaml.safe_load(fetch_text(token, repo, config.policy_path, pull["base"]["sha"]))
+            ).evidence
+            for entry in (*evidence.validated_additions, *evidence.derived_paths):
+                if entry.name != scope["entry"] or entry.digest() != scope["digest"]:
+                    continue
+                if isinstance(entry, validated.ValidatedEntry) and scope.get("base_sha") != pull["base"]["sha"]:
+                    return "the base changed since the metadata review or the reviewed base is unknown"
+                if isinstance(entry, validated.ValidatedEntry) and entry.attested_by:
+                    subject = validated.PullSubject(repo, pr, head_sha, pull["head"]["ref"], pull["base"]["sha"], base)
+                    actions_token = os.environ.get("JOB_TOKEN") or token
+                    api = validated.Api(
+                        get_json=lambda path: review_check._request(actions_token, f"{API_ROOT}/{path}")
+                    )
+                    result = validated.attest(entry, subject, api)
+                    if result is not True:
+                        return str(result)
+                return None
+            return "recorded entry no longer matches the base policy"
+
         status, message = decide(
             head_sha,
             files,
@@ -266,6 +291,7 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             bump_refusals=bump,
             promotion_refusals=promo,
             is_promotion=is_promotion,
+            check_scope=check_scope,
         )
     except Exception as exc:
         raise EvaluationFailed(head_sha, exc) from exc

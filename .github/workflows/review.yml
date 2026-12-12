@@ -380,6 +380,15 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: theseus drive --policy "$POLICY_PATH" prepare
 
+      - name: Charge the attested recovery before running a reviewer
+        if: steps.prepare.outputs.recovery_claim == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-verdict-state-attempt-${{ steps.prepare.outputs.pr }}
+          path: ${{ runner.temp }}/review-plan/attempt/state.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Check out the pull request head for reading only
         if: steps.prepare.outputs.decision == 'review'
         continue-on-error: true
@@ -608,7 +617,7 @@ jobs:
         run: theseus drive --policy "$POLICY_PATH" publish
 
       - name: Record the retry attempt
-        if: always() && steps.finalize.outcome == 'success' && steps.finalize.outputs.has_state == 'true' && steps.publish.outputs.skip != 'true'
+        if: always() && steps.prepare.outputs.recovery_claim != 'true' && steps.finalize.outcome == 'success' && steps.finalize.outputs.has_state == 'true' && steps.publish.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true

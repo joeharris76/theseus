@@ -175,7 +175,7 @@ With the pinned omp's catalog (`@smol` 144000, `@default`, `@review`, `@plan` an
 | huge | `@plan` | 872000 | selectable | selectable | 792000 | 707000 |
 | max | `@slow` | 872000 | selectable | selectable | 792000 | 707000 |
 
-A reviewer whose capacity is below the load is skipped (`skipped: the change needs about N tokens of reading; this reviewer's capacity is M`). When no enabled reviewer fits, the result is pending with a split instruction, no attempt is spent, and the head is not retried until a new push. A reviewer that fails with a context overflow is not retried; the chain moves on.
+A reviewer whose capacity is below the load is skipped (`skipped: the change needs about N tokens of reading; this reviewer's capacity is M`). When no reviewer fits, the result is pending. The sweep does not retry it. After a full review stops for size on a same-repository PR, a dispatch naming the exact head can admit one smaller metadata review if a newly successful validator proves the configured scope and daily budget remains. Theseus charges that recovery before running the reviewer. Neither a legacy oversize stop nor an oversized scoped review admits this exception. Otherwise split the PR. A reviewer that fails with a context overflow is not retried; the chain moves on.
 
 `theseus preflight --policy PATH [--repo OWNER/NAME] [--base-ref REF] [--trusted-ref REF] [--head REF] [--json]` plans the local change without running a reviewer and prints `{"schema": 1, "reviewable": bool, "reasons": [...], "advisories": [...]}`. Exit `0` means reviewable, `3` not reviewable (a load above every reviewer's capacity), `2` the answer could not be determined (the diff cannot be built, the omp pin cannot be installed, the model catalog cannot be read, or no reviewer can be selected because the capacity of every reviewer that is not too large is unknown). Advisories name reviewers that cannot hold the change, or whose capacity is unknown, when others can.
 
@@ -242,7 +242,23 @@ evidence:
         receipt: seed-receipt.json       # JSON file inside the artifact
 ```
 
-Instead of `verifier`, an entry may declare `attested_by: "<one line naming a consumer check>"`. Exactly one of the two is required. Theseus then asks for no receipt or artifact, but it looks up the GitHub Actions job named `attested_by` in the workflow runs for the exact head commit (the same name as its check run; it reads the Actions API with the `actions` permission the review already has, so no `checks` permission is needed): a change that fits the entry is planned as below only when every job of that name on the head is completed and successful; with the check missing, pending, failed or unreadable the change gets an ordinary full review, which reads the data. When it is planned, the status and verdict say that the added data was attested by the named check and not read (`metadata reviewed · data attested by <attested_by>, not read`, shortened like a derived path's). Theseus does not run the check. `attested_by` follows the same rules as for `derived_paths`. The brief names the check, the digest covers it in place of the verifier, and the marker and every rule on a recorded validated entry are unchanged. The proof section below applies only to entries with a `verifier`.
+Instead of `verifier`, an entry may declare `attested_by: "<exact Actions job name>"`. After upgrading the reviewer and workflow pins, add `attestation_workflow: .github/workflows/ci.yml` (use the path of your validator). Without that binding the policy still parses, but the reviewer reads the full change. Neither dispatch text nor a same-name job in another workflow is evidence.
+
+For a metadata review, the latest matching `pull_request` run must identify this open same-repository PR. GitHub can refresh that association. The named job must itself contain a successful step whose name binds the original event's base and head:
+
+```yaml
+- name: Validate ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}
+  env:
+    BASE: ${{ github.event.pull_request.base.sha }}
+    HEAD: ${{ github.event.pull_request.head.sha }}
+  run: ./validate-results "$BASE" "$HEAD"
+```
+
+Use the name on the actual validation command, not on a separate reporting step. The job must run unconditionally and without dependencies or a matrix. Neither the job nor the validation step can ignore failures. Theseus checks the trusted base workflow and refuses a PR that changes it.
+
+A status name alone does not enforce the source workflow, and GitHub considers skipped checks passing. The base's active rules must require **both** the workflow itself (same repository, path and base ref or commit) and a strict, up-to-date status check for that job from GitHub Actions. GitHub then enforces the workflow even after Theseus posts a green status; a same-name sibling is not a substitute. Without these protections the reviewer reads the full change. Upgrading a pin and setting the path do not enable metadata review on their own.
+
+Both verifier-backed and job-attested metadata reviews record the base used for policy, protected paths and the diff. The gate rejects an unknown or changed reviewed base; for an attested job it also rechecks the workflow, rule and job result. The proof section below applies only to entries with a `verifier`.
 
 An `attested_by` entry may also declare `derived`: exact `.json` paths that the attesting check regenerates, such as an inventory. They are not read, and are not required to change. Theseus does not confirm that the named check rebuilds or validates them, so list only files the check really covers.
 
