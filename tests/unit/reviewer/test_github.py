@@ -775,6 +775,17 @@ def test_tree_blobs_keeps_modes_and_full_ids_and_refuses_a_truncated_tree(
     assert github.tree_blobs(REPO, "c" * 40) == expected
 
 
+def test_recursive_limit_does_not_hide_blobs_in_a_complete_directory_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = f"repos/{REPO}/git/trees/"
+    directories = {
+        "root?recursive=1": {"tree": [], "truncated": True},
+        "root": {"tree": [{"type": "tree", "path": "data", "sha": "sub"}]},
+        "sub": {"tree": [{"type": "blob", "path": "file", "sha": "blob", "mode": "100755"}]},
+    }
+    monkeypatch.setattr(github, "get_json", lambda url: directories[url.removeprefix(api)])
+    assert github.tree_blobs(REPO, "root") == {"data/file": ("100755", "blob")}
+
+
 def test_tree_blobs_is_none_when_the_tree_cannot_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
     def get_json(path: str) -> Any:
         raise github.GitHubError("down")

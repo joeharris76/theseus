@@ -103,6 +103,7 @@ OPTIONAL_RECORD_KEYS = frozenset(
         "rejected_merge_base",
         "unread_merge_base",
         "ruling_base_sha",
+        "reviewed_base_sha",
         "full_read",
         "needs_full_review",
         "forced",
@@ -356,6 +357,13 @@ def _valid_record(record: Any) -> bool:
         and isinstance(record["carried"], bool)
         and ("forced" not in record or isinstance(record["forced"], bool))
         and _valid_escalation(record)
+        and (
+            "reviewed_base_sha" not in record
+            or (
+                isinstance(record["reviewed_base_sha"], str)
+                and re.fullmatch("[0-9a-f]{40}", record["reviewed_base_sha"]) is not None
+            )
+        )
         and (
             "full_read" not in record
             or (
@@ -659,6 +667,14 @@ def plan_round(
         return Round(REFUSAL, f"{strike_count} DO NOT SHIP decisions on this pull request", cycle, 0, latest)
     if latest is None:
         return Round(FIRST, "first review of this pull request")
+    if (
+        recorded
+        and latest["decision"] == SHIP
+        and base_sha
+        and derived_digest == recorded["digest"]
+        and latest.get("reviewed_base_sha") != base_sha
+    ):
+        return Round(FIRST, "the scoped receipt does not cover this base commit", latest["cycle"] + 1, 1, latest)
     if latest["decision"] == SHIP and full_read and full_read != latest.get("full_read"):
         if derived_bound and latest["head_sha"] != head_sha:
             return Round(

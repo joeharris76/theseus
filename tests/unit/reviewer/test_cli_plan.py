@@ -1454,6 +1454,7 @@ def _record(diff: str, decision: str, **over: Any) -> dict[str, Any]:
         "decision": decision,
         "head_sha": OLD_HEAD,
         "base_ref": "develop",
+        "reviewed_base_sha": BASE,
         "reviewer": "medium",
         "tier": "medium",
         "strikes_after": 1 if decision == "DO_NOT_SHIP" else 0,
@@ -2099,8 +2100,15 @@ def test_a_rejection_with_unread_trees_reopens_only_for_proven_rework(
         (None, "2", "skip"),
     ],
 )
+@pytest.mark.parametrize("missed", [False, True])
 def test_lost_size_state_is_bound_to_the_measured_comparison(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, measured: str | None, attempt: str, expected: str
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    policy: Policy,
+    measured: str | None,
+    attempt: str,
+    expected: str,
+    missed: bool,
 ) -> None:
     payload = "results-data/bundles/a.json"
     entry = derived.ValidatedEntry(
@@ -2136,6 +2144,9 @@ def test_lost_size_state_is_bound_to_the_measured_comparison(
         "updated_at": datetime.now(UTC).isoformat(),
         "base": {**fake.pull["base"], "sha": OLD_HEAD},
     }
+    if missed:
+        edited = {"action": "reopened", "pull_request": fake.pull}
+        monkeypatch.setattr(github, "base_changed_at", lambda *_: datetime.now(UTC))
     _, _, plan = _plan(monkeypatch, tmp_path, fake, event=edited)
     assert plan["decision"] == expected
     if expected == "review":

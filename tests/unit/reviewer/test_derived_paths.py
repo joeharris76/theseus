@@ -316,7 +316,9 @@ def test_the_brief_names_the_attestation_and_hides_the_data(tmp_path: Path, monk
 
 
 def test_the_since_review_patch_drops_data_hunks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    latest = _marker_record(decision="SHIP", coverage=1, patch_map={}, head_sha="c" * 40, derived=_recorded())
+    latest = _marker_record(
+        decision="SHIP", coverage=1, patch_map={}, head_sha="c" * 40, reviewed_base_sha="b" * 40, derived=_recorded()
+    )
     since_text = _file_diff(SUMMARY, 2) + _file_diff(SHARD, 5)
     plan = _plan(Scenario(), _policy(), tmp_path, monkeypatch, _found(latest), since=lambda previous: since_text)
     assert plan["since_review"]["head"] == "c" * 40
@@ -444,7 +446,16 @@ def test_an_added_summary_is_eligible(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def _derived_ship() -> protocol.History:
-    return _found(_marker_record(decision="SHIP", coverage=1, patch_map={}, head_sha="c" * 40, derived=_recorded()))
+    return _found(
+        _marker_record(
+            decision="SHIP",
+            coverage=1,
+            patch_map={},
+            head_sha="c" * 40,
+            reviewed_base_sha="b" * 40,
+            derived=_recorded(),
+        )
+    )
 
 
 def test_a_follow_up_after_a_derived_clearance_stays_summary_only_when_eligible(

@@ -544,6 +544,7 @@ def _plan_adjudication(
     matches = (
         reviewed is not None
         and reviewed["base_ref"] == latest["base_ref"] == plan["base_ref"]
+        and reviewed.get("reviewed_base_sha") == plan["base_sha"]
         and reviewed["patch_digest"] == latest["patch_digest"]
         and (
             digest == latest["patch_digest"]
@@ -557,7 +558,6 @@ def _plan_adjudication(
     if not matches or latest.get("needs_full_review"):
         retired_withdrawal = (
             ruling.action == adjudication.WITHDRAW
-            and latest["patch_digest"].startswith(protocol.UNREAD_DIGEST)
             and latest["base_ref"] == plan["base_ref"]
             and any(
                 item["id"] == ruling.defect_id and promotion.is_staging_path(item["file"])
@@ -567,6 +567,8 @@ def _plan_adjudication(
         if not retired_withdrawal:
             plan.update({"decision": HOLD, "decision_reason": "the ruling does not cover the current comparison"})
             return _finish_plan(out_dir, plan)
+        plan["needs_full_review"] = True
+    if ruling.action == adjudication.WITHDRAW and any(promotion.LOCK_PATH in item.paths for item in files):
         plan["needs_full_review"] = True
     return adjudicate_round(out_dir, plan, policy, found, ruling, previous)
 
@@ -947,6 +949,12 @@ def command_plan(args: argparse.Namespace) -> int:
         and old_sha != plan["base_sha"]
         else None
     )
+    if size_subject and not retarget and os.environ.get("GITHUB_RUN_ATTEMPT", "1") == "1":
+        # A cancelled edited run need not be replayed. Consult the authenticated PR timeline.
+        try:
+            legacy_edit_at = github.base_changed_at(repo, pr)
+        except (github.GitHubError, KeyError, ValueError):
+            legacy_edit_at = None
     if size_subject and (
         previous is None or previous.head_sha != plan["head_sha"] or previous.base_ref != plan["base_ref"]
     ):
@@ -963,9 +971,14 @@ def command_plan(args: argparse.Namespace) -> int:
             return _finish_plan(out_dir, plan)
     if previous and previous.head_sha == plan["head_sha"] and previous.pending_cause in retry.SIZE_STOPS:
         new_diff = bool(
-            retarget
+            (retarget or (legacy_edit_at is not None and previous.updated_at < legacy_edit_at))
             and (
-                (old_base == previous.base_ref and previous.base_sha and previous.base_sha != plan["base_sha"])
+                (
+                    previous.base_ref != plan["base_ref"]
+                    and (not retarget or old_base == previous.base_ref)
+                    and previous.base_sha
+                    and previous.base_sha != plan["base_sha"]
+                )
                 or (
                     previous.base_ref is None
                     and previous.base_sha is None

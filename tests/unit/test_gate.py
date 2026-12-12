@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -344,13 +345,61 @@ def test_head_gate_refuses_a_previously_successful_validated_review(
     _stub_unreadable_pull(monkeypatch, 0)
     pull = _test_pull()
     pull["base"]["sha"] = OTHER_HEAD
+    monkeypatch.setattr(gate, "checkout_sha", lambda root: OTHER_HEAD)
     monkeypatch.setattr(gate, "fetch_pull", lambda *_: pull)
     monkeypatch.setattr(gate, "fetch_files", lambda *_: [{"filename": SOUNDNESS_FILES[0]}])
     monkeypatch.setattr(gate, "fetch_statuses", lambda *_: [_success_status()])
     monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [_receipt(body=_receipt_body(derived=scope))])
-    monkeypatch.setattr(gate, "fetch_text", lambda *_: yaml.safe_dump(policy))
-    head, status, message = gate.evaluate("o/r", 7, "token", CONFIG)
+    head, status, message = gate.evaluate("o/r", 7, "token", replace(CONFIG, policy=gate.parse_policy(policy)))
     assert head == HEAD and status == gate.WAITING and "immutable merge candidate" in message
+
+
+@pytest.mark.parametrize("changed", ["same", "added", "new-base", "unbound"])
+def test_scoped_receipt_must_cover_the_live_comparison(monkeypatch: pytest.MonkeyPatch, changed: str) -> None:
+    entry = gate.derived.DerivedEntry("data", ("data/a.json",), "data/summary.md", "report")
+    policy = replace(CONFIG.policy, evidence=replace(CONFIG.policy.evidence, derived_paths=(entry,)))
+    scope = {"entry": entry.name, "digest": entry.digest(), "paths": ["data/a.json"]}
+    files = [entry.summary, *scope["paths"]]
+    if changed == "added":
+        files.append("data/new.json")
+    base = "e" * 40
+    stamp = {} if changed == "unbound" else {"reviewed_base_sha": OTHER_HEAD if changed == "new-base" else base}
+    _stub_unreadable_pull(monkeypatch, 0)
+    monkeypatch.setattr(gate, "fetch_pull", lambda *_: {**_test_pull(), "changed_files": len(files)})
+    monkeypatch.setattr(gate, "fetch_files", lambda *_: [{"filename": path} for path in files])
+    monkeypatch.setattr(gate, "fetch_statuses", lambda *_: [_success_status()])
+    monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [_receipt(body=_receipt_body(derived=scope, **stamp))])
+    _, status, _ = gate.evaluate("o/r", 7, "token", replace(CONFIG, policy=policy))
+    assert status == (gate.PASS if changed == "same" else gate.WAITING)
+
+
+@pytest.mark.parametrize("files", [OTHER_FILES, SOUNDNESS_FILES])
+def test_stale_policy_checkout_cannot_clear_exempt_or_reviewed_paths(
+    monkeypatch: pytest.MonkeyPatch, files: list[str]
+) -> None:
+    _stub_unreadable_pull(monkeypatch, 0)
+    monkeypatch.setattr(gate, "checkout_sha", lambda root: OTHER_HEAD)
+    monkeypatch.setattr(gate, "fetch_files", lambda *_: [{"filename": path} for path in files])
+    monkeypatch.setattr(gate, "fetch_statuses", lambda *_: [_success_status()])
+    monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [_receipt()])
+    _, status, reason = gate.evaluate("o/r", 7, "token", CONFIG)
+    assert status == gate.WAITING and "checkout" in reason
+
+
+@pytest.mark.parametrize("files", [OTHER_FILES, SOUNDNESS_FILES])
+def test_owner_standin_cannot_clear_a_retired_finding_on_an_earlier_head(
+    monkeypatch: pytest.MonkeyPatch, files: list[str]
+) -> None:
+    from tests.unit.reviewer.test_cli_plan import DEFECT
+
+    _stub_unreadable_pull(monkeypatch, 0)
+    defect = {**DEFECT, "file": ".review-promotion/new/src/theseus_reviewer/cli.py"}
+    body = _receipt_body(head_sha=OTHER_HEAD, decision="SHIP_WITH_FIXES", open_defects=[defect], next_id=2)
+    monkeypatch.setattr(gate, "fetch_files", lambda *_: [{"filename": path} for path in files])
+    monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [_receipt(commit_id=OTHER_HEAD, body=body)])
+    monkeypatch.setattr(gate, "fetch_comments", lambda *_: [_attestation()])
+    _, status, reason = gate.evaluate("o/r", 7, "token", CONFIG)
+    assert status == gate.WAITING and "c1-D1" in reason
 
 
 def test_exempt_only_retarget_cannot_clear_a_previously_omitted_file(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -373,7 +422,7 @@ def test_a_returning_omission_requires_coverage_on_the_current_comparison(
 ) -> None:
     path = "docs/results.json"
     scope = {"entry": "old-results", "digest": "c" * 64, "paths": [path]}
-    base = "c" * 40
+    base = "e" * 40
     stamp = (
         {}
         if binding == "absent"
@@ -618,7 +667,7 @@ def _stub_pull(monkeypatch: pytest.MonkeyPatch, base: str = "develop") -> None:
     monkeypatch.setattr(
         gate,
         "fetch_pull",
-        lambda repo, pr, token: {"base": {"ref": base}, "head": {"sha": HEAD}, "changed_files": 1},
+        lambda repo, pr, token: _test_pull(base),
     )
     monkeypatch.setattr(gate, "fetch_files", lambda repo, pr, token: [{"filename": "x"}])
 
@@ -794,7 +843,7 @@ OTHER_HEAD = "b" * 40
 
 
 def _test_pull(base: str = "develop", head: str = HEAD) -> dict[str, Any]:
-    return {"base": {"ref": base}, "head": {"sha": head}, "changed_files": 1}
+    return {"base": {"ref": base, "sha": "e" * 40}, "head": {"sha": head}, "changed_files": 1}
 
 
 def _stub_unreadable_pull(monkeypatch: pytest.MonkeyPatch, failures: int) -> list[int]:

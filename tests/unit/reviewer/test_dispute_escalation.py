@@ -246,8 +246,10 @@ def _adjudication_plan(
     state: State | None = None,
     earlier: tuple[dict[str, Any], ...] = (),
     pull: dict[str, Any] | None = None,
+    diff: str = TWO_FILE_DIFF,
+    files: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, str], dict[str, Any], _CommentFake]:
-    fake = _CommentFake(pull or _pull(), TWO_FILES, state, threads=[], diff=TWO_FILE_DIFF)
+    fake = _CommentFake(pull or _pull(), TWO_FILES if files is None else files, state, threads=[], diff=diff)
     fake.reviews = [
         *(
             _review(item, id=index + 1, submitted_at=f"2026-10-0{index + 1}T10:00:00Z")
@@ -278,7 +280,9 @@ def test_an_owner_adjudication_is_redecided_without_a_reviewer_attempt(
     assert plan["chain"] == [] and plan["manual"] is False
 
 
-@pytest.mark.parametrize("change", [{"base_ref": "another-base"}, {"patch_digest": "e" * 32}])
+@pytest.mark.parametrize(
+    "change", [{"base_ref": "another-base"}, {"patch_digest": "e" * 32}, {"reviewed_base_sha": "e" * 40}]
+)
 def test_an_owner_ruling_cannot_be_applied_to_a_different_comparison(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, change: dict
 ) -> None:
@@ -452,6 +456,7 @@ def _gate_evaluation(
     from theseus_reviewer import gate
 
     pull = {"base": {"ref": "develop", "sha": "b" * 40}, "head": {"sha": HEAD}, "changed_files": len(TWO_FILES)}
+    monkeypatch.setattr(gate, "checkout_sha", lambda root: pull["base"]["sha"])
     monkeypatch.setenv("GITHUB_TOKEN", "token")
     monkeypatch.setattr(gate, "read_pull", lambda *args: (pull, "develop", HEAD))
     monkeypatch.setattr(gate, "fetch_files", lambda *args: TWO_FILES)
@@ -723,6 +728,19 @@ def test_withdrawing_an_unread_retired_finding_only_clears_a_proven_comparison(
             max_do_not_ship=3,
         )
         assert step.kind == protocol.FIRST
+
+
+def test_withdrawal_on_a_lock_change_requires_fresh_promotion_proof(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    lock = cli.promotion.LOCK_PATH
+    diff = TWO_FILE_DIFF.replace(CHECKER, lock)
+    files = [{**item, "filename": lock if item["filename"] == CHECKER else item["filename"]} for item in TWO_FILES]
+    staged = {**DEFECT, "file": ".review-promotion/new/src/theseus_reviewer/cli.py"}
+    held = _record(diff, "SHIP_WITH_FIXES", head_sha=HEAD, open_defects=[staged], next_id=2)
+    _, plan, _ = _adjudication_plan(monkeypatch, tmp_path, _owner_comment(), held, files=files, diff=diff)
+    final, ruled = _finalized(plan)
+    assert final.state == "failure" and ruled["needs_full_review"] and not ruled["open_defects"]
 
 
 def test_a_direct_owner_withdrawal_settles_a_review_promotion_hold(

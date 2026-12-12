@@ -376,7 +376,7 @@ class Harness:
 
     def gate(self, pr: int, head_sha: str | None = None, *, pending_first: bool = False) -> Step:
         env = {**self.base_env(), "GITHUB_TOKEN": APP_TOKEN, "GH_TOKEN": APP_TOKEN}
-        args = [*PACKAGE, "gate", "--repo", SLUG, "--pr", str(pr), "--policy", POLICY, "--root", str(self.trusted)]
+        args = [*PACKAGE, "gate", "--repo", SLUG, "--pr", str(pr), "--policy", POLICY, "--root", str(self.repo)]
         if head_sha:
             args += ["--head-sha", head_sha]
         if pending_first:

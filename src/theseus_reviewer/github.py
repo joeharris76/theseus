@@ -69,16 +69,33 @@ def merge_base(repo: str, base: str, head: str) -> str | None:
 
 
 def tree_blobs(repo: str, sha: str) -> dict[str, tuple[str, str]] | None:
+    url = f"repos/{repo}/git/trees/"
     try:
-        data = get_json(f"repos/{repo}/git/trees/{sha}?recursive=1")
-    except (GitHubError, ValueError):
+        root = get_json(f"{url}{sha}?recursive=1")
+        if not root.get("truncated"):
+            entries = root.get("tree")
+            if not isinstance(entries, list):
+                return None
+            return {
+                entry["path"]: (entry["mode"], entry["sha"]) for entry in entries if entry["type"] in ("blob", "commit")
+            }
+        # A recursive listing can exceed GitHub's limit even though each directory fits.
+        pending = [("", sha)]
+        blobs = {}
+        while pending:
+            prefix, tree = pending.pop()
+            listing = get_json(url + tree)
+            if listing.get("truncated") or not isinstance(listing.get("tree"), list):
+                return None
+            for entry in listing["tree"]:
+                path = prefix + entry["path"]
+                if entry["type"] == "tree":
+                    pending.append((path + "/", entry["sha"]))
+                elif entry["type"] in ("blob", "commit"):
+                    blobs[path] = entry["mode"], entry["sha"]
+        return blobs
+    except (GitHubError, ValueError, KeyError, TypeError):
         return None
-    entries = data.get("tree")
-    if data.get("truncated") or not isinstance(entries, list):
-        return None
-    return {
-        entry["path"]: (entry["mode"], entry["sha"]) for entry in entries if entry.get("type") in ("blob", "commit")
-    }
 
 
 _THREADS_QUERY = """

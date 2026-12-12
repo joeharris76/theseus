@@ -23,7 +23,8 @@ def beta_root() -> Path:
 
 
 @pytest.fixture(autouse=True)
-def no_other_pull_requests_of_the_head(monkeypatch: pytest.MonkeyPatch) -> None:
+def gate_checkout_and_open_pull_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     from theseus_reviewer import gate
 
     monkeypatch.setattr(gate, "fetch_head_pulls", lambda *args: [])
+    monkeypatch.setattr(gate, "checkout_sha", lambda root: "e" * 40)

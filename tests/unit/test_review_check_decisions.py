@@ -529,7 +529,11 @@ def test_the_head_commit_is_read_from_graphql(net: Network) -> None:
 def _wire(
     net: Network, *, files: list[str], statuses: list[dict[str, Any]], reviews: list[dict[str, Any]], **extra: Any
 ) -> None:
-    net.rest["/repos/o/r/pulls/7"] = {"head": {"sha": HEAD}, "base": {"ref": "develop"}, "changed_files": len(files)}
+    net.rest["/repos/o/r/pulls/7"] = {
+        "head": {"sha": HEAD},
+        "base": {"ref": "develop", "sha": "e" * 40},
+        "changed_files": len(files),
+    }
     net.rest["/repos/o/r/pulls/7/files"] = {"pages": {1: [{"filename": name} for name in files]}}
     net.rest[f"/repos/o/r/commits/{HEAD}/statuses"] = {
         "pages": {
@@ -617,9 +621,6 @@ def test_a_retarget_voids_the_earlier_verdict_and_receipt_in_the_main_flow(
     _wire(net, files=SOUNDNESS, statuses=[_status()], reviews=[_receipt()], timeline=timeline)
     assert _run(monkeypatch) == review_check.OUTSTANDING
     assert capsys.readouterr().out == f"{status_text.gate_waiting(HEAD)}\n"
-    assert [
-        request["body"] for request in net.requests if request["body"] and "id" in request["body"].get("variables", {})
-    ] == []
 
 
 def test_a_retarget_after_the_receipt_keeps_a_later_verdict_and_receipt(

@@ -640,7 +640,7 @@ def _stub_main(
         raise AssertionError(path)
 
     monkeypatch.setenv("GITHUB_TOKEN", "token")
-    pull = {"head": {"sha": HEAD}, "base": {"ref": "develop"}, "changed_files": 1}
+    pull = {"head": {"sha": HEAD}, "base": {"ref": "develop", "sha": "e" * 40}, "changed_files": 1}
     monkeypatch.setattr(gate, "fetch_pull", lambda token, repo, pr: pull)
     monkeypatch.setattr(gate, "fetch_files", lambda token, repo, pr: [{"filename": files[0]}])
     monkeypatch.setattr(check, "_paginate", paginate)

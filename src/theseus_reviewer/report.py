@@ -328,6 +328,10 @@ def _record(
         "forced": bool(rules.get("forced", False)),
         "summary": summary if decision == protocol.DO_NOT_SHIP else "",
     }
+    prior = rules.get("previous") or {}
+    reviewed_base = prior.get("reviewed_base_sha") if carried else plan.get("base_sha")
+    if reviewed_base and (decision == protocol.SHIP_WITH_FIXES or derived_record):
+        record["reviewed_base_sha"] = reviewed_base
     if decision == protocol.DO_NOT_SHIP and plan.get("unread_merge_base"):
         record["rejected_merge_base"] = plan["unread_merge_base"]
     elif decision == protocol.SHIP_WITH_FIXES and plan.get("unread_merge_base"):

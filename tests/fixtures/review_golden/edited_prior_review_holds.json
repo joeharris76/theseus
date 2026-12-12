@@ -111,7 +111,7 @@
       {
         "context": "review-gate",
         "creator": "benchbox-review[bot]",
-        "description": "Waiting · not reviewed yet · see the review-verdict status · owner may post a stand-in",
+        "description": "a review was edited",
         "state": "failure",
         "target_url": "https://github.localhost/BenchBox-dev/BenchBox/actions/runs/<run>"
       }

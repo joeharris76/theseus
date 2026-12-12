@@ -31,6 +31,19 @@ def beta_trusted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
+def _beta_gate(harness: Harness, root: Path, pr: int, head: str):
+    changes = {}
+    for path in (root / ".github").iterdir():
+        relative = str(path.relative_to(root))
+        target = harness.repo / relative
+        data = path.read_bytes()
+        if not target.exists() or target.read_bytes() != data:
+            changes[relative] = data
+    if changes:
+        harness.write(changes, "select the second consumer policy")
+    return _gate(harness, harness.repo, pr, head)
+
+
 def _gate(harness: Harness, root: Path, pr: int, head: str):
     env = {**harness.base_env(), "GITHUB_TOKEN": APP_TOKEN, "GH_TOKEN": APP_TOKEN}
     args = [*harness_package(), "gate", "--repo", SLUG, "--pr", str(pr), "--policy", POLICY, "--root", str(root)]
@@ -64,7 +77,7 @@ def test_a_verdict_from_one_consumers_app_does_not_satisfy_the_other_consumers_g
     assert alpha.code == 0, alpha.stderr
     assert harness.github.gate_statuses(head)[-1]["state"] == "success"
 
-    beta = _gate(harness, beta_trusted, 41, head)
+    beta = _beta_gate(harness, beta_trusted, 41, head)
     assert beta.code == 3, beta.stderr
     refused = harness.github.gate_statuses(head)[-1]
     assert refused["state"] == "pending"
@@ -80,12 +93,12 @@ def test_a_standin_from_one_consumers_owner_is_rejected_by_the_other(harness: Ha
     assert alpha.code == 0, alpha.stderr
     assert harness.github.gate_statuses(head)[-1]["description"] == status_text.gate_pass_standin("joeharris76")
 
-    beta = _gate(harness, beta_trusted, 42, head)
+    beta = _beta_gate(harness, beta_trusted, 42, head)
     assert beta.code == 3, beta.stderr
     assert harness.github.gate_statuses(head)[-1]["description"] == status_text.gate_waiting(head)
 
     _comment(harness, 42, f"Stand-in review: APPROVE {head}", BETA_TOKEN)
-    accepted = _gate(harness, beta_trusted, 42, head)
+    accepted = _beta_gate(harness, beta_trusted, 42, head)
     assert accepted.code == 0, accepted.stderr
     assert harness.github.gate_statuses(head)[-1]["description"] == status_text.gate_pass_standin("beta-owner")
 
@@ -98,7 +111,7 @@ def test_a_consumer_gates_only_its_own_base_branch(harness: Harness, beta_truste
     head = harness.branch("feat/checker", {CHECKER: FIXED_CHECKER}, "guard None operands")
     harness.github.open_pull(43, "feat/checker")
 
-    ungated = _gate(harness, beta_trusted, 43, head)
+    ungated = _beta_gate(harness, beta_trusted, 43, head)
 
     assert ungated.code == 0, ungated.stderr
     assert "targets develop, not main" in ungated.stdout

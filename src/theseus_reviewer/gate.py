@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -135,6 +136,7 @@ class GateConfig:
     policy_path: str
     matchers: Matchers
     trusted_base: str
+    root: Path
 
     @property
     def binding(self) -> Binding:
@@ -152,7 +154,11 @@ def load_gate_config(policy_path: str, root: Path) -> GateConfig:
     try:
         policy = load_policy(root / policy_path)
         return GateConfig(
-            policy, policy_path, load_matchers(policy.consumer, root), bases.trusted_base(policy.consumer.primary_base)
+            policy,
+            policy_path,
+            load_matchers(policy.consumer, root),
+            bases.trusted_base(policy.consumer.primary_base),
+            root,
         )
     except Exception as exc:
         raise CheckError(f"cannot load the review policy {policy_path}: {exc}") from exc
@@ -192,6 +198,12 @@ def _rival_bases(token: str, repo: str, pr: int, base: str, head_sha: str) -> li
     )
 
 
+def checkout_sha(root: Path) -> str:
+    return subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "--verify", "HEAD^{commit}"], text=True
+    ).strip()
+
+
 def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, int, str]:
     pull, base, head_sha = read_pull(repo, pr, token)
     if not config.consumer.is_gated(base):
@@ -209,6 +221,9 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
                 f"{head_sha} is also an open pull request into {', '.join(rivals)}; "
                 f"{GATE_CONTEXT} is one status per head, so a head is gated for one base at a time"
             )
+        base_sha = pull["base"].get("sha")
+        if not base_sha or checkout_sha(config.root) != base_sha:
+            return head_sha, WAITING, "the gate policy checkout does not match the live base; a fresh gate is required"
         items = fetch_files(token, repo, pr)
         files = changed_paths(items)
         classifier = config.policy.classifier
@@ -223,29 +238,19 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
         needs_review = matcher(files) or any(
             derived.needs_full_read(path, config.policy.evidence.validated_additions) for path in files
         )
-        history = None
-
-        def review_history() -> protocol.History:
-            nonlocal history
-            if history is None:
-                own = [review for review in reviews if protocol.is_app_review(review, config.binding.bot_login)]
-                for review in own:
-                    if "last_edited_at" not in review:
-                        review["last_edited_at"], review["includes_created_edit"] = fetch_review_edit(
-                            token, review["node_id"]
-                        )
-                history = protocol.history(own, config.binding.bot_login)
-                if history.error:
-                    raise CheckError(history.error)
-            return history
-
+        own = [review for review in reviews if protocol.is_app_review(review, config.binding.bot_login)]
+        for review in own:
+            if "last_edited_at" not in review:
+                review["last_edited_at"], review["includes_created_edit"] = fetch_review_edit(token, review["node_id"])
+        found = protocol.history(own, config.binding.bot_login)
+        if found.error:
+            return head_sha, WAITING, found.error
+        if retired := protocol.unsettled_retired_findings(found.records):
+            return head_sha, WAITING, "retired source findings require owner withdrawal: " + ", ".join(retired)
+        if (found.latest or {}).get("needs_full_review"):
+            return head_sha, WAITING, "the owner withdrawal requires a fresh full review"
         if not needs_review:
-            found = review_history()
-            needs_review = bool(
-                derived.omissions(found.records).intersection(files)
-                or (found.latest or {}).get("needs_full_review")
-                or protocol.unsettled_retired_findings(found.records)
-            )
+            needs_review = bool(derived.omissions(found.records).intersection(files))
         bump = fetch_bump_refusals(
             token,
             repo,
@@ -283,7 +288,7 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
         )
 
         def check_reads(record: dict[str, Any]) -> str | None:
-            omitted = derived.omissions(review_history().records)
+            omitted = derived.omissions(found.records)
             paths = {
                 item["filename"]
                 for item in items
@@ -305,15 +310,17 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             scope = record["derived"]
             if record["base_ref"] != base:
                 return "the recorded review targeted another base branch"
-            evidence = parse_policy(
-                yaml.safe_load(fetch_text(token, repo, config.policy_path, pull["base"]["sha"]))
-            ).evidence
+            evidence = config.policy.evidence
             for entry in evidence.validated_additions:
                 if entry.name == scope["entry"] and entry.digest() == scope["digest"]:
                     return "validated additions require a gate on the immutable merge candidate, not the head"
             for entry in evidence.derived_paths:
                 if entry.name == scope["entry"] and entry.digest() == scope["digest"]:
-                    omitted = derived.omissions(review_history().records, scope["digest"])
+                    if record.get("reviewed_base_sha") != base_sha:
+                        return "the derived review did not cover the live base commit"
+                    if len(items) != pull["changed_files"] or set(files) != {entry.summary, *scope["paths"]}:
+                        return "the scoped receipt does not cover the live changed paths"
+                    omitted = derived.omissions(found.records, scope["digest"])
                     if any(
                         derived.needs_full_read(path, evidence.validated_additions, omitted) for path in scope["paths"]
                     ):

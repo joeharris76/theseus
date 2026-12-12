@@ -305,14 +305,14 @@ def size_stopped(
         if not measured_stop or measured_stop["head"] != head:
             continue
         cause, _, measured = measured_stop["key"].partition("+base-")
-        if cause in SIZE_KEYS and (
-            not retarget
-            or measured == base
-            or (
-                not measured
-                and (legacy_edit_at is None or (at := parse_time(post.get("at"))) is None or at >= legacy_edit_at)
-            )
-        ):
+        if cause not in SIZE_KEYS:
+            continue
+        if measured == base:
+            return True
+        if retarget and measured:
+            continue
+        at = parse_time(post.get("at"))
+        if legacy_edit_at is None or at is None or at >= legacy_edit_at:
             return True
     return False
 
