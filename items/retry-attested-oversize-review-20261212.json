@@ -4,6 +4,11 @@
     "Failed, missing, stale, fork, mixed, protected, genuine oversize and duplicate dispatch cannot falsely qualify or loop. Preserve ordinary full review and retry budgets.",
     "Merge to main, release next normal patch under release policy, record tests, SHA, tag and verified wheel digest for BenchBox adoption."
   ],
+  "acceptance_met": [
+    "Prove both CI-first and review-first including persisted retry state through plan, guard and final post. Current successful trusted attestation yields scoped verdict.",
+    "Failed, missing, stale, fork, mixed, protected, genuine oversize and duplicate dispatch cannot falsely qualify or loop. Preserve ordinary full review and retry budgets."
+  ],
+  "context": "PR https://github.com/joeharris76/theseus/pull/174 ready for review at 5feead7f19dbea441d5e596dafdd3633451514b1. Ruff check and format clean; 473 focused tests passed in test_evidence_scenarios, test_cli_plan, test_validated_additions and test_retry. Workflow tests cover both orderings, failed guard and persisted attempt, scoped oversize, duplicate dispatch, scoped verdict and gate. Awaiting reviewed merge and release; no tag or published wheel yet.",
   "decisions": [
     {
       "actor": "SeedReviewRecovery",
@@ -40,6 +45,14 @@
       "generation": "e4a531719181460f8c01c044d20a0702",
       "op": "take",
       "op_id": "08de33ebfc2a4718a276bb1fcb395a08",
+      "session_id": "1b23b13a522f43018afb69e0fb53504b"
+    },
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T15:20:44Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "7c56d3de6ba842efa9f37714dda163bd",
       "session_id": "1b23b13a522f43018afb69e0fb53504b"
     }
   ]
