@@ -296,6 +296,15 @@
       "op": "update",
       "op_id": "665485ae0db44fd5809cf41fe9b81f7d",
       "session_id": "66e5ca096b9045d18ff0c563e6354e95"
+    },
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T22:10:39Z",
+      "client": "omp-coding-agent",
+      "generation": "b4a0866634684323ad1e92569a0e6f46",
+      "op": "release",
+      "op_id": "47f8911c84a146cfbb50f719851f42ef",
+      "session_id": "66e5ca096b9045d18ff0c563e6354e95"
     }
   ]
 }
