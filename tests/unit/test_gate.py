@@ -361,8 +361,54 @@ def test_exempt_only_retarget_cannot_clear_a_previously_omitted_file(monkeypatch
     monkeypatch.setattr(
         gate, "fetch_statuses", lambda *_: [_success_status(description=status_text.EXEMPT_SUCCESS_DESCRIPTION)]
     )
-    monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [_receipt(body=_receipt_body(derived=scope))])
+    monkeypatch.setattr(
+        gate, "fetch_reviews", lambda *_: [_receipt(id=1, body=_receipt_body(derived=scope)), _receipt(id=2)]
+    )
     assert gate.evaluate("o/r", 7, "token", CONFIG)[1:] == (gate.WAITING, status_text.GATE_EXEMPT_STALE)
+
+
+@pytest.mark.parametrize("binding", ["absent", "stale", "current"])
+def test_a_returning_omission_requires_coverage_on_the_current_comparison(
+    monkeypatch: pytest.MonkeyPatch, binding: str
+) -> None:
+    path = "docs/results.json"
+    scope = {"entry": "old-results", "digest": "c" * 64, "paths": [path]}
+    base = "c" * 40
+    stamp = (
+        {}
+        if binding == "absent"
+        else {"full_read": gate.derived.read_binding(base if binding == "current" else OTHER_HEAD, HEAD, [path])}
+    )
+    _stub_unreadable_pull(monkeypatch, 0)
+    monkeypatch.setattr(gate, "fetch_pull", lambda *_: {**_test_pull(), "base": {"ref": "develop", "sha": base}})
+    monkeypatch.setattr(gate, "fetch_files", lambda *_: [{"filename": path}])
+    monkeypatch.setattr(gate, "fetch_statuses", lambda *_: [_success_status()])
+    monkeypatch.setattr(
+        gate,
+        "fetch_reviews",
+        lambda *_: [
+            _receipt(id=1, body=_receipt_body(derived=scope)),
+            _receipt(id=2, body=_receipt_body(coverage=1, **stamp)),
+        ],
+    )
+    _, status, _ = gate.evaluate("o/r", 7, "token", CONFIG)
+    assert status == (gate.PASS if binding == "current" else gate.WAITING)
+
+
+@pytest.mark.parametrize("current", [True, False])
+def test_adjudicated_clearance_is_bound_to_the_live_target_and_base(current: bool) -> None:
+    base = "c" * 40
+    receipt = _receipt(body=_receipt_body(adjudicated=[{"id": "D1", "action": "WITHDRAW"}], ruling_base_sha=base))
+    status, _ = review_check.decide(
+        HEAD,
+        SOUNDNESS_FILES,
+        [_success_status()],
+        _matcher(),
+        binding=BINDING,
+        reviews=[receipt],
+        comparison=("develop", base if current else OTHER_HEAD),
+    )
+    assert status == (gate.PASS if current else gate.WAITING)
 
 
 def test_standin_with_extra_text_waits() -> None:

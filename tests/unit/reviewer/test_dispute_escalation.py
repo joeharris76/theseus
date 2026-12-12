@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from theseus_reviewer import adjudication, protocol, report, status_text
+from theseus_reviewer import adjudication, cli, protocol, report, status_text
 from theseus_reviewer.policy import Policy
 from theseus_reviewer.retry import State
 
@@ -292,6 +292,12 @@ def _finalized(plan: dict[str, Any]) -> tuple[report.Final, dict[str, Any]]:
     record = protocol.decode_marker(final.review["body"])
     assert record is not None
     return final, record
+
+
+def test_publish_guard_skips_a_ruling_when_the_target_moves(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _, plan, fake = _adjudication_plan(monkeypatch, tmp_path, _owner_comment())
+    fake.pull["base"] = {"ref": plan["base_ref"], "sha": "f" * 40}
+    assert cli.guard_decision(plan) == (0, True)
 
 
 def test_a_withdrawal_stops_the_finding_blocking(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -689,6 +695,34 @@ def test_a_withdrawal_from_the_author_or_an_edited_comment_changes_nothing(
 ) -> None:
     values, plan, _ = _adjudication_plan(monkeypatch, tmp_path, comment, _reraised_on_head_b())
     assert values["decision"] == "skip" and values["post"] == "false" and plan["protocol"] is None
+
+
+@pytest.mark.parametrize("bound", [False, True])
+def test_withdrawing_an_unread_retired_finding_only_clears_a_proven_comparison(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bound: bool
+) -> None:
+    staged = {**DEFECT, "file": ".review-promotion/new/src/theseus_reviewer/cli.py"}
+    held = _escalated_head(open_defects=[staged], patch_digest=protocol.UNREAD_DIGEST + HEAD)
+    if bound:
+        from .test_cli_plan import MERGE_BASE
+
+        held["unread_merge_base"] = MERGE_BASE
+    _, plan, _ = _adjudication_plan(monkeypatch, tmp_path, _owner_comment(), held)
+    final, ruled = _finalized(plan)
+    assert protocol.unsettled_retired_findings([held, ruled]) == []
+    assert final.state == ("success" if bound else "failure")
+    if not bound:
+        step = protocol.plan_round(
+            protocol.History([held, ruled]),
+            head_sha=HEAD,
+            base_ref=held["base_ref"],
+            digest="e" * 32,
+            patches={},
+            paths=[],
+            strike_count=0,
+            max_do_not_ship=3,
+        )
+        assert step.kind == protocol.FIRST
 
 
 def test_a_direct_owner_withdrawal_settles_a_review_promotion_hold(

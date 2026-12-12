@@ -248,10 +248,25 @@ class ValidatedEntry:
         return path.endswith(".json") and any(glob_match(path, pattern) for pattern in self.added)
 
 
-def needs_full_read(path: str, entries: Sequence[ValidatedEntry], recorded: Mapping[str, Any] | None = None) -> bool:
-    return bool(recorded and path in recorded["paths"]) or any(
+def omissions(records: Iterable[Mapping[str, Any]], except_digest: str | None = None) -> set[str]:
+    return {
+        path
+        for record in records
+        if (scope := record.get("derived")) and scope["digest"] != except_digest
+        for path in scope["paths"]
+    }
+
+
+def needs_full_read(
+    path: str, entries: Sequence[ValidatedEntry], omitted: set[str] | frozenset[str] = frozenset()
+) -> bool:
+    return path in omitted or any(
         entry.is_added_data(path) or path in entry.derived or path in entry.reviewed for entry in entries
     )
+
+
+def read_binding(base: str, head: str, paths: Iterable[str]) -> str:
+    return hashlib.sha256(json.dumps([base, head, sorted(paths)], separators=(",", ":")).encode()).hexdigest()
 
 
 @dataclass(frozen=True)

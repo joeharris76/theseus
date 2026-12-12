@@ -301,6 +301,8 @@ def decide(
     promotion_refusals: Iterable[str] = (),
     is_promotion: bool = False,
     check_scope: Callable[[dict[str, Any]], str | None] | None = None,
+    comparison: tuple[str, str | None] | None = None,
+    check_reads: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> tuple[int, str]:
     refused = list(bump_refusals)
     if refused:
@@ -355,11 +357,25 @@ def decide(
                 from .protocol import decode_marker
 
                 record = decode_marker(receipt["body"])
+                if (
+                    record.get("adjudicated")
+                    and comparison is not None
+                    and (not comparison[1] or comparison != (record["base_ref"], record.get("ruling_base_sha")))
+                ):
+                    if standin is not None:
+                        return PASS, status_text.gate_pass_standin(standin.get("login"))
+                    return WAITING, "the owner ruling did not cover the current base; a full review is needed"
                 if record.get("derived") is not None:
                     if standin is not None:
                         return PASS, status_text.gate_pass_standin(standin.get("login"))
                     refusal = check_scope(record) if check_scope else "no policy for the recorded review scope"
                     if refusal:
+                        return WAITING, status_text.gate_refusals("review evidence refused", [refusal])
+                elif check_reads:
+                    refusal = check_reads(record)
+                    if refusal:
+                        if standin is not None:
+                            return PASS, status_text.gate_pass_standin(standin.get("login"))
                         return WAITING, status_text.gate_refusals("review evidence refused", [refusal])
                 return PASS, status_text.GATE_PASS_VERDICT
             if standin is None:

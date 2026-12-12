@@ -330,18 +330,30 @@ def _record(
     }
     if decision == protocol.DO_NOT_SHIP and plan.get("unread_merge_base"):
         record["rejected_merge_base"] = plan["unread_merge_base"]
+    elif decision == protocol.SHIP_WITH_FIXES and plan.get("unread_merge_base"):
+        record["unread_merge_base"] = plan["unread_merge_base"]
     if escalated:
         record["escalated"] = list(escalated)
     if disputed:
         record["disputed"] = list(disputed)
     if adjudicated:
         record["adjudicated"] = [dict(item) for item in adjudicated]
+        previous = rules.get("previous") or {}
+        ruling_base = plan.get("base_sha") if plan.get("adjudication") else previous.get("ruling_base_sha")
+        if ruling_base:
+            record["ruling_base_sha"] = ruling_base
+        if plan.get("needs_full_review"):
+            record["needs_full_review"] = True
     if rules.get("step_back") and kind in (protocol.FIRST, protocol.FOLLOW_UP):
         record["step_back"] = 1
     if advisory:
         record["advisory"] = [dict(item) for item in advisory[: protocol.ADVISORY_RECORD_LIMIT]]
     if coverage and decision in (protocol.SHIP, protocol.SHIP_WITH_FIXES):
         record["coverage"] = int(coverage)
+        if not derived_record:
+            read = (rules.get("previous") or {}).get("full_read") if carried else plan.get("full_read")
+            if read:
+                record["full_read"] = read
     if plan.get("promotion") and decision == protocol.SHIP and not open_defects:
         record["promotion"] = dict(plan["promotion"])
     if derived_record is not None:
@@ -1173,7 +1185,8 @@ def adjudicated(plan: Mapping[str, Any]) -> Final:
         for item in protocol.unique_defects(previous["open_defects"])
         if not (action == adjudication.WITHDRAW and item["id"] == defect_id)
     ]
-    decision = previous["decision"] if open_defects else protocol.SHIP
+    refresh = bool(plan.get("needs_full_review"))
+    decision = previous["decision"] if open_defects or refresh else protocol.SHIP
     outcome = SUCCESS if decision == protocol.SHIP else FAILURE
     label = protocol.LABELS[decision]
     escalated = [item for item in previous.get("escalated", ()) if item != defect_id]
@@ -1184,6 +1197,8 @@ def adjudicated(plan: Mapping[str, Any]) -> Final:
         if action == adjudication.WITHDRAW
         else "The finding stands and its dispute is closed; push a fix to clear it."
     )
+    if refresh:
+        effect += " This withdrawal is not a clearance. Request a full review of the current comparison."
     reason = layout.neutralize_inline(sanitize(ruling["reason"], adjudication.REASON_LIMIT))
     attested = _attestation(plan, previous)
     lines = [
@@ -1210,7 +1225,7 @@ def adjudicated(plan: Mapping[str, Any]) -> Final:
                 next_id=int(previous["next_id"]),
                 strikes_after=int(previous["strikes_after"]),
                 carried=True,
-                coverage=bool(previous.get("coverage")),
+                coverage=not refresh and bool(previous.get("coverage")),
                 escalated=escalated,
                 adjudicated=settled,
                 derived_record=previous.get("derived"),

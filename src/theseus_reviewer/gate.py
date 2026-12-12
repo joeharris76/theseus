@@ -223,18 +223,29 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
         needs_review = matcher(files) or any(
             derived.needs_full_read(path, config.policy.evidence.validated_additions) for path in files
         )
+        history = None
+
+        def review_history() -> protocol.History:
+            nonlocal history
+            if history is None:
+                own = [review for review in reviews if protocol.is_app_review(review, config.binding.bot_login)]
+                for review in own:
+                    if "last_edited_at" not in review:
+                        review["last_edited_at"], review["includes_created_edit"] = fetch_review_edit(
+                            token, review["node_id"]
+                        )
+                history = protocol.history(own, config.binding.bot_login)
+                if history.error:
+                    raise CheckError(history.error)
+            return history
+
         if not needs_review:
-            own = [review for review in reviews if protocol.is_app_review(review, config.binding.bot_login)]
-            for review in own:
-                if "last_edited_at" not in review:
-                    review["last_edited_at"], review["includes_created_edit"] = fetch_review_edit(
-                        token, review["node_id"]
-                    )
-            history = protocol.history(own, config.binding.bot_login)
-            if history.error:
-                raise CheckError(history.error)
-            scope = (history.latest or {}).get("derived")
-            needs_review = bool(scope and any(derived.needs_full_read(path, (), scope) for path in files))
+            found = review_history()
+            needs_review = bool(
+                derived.omissions(found.records).intersection(files)
+                or (found.latest or {}).get("needs_full_review")
+                or protocol.unsettled_retired_findings(found.records)
+            )
         bump = fetch_bump_refusals(
             token,
             repo,
@@ -271,6 +282,25 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             comments=comments,
         )
 
+        def check_reads(record: dict[str, Any]) -> str | None:
+            omitted = derived.omissions(review_history().records)
+            paths = {
+                item["filename"]
+                for item in items
+                if any(
+                    derived.needs_full_read(path, config.policy.evidence.validated_additions, omitted)
+                    for path in (item.get("previous_filename"), item["filename"])
+                    if path
+                )
+            }
+            if paths and (
+                record["base_ref"] != base
+                or not pull["base"].get("sha")
+                or record.get("full_read") != derived.read_binding(pull["base"]["sha"], head_sha, paths)
+            ):
+                return "no full review of the required paths on this comparison"
+            return None
+
         def check_scope(record: dict[str, Any]) -> str | None:
             scope = record["derived"]
             if record["base_ref"] != base:
@@ -283,6 +313,11 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
                     return "validated additions require a gate on the immutable merge candidate, not the head"
             for entry in evidence.derived_paths:
                 if entry.name == scope["entry"] and entry.digest() == scope["digest"]:
+                    omitted = derived.omissions(review_history().records, scope["digest"])
+                    if any(
+                        derived.needs_full_read(path, evidence.validated_additions, omitted) for path in scope["paths"]
+                    ):
+                        return "the scoped receipt omitted a required full read"
                     return None
             return "recorded entry no longer matches the base policy"
 
@@ -299,6 +334,8 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             promotion_refusals=promo,
             is_promotion=is_promotion,
             check_scope=check_scope,
+            comparison=(base, pull["base"].get("sha")),
+            check_reads=check_reads,
         )
     except Exception as exc:
         raise EvaluationFailed(head_sha, exc) from exc

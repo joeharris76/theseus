@@ -101,6 +101,10 @@ OPTIONAL_RECORD_KEYS = frozenset(
     {
         "patch_map",
         "rejected_merge_base",
+        "unread_merge_base",
+        "ruling_base_sha",
+        "full_read",
+        "needs_full_review",
         "forced",
         "run_uuid",
         "escalated",
@@ -352,6 +356,34 @@ def _valid_record(record: Any) -> bool:
         and isinstance(record["carried"], bool)
         and ("forced" not in record or isinstance(record["forced"], bool))
         and _valid_escalation(record)
+        and (
+            "full_read" not in record
+            or (
+                record.get("coverage")
+                and not record.get("derived")
+                and re.fullmatch("[0-9a-f]{64}", str(record["full_read"])) is not None
+            )
+        )
+        and (
+            "ruling_base_sha" not in record
+            or (record.get("adjudicated") and re.fullmatch("[0-9a-f]{40}", str(record["ruling_base_sha"])) is not None)
+        )
+        and (
+            "unread_merge_base" not in record
+            or (
+                record["patch_digest"] == UNREAD_DIGEST + record["head_sha"]
+                and re.fullmatch("[0-9a-f]{40}", str(record["unread_merge_base"])) is not None
+            )
+        )
+        and (
+            "needs_full_review" not in record
+            or (
+                record["needs_full_review"] is True
+                and record["decision"] == SHIP_WITH_FIXES
+                and record["carried"]
+                and record.get("adjudicated")
+            )
+        )
         and ("run_uuid" not in record or re.fullmatch(r"[0-9a-f]{32}|[0-9]+", str(record["run_uuid"])) is not None)
         and isinstance(record["open_defects"], list)
         and all(_valid_defect(item) for item in record["open_defects"])
@@ -615,6 +647,7 @@ def plan_round(
     derived_digest: str | None = None,
     base_sha: str | None = None,
     distinct_rejected_patch: bool = False,
+    full_read: str | None = None,
 ) -> Round:
     latest = found.latest
     recorded = latest.get("derived") if latest is not None else None
@@ -626,6 +659,43 @@ def plan_round(
         return Round(REFUSAL, f"{strike_count} DO NOT SHIP decisions on this pull request", cycle, 0, latest)
     if latest is None:
         return Round(FIRST, "first review of this pull request")
+    if latest["decision"] == SHIP and full_read and full_read != latest.get("full_read"):
+        if derived_bound and latest["head_sha"] != head_sha:
+            return Round(
+                FOLLOW_UP,
+                "read the previously omitted files on the new head",
+                latest["cycle"],
+                latest["round"] + 1,
+                latest,
+                frozenset(paths),
+                step_back=True,
+            )
+        return Round(
+            FIRST,
+            "the earlier clearance does not prove the required reads on this comparison",
+            latest["cycle"] + 1,
+            1,
+            latest,
+        )
+    if latest.get("needs_full_review"):
+        if latest.get("open_defects"):
+            return Round(
+                FOLLOW_UP,
+                "review the comparison in full after a non-clearing withdrawal",
+                latest["cycle"],
+                latest["round"] + 1,
+                latest,
+                frozenset(paths),
+                step_back=True,
+            )
+        return Round(FIRST, "the withdrawal did not review this comparison", latest["cycle"] + 1, 1, latest)
+    if (
+        latest["decision"] == SHIP
+        and latest.get("adjudicated")
+        and base_sha
+        and (latest["base_ref"] != base_ref or latest.get("ruling_base_sha") != base_sha)
+    ):
+        return Round(FIRST, "the owner ruling does not cover this base", latest["cycle"] + 1, 1, latest)
     changed_base = latest["base_ref"] != base_ref or (
         recorded is not None and recorded.get("base_sha") is not None and recorded["base_sha"] != base_sha
     )

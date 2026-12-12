@@ -410,8 +410,13 @@ class LocalEnvironment:
             plan["history"] = "local"
             found = findings.history_of(record)
         prior_scope = (found.latest or {}).get("derived")
-        if not scope.soundness and not any(
-            derived.needs_full_read(path, policy.evidence.validated_additions, prior_scope)
+        omitted = derived.omissions(found.records)
+        if not (
+            scope.soundness
+            or (found.latest or {}).get("needs_full_review")
+            or protocol.unsettled_retired_findings(found.records)
+        ) and not any(
+            derived.needs_full_read(path, policy.evidence.validated_additions, omitted)
             for item in files
             for path in item.paths
         ):

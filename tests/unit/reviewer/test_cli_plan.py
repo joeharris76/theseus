@@ -2121,6 +2121,7 @@ def test_lost_size_state_is_bound_to_the_measured_comparison(
         {
             "user": {"login": f"{policy.bot_login}[bot]", "type": "Bot"},
             "body": cli.unavailable.marker(HEAD, [cli.unavailable.TOO_LARGE], size_base=measured),
+            "created_at": _due_state().updated_at.isoformat(),
         }
     ]
     edited = {
@@ -2129,8 +2130,12 @@ def test_lost_size_state_is_bound_to_the_measured_comparison(
         "changes": {"base": {"ref": {"from": "release"}, "sha": {"from": OTHER_HEAD}}},
     }
     if measured is None:
-        fake.state = replace(_due_state(), pending_cause=cli.retry.OVERSIZE, base_ref="release", base_sha=None)
-    edited["pull_request"] = {**fake.pull, "base": {**fake.pull["base"], "sha": OLD_HEAD}}
+        fake.state = State.from_json(replace(_due_state(), pending_cause=cli.retry.OVERSIZE).to_json())
+    edited["pull_request"] = {
+        **fake.pull,
+        "updated_at": datetime.now(UTC).isoformat(),
+        "base": {**fake.pull["base"], "sha": OLD_HEAD},
+    }
     _, _, plan = _plan(monkeypatch, tmp_path, fake, event=edited)
     assert plan["decision"] == expected
     if expected == "review":
@@ -2138,8 +2143,9 @@ def test_lost_size_state_is_bound_to_the_measured_comparison(
 
 
 @pytest.mark.parametrize("prior", [True, False])
+@pytest.mark.parametrize("status", ["added", "removed"])
 def test_exempt_only_payload_requires_a_full_read(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, prior: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, prior: bool, status: str
 ) -> None:
     path = "docs/results.json"
     payload = DIFF.replace(CHECKER, path)
@@ -2155,12 +2161,25 @@ def test_exempt_only_payload_requires_a_full_read(
             "base_sha": OTHER_HEAD,
         },
     )
-    fake = _fake(*([_review(record)] if prior else []), files=[{"filename": path, "status": "added"}], diff=payload)
+    earlier = [_review(record), _review(_record(DIFF, "SHIP", base_ref="release"), id=2)] if prior else []
+    if status == "removed":
+        payload = f"diff --git a/{path} b/{path}\ndeleted file mode 100644\n--- a/{path}\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n"
+    fake = _fake(*earlier, files=[{"filename": path, "status": status}], diff=payload)
     evidence = replace(policy.evidence, validated_additions=() if prior else (entry,), exempt_paths=("docs/**",))
     monkeypatch.setattr(cli, "load_policy", lambda _: replace(policy, evidence=evidence))
     _, _, plan = _plan(monkeypatch, tmp_path, fake)
     assert plan["decision"] == "review" and plan["scope"] == "full"
     assert plan["evidence_files"] == plan["evidence_protected_files"] == [path]
+    assert plan["full_read"] == derived.read_binding(BASE, HEAD, [path])
+
+
+def test_reverting_one_previously_changed_file_proves_rework_of_a_legacy_rejection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rejected = _record("", "DO_NOT_SHIP", paths=[CHECKER, CAPTURE])
+    fake = _fake(_review(rejected), files=[TWO_FILES[0]], diff=DIFF)
+    _, _, plan = _plan(monkeypatch, tmp_path, fake)
+    assert plan["decision"] == "review" and plan["protocol"]["strikes"] == 1
 
 
 def test_unread_findings_on_a_retarget_require_a_full_review_including_changed_prose(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from . import absence, capacity, protocol, providers, recovery, retry, selection
@@ -288,7 +289,12 @@ def previous_key(posts: Sequence[Mapping[str, Any]], head: str, bot_login: str) 
 
 
 def size_stopped(
-    posts: Sequence[Mapping[str, Any]], head: str, bot_login: str, base: str, retarget: bool, legacy_retarget: bool
+    posts: Sequence[Mapping[str, Any]],
+    head: str,
+    bot_login: str,
+    base: str,
+    retarget: bool,
+    legacy_edit_at: datetime | None,
 ) -> bool:
     for post in posts:
         if not _bot_post(post, bot_login):
@@ -299,7 +305,14 @@ def size_stopped(
         if not measured_stop or measured_stop["head"] != head:
             continue
         cause, _, measured = measured_stop["key"].partition("+base-")
-        if cause in SIZE_KEYS and (not retarget or measured == base or (not measured and not legacy_retarget)):
+        if cause in SIZE_KEYS and (
+            not retarget
+            or measured == base
+            or (
+                not measured
+                and (legacy_edit_at is None or (at := parse_time(post.get("at"))) is None or at >= legacy_edit_at)
+            )
+        ):
             return True
     return False
 
