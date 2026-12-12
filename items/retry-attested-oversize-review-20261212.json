@@ -120,6 +120,15 @@
       "op": "update",
       "op_id": "72abae71f8b64d3a9e812baf55398548",
       "session_id": "b54bd700bfb747a284be62a1887f65b5"
+    },
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T17:15:58Z",
+      "client": "omp-coding-agent",
+      "generation": "3ae4e54aa5fc41cc9afdf8e78c6036bb",
+      "op": "release",
+      "op_id": "67765cb1a3e946c9951256803c8e3e6c",
+      "session_id": "b54bd700bfb747a284be62a1887f65b5"
     }
   ]
 }
