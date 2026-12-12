@@ -8,7 +8,7 @@
     "Prove both CI-first and review-first including persisted retry state through plan, guard and final post. Current successful trusted attestation yields scoped verdict.",
     "Failed, missing, stale, fork, mixed, protected, genuine oversize and duplicate dispatch cannot falsely qualify or loop. Preserve ordinary full review and retry budgets."
   ],
-  "context": "PR https://github.com/joeharris76/theseus/pull/174 ready for review at 5feead7f19dbea441d5e596dafdd3633451514b1. Ruff check and format clean; 473 focused tests passed in test_evidence_scenarios, test_cli_plan, test_validated_additions and test_retry. Workflow tests cover both orderings, failed guard and persisted attempt, scoped oversize, duplicate dispatch, scoped verdict and gate. Awaiting reviewed merge and release; no tag or published wheel yet.\n\nPublication stopped at the exact-head approval gate: https://github.com/joeharris76/theseus/pull/174#pullrequestreview-6313655594 returned SHIP WITH FIXES (D1–D9), not SHIP. Both review-verdict and review-gate failed. The focused test evidence is not release approval. No independent SHIP, merge, tag, or release asset. Resume at the review threads on 5feead7f19dbea441d5e596dafdd3633451514b1.",
+  "context": "PR https://github.com/joeharris76/theseus/pull/174 ready for review at 5feead7f19dbea441d5e596dafdd3633451514b1. Ruff check and format clean; 473 focused tests passed in test_evidence_scenarios, test_cli_plan, test_validated_additions and test_retry. Workflow tests cover both orderings, failed guard and persisted attempt, scoped oversize, duplicate dispatch, scoped verdict and gate. Awaiting reviewed merge and release; no tag or published wheel yet.\n\nPublication stopped at the exact-head approval gate: https://github.com/joeharris76/theseus/pull/174#pullrequestreview-6313655594 returned SHIP WITH FIXES (D1–D9), not SHIP. Both review-verdict and review-gate failed. The focused test evidence is not release approval. No independent SHIP, merge, tag, or release asset. Resume at the review threads on 5feead7f19dbea441d5e596dafdd3633451514b1.\n\nHosted CI https://github.com/joeharris76/theseus/actions/runs/48990683375 failed on Python 3.11 and 3.13: test_every_absence_kind_and_pending_cause_has_a_reason is missing the scoped-oversize mapping (D4). Each reported 1 failed, 6133 passed, 5 skipped. Windows bootstrap and installed-wheel smoke passed. No release published.",
   "decisions": [
     {
       "actor": "SeedReviewRecovery",
@@ -70,6 +70,14 @@
       "generation": "e4a531719181460f8c01c044d20a0702",
       "op": "release",
       "op_id": "df731d22164640a188a83b17b43f4ede",
+      "session_id": "1b23b13a522f43018afb69e0fb53504b"
+    },
+    {
+      "actor": "SeedReviewRecovery",
+      "at": "2026-12-12T15:53:34Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "58998c12381046fbaf948fa08dcc21c3",
       "session_id": "1b23b13a522f43018afb69e0fb53504b"
     }
   ]
