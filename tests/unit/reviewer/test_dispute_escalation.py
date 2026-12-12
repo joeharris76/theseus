@@ -278,6 +278,14 @@ def test_an_owner_adjudication_is_redecided_without_a_reviewer_attempt(
     assert plan["chain"] == [] and plan["manual"] is False
 
 
+@pytest.mark.parametrize("change", [{"base_ref": "another-base"}, {"patch_digest": "e" * 32}])
+def test_an_owner_ruling_cannot_be_applied_to_a_different_comparison(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, change: dict
+) -> None:
+    _, plan, _ = _adjudication_plan(monkeypatch, tmp_path, _owner_comment(), record=_escalated_head(**change))
+    assert plan["decision"] == "hold" and "adjudication" not in plan
+
+
 def _finalized(plan: dict[str, Any]) -> tuple[report.Final, dict[str, Any]]:
     final = report.adjudicated({**plan, "findings_delivery": "review"})
     assert final.review is not None

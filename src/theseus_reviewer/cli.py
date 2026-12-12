@@ -511,11 +511,17 @@ def _ruling(
     return ruling, ""
 
 
-def _plan_adjudication(out_dir: Path, plan: dict[str, Any], policy: Policy, event: Mapping[str, Any]) -> int:
+def _plan_adjudication(
+    out_dir: Path,
+    plan: dict[str, Any],
+    policy: Policy,
+    event: Mapping[str, Any],
+    files: list[ChangedFile],
+    found: protocol.History,
+) -> int:
     repo, pr = plan["repo"], plan["pr"]
     try:
         comment = github.get_json(f"repos/{repo}/issues/comments/{int((event.get('comment') or {}).get('id'))}")
-        found = _plan_history(repo, pr, policy.bot_login)
         previous = github.latest_state(repo, pr, plan["base_ref"])
     except edits.EditStateError as exc:
         print(f"review-verdict: error: {exc}", file=sys.stderr)
@@ -527,6 +533,22 @@ def _plan_adjudication(out_dir: Path, plan: dict[str, Any], policy: Policy, even
     latest = found.latest
     if ruling is None or latest is None:
         plan["decision_reason"] = problem
+        return _finish_plan(out_dir, plan)
+    reviewed = next(
+        (record for record in reversed(found.records) if record["cycle"] == latest["cycle"] and not record["carried"]),
+        None,
+    )
+    base = github.merge_base(repo, plan["base_sha"], plan["head_sha"])
+    states = _file_states(plan, files, base) if base else None
+    if (
+        reviewed is None
+        or reviewed["base_ref"] != plan["base_ref"]
+        or reviewed["patch_digest"] != latest["patch_digest"]
+        or latest["base_ref"] != plan["base_ref"]
+        or states is None
+        or protocol.patch_digest(protocol.fingerprints(states)) != latest["patch_digest"]
+    ):
+        plan.update({"decision": HOLD, "decision_reason": "the ruling does not cover the current comparison"})
         return _finish_plan(out_dir, plan)
     return adjudicate_round(out_dir, plan, policy, found, ruling, previous)
 
@@ -761,6 +783,7 @@ def _initial_scope_stop(
     same_repo: bool,
     matchers: Matchers,
     maintainer_requested: bool,
+    recorded: Mapping[str, Any] | None,
 ) -> tuple[set[str] | None, bool]:
     scope = soundness_scope(files, policy.classifier, matchers)
     if len(files) < int(pull.get("changed_files") or 0):
@@ -772,7 +795,18 @@ def _initial_scope_stop(
     plan["scope_paths"] = list(scope.paths)
     plan["gate_paths"] = list(scope.gate_paths)
     plan["scope_reasons"] = list(scope.reasons)
-    if not scope.soundness:
+    required = {
+        item.path
+        for item in files
+        if any(derived.needs_full_read(path, policy.evidence.validated_additions, recorded) for path in item.paths)
+    }
+    if required:
+        plan["scope_paths"] = sorted(set(scope.paths) | required)
+        plan["scope_reasons"] = [
+            "changed paths require full review under the evidence policy",
+            *(scope.reasons if scope.soundness else ()),
+        ]
+    if not scope.soundness and not required:
         plan["decision"] = SUCCESS
         plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
         return None, True
@@ -780,7 +814,7 @@ def _initial_scope_stop(
         plan["decision"] = FORK
         plan["decision_reason"] = "fork: owner review"
         return None, True
-    return set(scope.paths), False
+    return set(scope.paths) | required, False
 
 
 def command_plan(args: argparse.Namespace) -> int:
@@ -817,12 +851,26 @@ def command_plan(args: argparse.Namespace) -> int:
         plan["decision_reason"] = "the comment is not a review command"
         return _finish_plan(out_dir, plan)
     same_repo = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() == repo.casefold()
+    try:
+        found = _plan_history(repo, pr, policy.bot_login)
+    except edits.EditStateError as exc:
+        print(f"review-verdict: error: {exc}", file=sys.stderr)
+        return 2
     in_scope_initial, stopped = _initial_scope_stop(
-        plan, pull, files, policy, same_repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
+        plan,
+        pull,
+        files,
+        policy,
+        same_repo,
+        matchers,
+        _maintainer_requested(event_name, event, plan["head_sha"]),
+        (found.latest or {}).get("derived"),
     )
     if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
         plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})
     if stopped or in_scope_initial is None:
+        if plan["decision"] == SUCCESS and found.error is not None:
+            plan.update({"decision": HOLD, "decision_reason": found.error})
         return _finish_plan(out_dir, plan)
     manual = event_name in ("issue_comment", "workflow_dispatch")
     action = event.get("action", "")
@@ -836,7 +884,7 @@ def command_plan(args: argparse.Namespace) -> int:
         and event_inputs.get("reason") == sweep.STATELESS_RETRY_REASON
     )
     if _is_adjudication(event_name, event):
-        return _plan_adjudication(out_dir, plan, policy, event)
+        return _plan_adjudication(out_dir, plan, policy, event, files, found)
     try:
         previous = github.latest_state(repo, pr, plan["base_ref"])
     except (github.GitHubError, KeyError, ValueError) as exc:
@@ -865,7 +913,6 @@ def command_plan(args: argparse.Namespace) -> int:
         and old_base != plan["base_ref"]
         and (event_pull.get("head") or {}).get("sha") == plan["head_sha"]
         and (event_pull.get("base") or {}).get("ref") == plan["base_ref"]
-        and (event_pull.get("base") or {}).get("sha") == plan["base_sha"]
         and os.environ.get("GITHUB_RUN_ATTEMPT", "1") == "1"
     )
     if size_subject and (
@@ -890,7 +937,10 @@ def command_plan(args: argparse.Namespace) -> int:
             return _finish_plan(out_dir, plan)
     if previous and previous.head_sha == plan["head_sha"] and previous.pending_cause in retry.SIZE_STOPS:
         new_diff = bool(
-            retarget and old_base == previous.base_ref and previous.base_sha and previous.base_sha != plan["base_sha"]
+            retarget
+            and old_base == previous.base_ref
+            and (previous.base_sha or old_sha)
+            and (previous.base_sha or old_sha) != plan["base_sha"]
         )
     rerun = retry.decide_rerun(
         manual=manual,
@@ -910,11 +960,6 @@ def command_plan(args: argparse.Namespace) -> int:
     in_scope = in_scope_initial
     plan["manual"] = manual
     plan["previous_state"] = previous.to_json() if previous else None
-    try:
-        found = _plan_history(repo, pr, policy.bot_login)
-    except edits.EditStateError as exc:
-        print(f"review-verdict: error: {exc}", file=sys.stderr)
-        return 2
     if found.error is not None:
         plan.update({"decision": HOLD, "decision_reason": found.error})
         return _finish_plan(out_dir, plan)
@@ -942,7 +987,7 @@ def command_plan(args: argparse.Namespace) -> int:
     if states is None:
         plan["unread_merge_base"] = merge_base
     elif (found.latest or {}).get("decision") == DO_NOT_SHIP and _distinct_rejected_patch(
-        repo, found.latest, merge_base, plan["head_sha"]
+        repo, found.latest, merge_base, plan["head_sha"], states
     ):
         plan["distinct_rejected_patch"] = True
     base_changed_at, base_change_unreadable = _base_changed_at(repo, pr, event_name, event)
@@ -1156,6 +1201,13 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         return _finish_plan(out_dir, plan)
     eligible = _derived_eligibility(policy, inputs, matchers)
     recorded = (inputs.found.latest or {}).get("derived")
+    required = {
+        item.path
+        for item in inputs.files
+        if any(derived.needs_full_read(path, policy.evidence.validated_additions) for path in item.paths)
+    }
+    if isinstance(eligible, derived.Eligible) and required.intersection(eligible.paths):
+        eligible = None
     if eligible is not None and recorded is not None and recorded["digest"] != eligible.entry.digest():
         eligible = None
     if eligible is not None and (inputs.found.latest or {}).get("decision") in (DO_NOT_SHIP, protocol.REFUSED):
@@ -1176,9 +1228,11 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs = _derived_inputs(inputs, eligible)
         plan["derived"] = eligible.to_plan()
     restored = set()
-    if recorded and eligible is None:
-        omitted = set(recorded["paths"])
-        restored = {item.path for item in inputs.files if omitted.intersection(item.paths)}
+    if eligible is None:
+        restored = required
+        if recorded:
+            omitted = set(recorded["paths"])
+            restored.update(item.path for item in inputs.files if omitted.intersection(item.paths))
         inputs = replace(inputs, in_scope=inputs.in_scope | restored)
     scoped = (
         list(inputs.files) if eligible is not None else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
@@ -1387,9 +1441,19 @@ def _file_states(plan: dict[str, Any], files: list[ChangedFile], merge_base: str
     return states
 
 
-def _distinct_rejected_patch(repo: str, record: Mapping[str, Any], merge_base: str, head: str) -> bool:
+def _distinct_rejected_patch(
+    repo: str, record: Mapping[str, Any], merge_base: str, head: str, states: list[protocol.FileState]
+) -> bool:
+    if not record["patch_digest"].startswith(protocol.UNREAD_DIGEST):
+        return False
     old_base, old_head = record.get("rejected_merge_base"), record["head_sha"]
-    if not old_base or (old_base, old_head) == (merge_base, head):
+    if not old_base:
+        old = github.tree_blobs(repo, old_head) if old_head != head else None
+        return old is not None and any(
+            old.get(state.new_path, (protocol.ABSENT_MODE, protocol.ABSENT_ID)) != (state.new_mode, state.new_id)
+            for state in states
+        )
+    if (old_base, old_head) == (merge_base, head):
         return False
     trees = {}
     for sha in {old_base, old_head, merge_base, head}:
@@ -1581,7 +1645,7 @@ def _plan_review(
         if set(commentable_lines(diff_text)) != {item.path for item in changed}:
             partial, diff_text = False, full_diff
     if not partial:
-        changed = scoped if follow_up else files
+        changed = scoped if follow_up and not plan["protocol"].get("preserve_priors") else files
     if follow_up:
         plan["protocol"]["changed"] = sorted(item.path for item in changed)
     restart = latest.get("summary") if step.kind == protocol.FIRST and latest.get("decision") == DO_NOT_SHIP else None
@@ -1597,7 +1661,7 @@ def _plan_review(
     evidence_files = (
         sorted(eligible.required)
         if eligible is not None
-        else sorted(restored | {item.path for item in reviewed_now if item.path in in_scope and not item.removed})
+        else sorted({item.path for item in reviewed_now if item.path in in_scope and not item.removed})
     )
     held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths, *policy.classifier.data_paths)
 

@@ -192,7 +192,7 @@ def advance(
                 {
                     "round": latest["round"],
                     "disposition": (
-                        "none" if entry is None else report.disposition_label(report.effective_status(plan, entry))
+                        "none" if entry is None else report.disposition_label(report.effective_status(judgement, short))
                     ),
                     "evidence": "" if entry is None else entry.evidence[:EVIDENCE_CAP],
                 }

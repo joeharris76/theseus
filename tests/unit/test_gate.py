@@ -353,6 +353,18 @@ def test_head_gate_refuses_a_previously_successful_validated_review(
     assert head == HEAD and status == gate.WAITING and "immutable merge candidate" in message
 
 
+def test_exempt_only_retarget_cannot_clear_a_previously_omitted_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "docs/results.json"
+    scope = {"entry": "old-results", "digest": "c" * 64, "paths": [path], "base_sha": OTHER_HEAD}
+    _stub_unreadable_pull(monkeypatch, 0)
+    monkeypatch.setattr(gate, "fetch_files", lambda *_: [{"filename": path}])
+    monkeypatch.setattr(
+        gate, "fetch_statuses", lambda *_: [_success_status(description=status_text.EXEMPT_SUCCESS_DESCRIPTION)]
+    )
+    monkeypatch.setattr(gate, "fetch_reviews", lambda *_: [_receipt(body=_receipt_body(derived=scope))])
+    assert gate.evaluate("o/r", 7, "token", CONFIG)[1:] == (gate.WAITING, status_text.GATE_EXEMPT_STALE)
+
+
 def test_standin_with_extra_text_waits() -> None:
     comments = [_attestation(f"note: Stand-in review: APPROVE {HEAD} thanks")]
     expected = review_check.decide(HEAD, SOUNDNESS_FILES, [], _matcher(), None, comments, binding=BINDING)

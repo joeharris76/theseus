@@ -39,7 +39,6 @@ from .verdict import (
     MAX_EVIDENCE,
     Finding,
     Placement,
-    PriorDefect,
     Verdict,
     comment_span,
     place,
@@ -703,16 +702,17 @@ def disposition_label(status: str) -> str:
     return {"not_fixed": "maintained", "withdrawn": "withdrawn", "fixed": "fixed"}.get(status, status)
 
 
-def effective_status(plan: Mapping[str, Any], entry: PriorDefect) -> str:
-    forced = bool((plan.get("protocol") or {}).get("forced"))
-    if forced and entry.status == protocol.FIXED:
-        return protocol.NOT_FIXED
-    if forced and entry.status == protocol.WITHDRAWN and not protocol.withdrawal_cited(entry.evidence):
-        return protocol.NOT_FIXED
-    return entry.status
+def effective_status(judgement: protocol.Judgement | None, defect_id: str) -> str:
+    if judgement is not None and defect_id in judgement.fixed:
+        return protocol.FIXED
+    if judgement is not None and defect_id in judgement.withdrawn:
+        return protocol.WITHDRAWN
+    return protocol.NOT_FIXED
 
 
-def _dispositions(plan: Mapping[str, Any], verdict: Verdict | None, evidence_cap: int | None) -> list[str]:
+def _dispositions(
+    plan: Mapping[str, Any], verdict: Verdict | None, judgement: protocol.Judgement | None, evidence_cap: int | None
+) -> list[str]:
     disputes = protocol.bound_disputes(plan)
     if not disputes or verdict is None:
         return []
@@ -732,7 +732,7 @@ def _dispositions(plan: Mapping[str, Any], verdict: Verdict | None, evidence_cap
                 entry.evidence if evidence_cap is None else _cut(entry.evidence, evidence_cap)
             )
             suffix = f": {shown}" if shown else ""
-            lines.append(f"- {dispute['id']} ({disposition_label(effective_status(plan, entry))}){suffix}")
+            lines.append(f"- {dispute['id']} ({disposition_label(effective_status(judgement, entry.id))}){suffix}")
     return _section("Dispute dispositions", lines)
 
 
@@ -1005,7 +1005,7 @@ def finalize(
             lines += _rework(judgement.summary, limit)
         if judgement is not None:
             lines += _finding_lines(judgement, placement, ids, delivery, opened, repeated, advisory_ids, active)
-        lines += _dispositions(plan, verdict, evidence_cap)
+        lines += _dispositions(plan, verdict, judgement, evidence_cap)
         if escalated:
             lines += [
                 f"Escalated to the owner: {', '.join(escalated)} stayed open through {protocol.ESCALATION_ROUNDS}"

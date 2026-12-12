@@ -646,9 +646,7 @@ def plan_round(
             )
         )
     if (derived_bound or changed_base) and latest.get("open_defects"):
-        if unknown_patch:
-            return Round(SKIP, "the change to the blocked comparison cannot be established")
-        if latest["patch_digest"] == digest:
+        if not unknown_patch and latest["patch_digest"] == digest:
             if force:
                 return _forced_round(
                     found.records,
@@ -944,11 +942,30 @@ def _on_summary(item: Finding, summary: str, own: Collection[str], required: Col
     )
 
 
+def preserve_dispositions(verdict: Verdict, plan: Mapping[str, Any]) -> Verdict:
+    if not (plan.get("protocol") or {}).get("preserve_priors"):
+        return verdict
+    claims = disputed_claims(plan)
+    problems = dispute_problems(verdict, plan)
+    return replace(
+        verdict,
+        prior_defects=tuple(
+            replace(item, status=NOT_FIXED)
+            if item.status == FIXED
+            or (
+                item.status == WITHDRAWN
+                and (item.id not in claims or item.id in problems or not withdrawal_cited(item.evidence))
+            )
+            else item
+            for item in verdict.prior_defects
+        ),
+    )
+
+
 def judge_planned(
     verdict: Verdict,
     plan: Mapping[str, Any],
     workspace: Path | str | None = None,
-    read: Returned | None = None,
 ) -> Judgement:
     rules = plan.get("protocol") or {}
     changed = rules.get("changed") if rules.get("kind") == FOLLOW_UP else None
@@ -970,22 +987,7 @@ def judge_planned(
                 for item in verdict.prior_defects
             ),
         )
-    if rules.get("preserve_priors"):
-        claims = disputed_claims(plan)
-        problems = dispute_problems(verdict, plan)
-        verdict = replace(
-            verdict,
-            prior_defects=tuple(
-                replace(item, status=NOT_FIXED)
-                if item.status == FIXED
-                or (
-                    item.status == WITHDRAWN
-                    and (item.id not in claims or item.id in problems or not withdrawal_cited(item.evidence, read))
-                )
-                else item
-                for item in verdict.prior_defects
-            ),
-        )
+    verdict = preserve_dispositions(verdict, plan)
     ws = workspace if workspace is not None else plan.get("workspace")
     return judge(
         verdict,
@@ -994,7 +996,6 @@ def judge_planned(
         changed,
         bool(rules.get("forced")),
         workspace=ws,
-        read=read,
         claimed=frozenset(rules.get("claimed") or ()),
     )
 

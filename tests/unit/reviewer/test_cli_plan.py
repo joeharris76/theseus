@@ -2064,10 +2064,11 @@ def test_lost_scope_and_a_changed_second_file_do_not_fix_the_disputed_file(
 @pytest.mark.parametrize(
     ("historical", "expected"), [("unavailable", "skip"), ("identical", "skip"), ("changed", "review")]
 )
+@pytest.mark.parametrize("bound", [True, False])
 def test_a_rejection_with_unread_trees_reopens_only_for_proven_rework(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, historical: str, expected: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, historical: str, expected: str, bound: bool
 ) -> None:
-    rejected = _record("", "DO_NOT_SHIP", rejected_merge_base=MERGE_BASE)
+    rejected = _record("", "DO_NOT_SHIP", **({"rejected_merge_base": MERGE_BASE} if bound else {}))
     fake = _fake(_review(rejected))
     tree = fake._tree
 
@@ -2127,10 +2128,53 @@ def test_lost_size_state_is_bound_to_the_measured_comparison(
         "pull_request": fake.pull,
         "changes": {"base": {"ref": {"from": "release"}, "sha": {"from": OTHER_HEAD}}},
     }
+    if measured is None:
+        fake.state = replace(_due_state(), pending_cause=cli.retry.OVERSIZE, base_ref="release", base_sha=None)
+    edited["pull_request"] = {**fake.pull, "base": {**fake.pull["base"], "sha": OLD_HEAD}}
     _, _, plan = _plan(monkeypatch, tmp_path, fake, event=edited)
     assert plan["decision"] == expected
     if expected == "review":
         assert "derived" not in plan and CHECKER in plan["evidence_files"]
+
+
+@pytest.mark.parametrize("prior", [True, False])
+def test_exempt_only_payload_requires_a_full_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: Policy, prior: bool
+) -> None:
+    path = "docs/results.json"
+    payload = DIFF.replace(CHECKER, path)
+    entry = derived.ValidatedEntry("results", ("docs/*.json",), ("docs/inventory.txt",), attested_by="results")
+    record = _record(
+        payload,
+        "SHIP",
+        base_ref="release",
+        derived={
+            "entry": entry.name,
+            "digest": entry.digest(),
+            "paths": [path],
+            "base_sha": OTHER_HEAD,
+        },
+    )
+    fake = _fake(*([_review(record)] if prior else []), files=[{"filename": path, "status": "added"}], diff=payload)
+    evidence = replace(policy.evidence, validated_additions=() if prior else (entry,), exempt_paths=("docs/**",))
+    monkeypatch.setattr(cli, "load_policy", lambda _: replace(policy, evidence=evidence))
+    _, _, plan = _plan(monkeypatch, tmp_path, fake)
+    assert plan["decision"] == "review" and plan["scope"] == "full"
+    assert plan["evidence_files"] == plan["evidence_protected_files"] == [path]
+
+
+def test_unread_findings_on_a_retarget_require_a_full_review_including_changed_prose(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prose = "docs/results.md"
+    record = _record("", "SHIP_WITH_FIXES", base_ref="release", open_defects=[DEFECT], next_id=2)
+    fake = _fake(
+        _review(record), files=[*TWO_FILES, {"filename": prose}], diff=TWO_FILE_DIFF + DIFF.replace(CHECKER, prose)
+    )
+    _, _, plan = _plan(monkeypatch, tmp_path, fake)
+    assert plan["decision"] == "review" and plan["scope"] == "full"
+    rules = plan["protocol"]
+    assert rules["preserve_priors"] and rules["prior"] == [DEFECT] and prose in rules["changed"]
 
 
 def _decided_head(open_defects: list[dict[str, Any]] | None = None) -> dict[str, Any]:

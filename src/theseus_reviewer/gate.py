@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import bases, status_text
+from . import bases, derived, protocol, status_text
 from ._vendor import yaml
 from .matchers import Matchers, load_matchers
 from .policy import Binding, Consumer, Policy, PromotionRules, load_policy, parse_policy
@@ -34,6 +34,7 @@ from .review_check import (
     fetch_head_pulls,
     fetch_promotion_refusals,
     fetch_pull,
+    fetch_review_edit,
     fetch_reviews,
     fetch_statuses,
     fetch_text,
@@ -219,6 +220,21 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
         comments = fetch_comments(token, repo, pr)
         reviews = fetch_reviews(token, repo, pr)
         annotate_receipt(token, reviews, head_sha, config.binding.bot_login, base_date)
+        needs_review = matcher(files) or any(
+            derived.needs_full_read(path, config.policy.evidence.validated_additions) for path in files
+        )
+        if not needs_review:
+            own = [review for review in reviews if protocol.is_app_review(review, config.binding.bot_login)]
+            for review in own:
+                if "last_edited_at" not in review:
+                    review["last_edited_at"], review["includes_created_edit"] = fetch_review_edit(
+                        token, review["node_id"]
+                    )
+            history = protocol.history(own, config.binding.bot_login)
+            if history.error:
+                raise CheckError(history.error)
+            scope = (history.latest or {}).get("derived")
+            needs_review = bool(scope and any(derived.needs_full_read(path, (), scope) for path in files))
         bump = fetch_bump_refusals(
             token,
             repo,
@@ -274,7 +290,7 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             head_sha,
             files,
             statuses,
-            matcher,
+            lambda _: needs_review,
             base_date,
             comments,
             reviews=reviews,

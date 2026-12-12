@@ -614,6 +614,14 @@ def test_a_forced_round_counts_unproven_fixes_and_withdrawals_as_maintained(poli
     }
 
 
+def test_retarget_renders_the_judged_disposition_not_the_requested_fix(policy: Policy) -> None:
+    plan = _dispute_plan(policy)
+    plan["protocol"]["preserve_priors"] = True
+    final = _finalize(policy, plan, _dispute_verdict())
+    assert not final.judgement.fixed
+    assert _dispositions(final)["D1"] == "(maintained): ev one"
+
+
 def test_disputes_without_a_verdict_list_no_dispositions(policy: Policy) -> None:
     final = _finalize(policy, _dispute_plan(policy), None, kind=selection.PENDING, reviewer=None)
     assert "Dispute dispositions" not in final.body and final.state == "pending"

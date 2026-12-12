@@ -248,6 +248,12 @@ class ValidatedEntry:
         return path.endswith(".json") and any(glob_match(path, pattern) for pattern in self.added)
 
 
+def needs_full_read(path: str, entries: Sequence[ValidatedEntry], recorded: Mapping[str, Any] | None = None) -> bool:
+    return bool(recorded and path in recorded["paths"]) or any(
+        entry.is_added_data(path) or path in entry.derived or path in entry.reviewed for entry in entries
+    )
+
+
 @dataclass(frozen=True)
 class ValidatedEligible:
     entry: ValidatedEntry

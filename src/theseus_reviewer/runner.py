@@ -362,11 +362,10 @@ def _judge(
     if problem is not None:
         shaped = f"shape={shape_fingerprint(verdict.to_json(), _credentials())}\n{traced}"
         return ReviewOutcome(None, absence.Absence(absence.INVALID, problem), shaped)
-    verdict = protocol.keep_disputes_open(verdict, plan)
+    verdict = protocol.preserve_dispositions(protocol.keep_disputes_open(verdict, plan), plan)
     gap = evidence.check(
         verdict,
-        clears=protocol.judge_planned(verdict, plan, workspace=workspace, read=read).decision
-        in (SHIP, SHIP_WITH_FIXES),
+        clears=protocol.judge_planned(verdict, plan, workspace=workspace).decision in (SHIP, SHIP_WITH_FIXES),
         harness=reviewer.harness,
         brief_mode=plan["brief_mode"],
         workspace=workspace,

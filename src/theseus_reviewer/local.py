@@ -24,6 +24,7 @@ from . import (
     cli,
     commands,
     credentials,
+    derived,
     driver,
     edits,
     findings,
@@ -379,10 +380,6 @@ class LocalEnvironment:
         plan["scope_paths"] = list(scope.paths)
         plan["gate_paths"] = list(scope.gate_paths)
         plan["scope_reasons"] = list(scope.reasons)
-        if not scope.soundness:
-            plan["decision"] = cli.SUCCESS
-            plan["decision_reason"] = EXEMPT_SUCCESS_DESCRIPTION
-            return cli._finish_plan(out_dir, plan)
         plan["manual"] = False
         plan["previous_state"] = None
         found = protocol.History()
@@ -412,7 +409,16 @@ class LocalEnvironment:
         if local:
             plan["history"] = "local"
             found = findings.history_of(record)
-        relied_on_derived = (found.latest or {}).get("derived") is not None
+        prior_scope = (found.latest or {}).get("derived")
+        if not scope.soundness and not any(
+            derived.needs_full_read(path, policy.evidence.validated_additions, prior_scope)
+            for item in files
+            for path in item.paths
+        ):
+            plan["decision"] = cli.SUCCESS
+            plan["decision_reason"] = EXEMPT_SUCCESS_DESCRIPTION
+            return cli._finish_plan(out_dir, plan)
+        relied_on_derived = prior_scope is not None
         cli._write_json(out_dir / PRIOR_FILE, found.latest)
         disputes: list[dict[str, Any]] | None = None
         try:
