@@ -326,11 +326,12 @@ class LoopbackChain:
                     str(config_file),
                 ]
             )
+        empty_home = self.workdir / "empty-gateway"
         empty_gateway = self._spawn(
             "empty-gateway",
             [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"],
-            gateway_home,
-            gateway_env,
+            empty_home,
+            {**gateway_env, **quiet_env(empty_home)},
         )
         _wait_listening(gateway_port, empty_gateway, "empty auth-gateway")
         self.gateway_url = f"http://{LOOPBACK}:{gateway_port}"
