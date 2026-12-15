@@ -1202,6 +1202,9 @@ def test_a_catalog_listing_that_fails_is_red(tmp_path: Path) -> None:
     assert check.failures == ("the model catalog could not be listed: exit code 1",)
 
 
+ANTHROPIC_MODELS = ("anthropic/claude-fable-5-1", "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5")
+
+
 def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
     binary = tmp_path / "omp"
     binary.write_text(
@@ -1212,6 +1215,7 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "args = sys.argv[1:]\n"
         f"mode = {mode!r}\n"
         f"listing = {listing!r}\n"
+        f"granted = {ANTHROPIC_MODELS!r}\n"
         "if args[:2] == ['auth-broker', 'token']:\n"
         "    print('stub-broker-token')\n"
         "elif args[:2] == ['auth-broker', 'migrate']:\n"
@@ -1229,6 +1233,11 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "                self.send_header('Location', listing)\n"
         "                self.end_headers()\n"
         "                return\n"
+        "            token = (Path.cwd().parent / 'client-token').read_text()\n"
+        "            if self.headers.get('Authorization') != 'Bearer ' + token and mode != 'public-listing':\n"
+        "                self.send_response(401)\n"
+        "                self.end_headers()\n"
+        "                return\n"
         "            models = []\n"
         "            disabled = Path.home() / '.omp/agent/config.yml'\n"
         "            credentialed = (Path.cwd().parent / 'credentialed').exists()\n"
@@ -1241,7 +1250,7 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "                    snapshot.unlink()\n"
         "            hidden = disabled.exists() and '- anthropic' in disabled.read_text()\n"
         "            if credentialed and (not hidden or mode == 'ignores-disabled'):\n"
-        "                models = ['anthropic/claude-sonnet-5-5']\n"
+        "                models = [m for m in granted if mode != 'missing-opus' or 'opus' not in m]\n"
         "            if mode == 'config-loses-credentials' and disabled.exists():\n"
         "                models = []\n"
         "            data = dict(data=[dict(id=model) for model in models])\n"
@@ -1273,18 +1282,25 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
         assert clients[cli.GATEWAY_CLIENT]["models"]
         assert chain.served == {
             "no-credentials": (),
-            "credentialed": (candidate_checks.QUOTA_PRIMARY,),
-            "disabled-control": (candidate_checks.QUOTA_PRIMARY,),
+            "credentialed": ANTHROPIC_MODELS,
+            "disabled-control": ANTHROPIC_MODELS,
             "disabled-provider": (),
         }
 
 
-@pytest.mark.parametrize("mode", ["stale-snapshot", "stale-first"])
-def test_restarted_gateway_must_serve_the_model_on_its_first_listing(tmp_path: Path, mode: str) -> None:
+@pytest.mark.parametrize("mode", ["stale-snapshot", "stale-first", "missing-opus"])
+def test_restarted_gateway_must_serve_all_granted_models_on_its_first_listing(tmp_path: Path, mode: str) -> None:
     binary = _served_binary(tmp_path, mode)
-    with pytest.raises(RuntimeError, match="restarted gateway did not serve anthropic/claude-sonnet-5-5"):
+    with pytest.raises(RuntimeError, match="first listing does not match the granted Anthropic models"):
         with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
-            pytest.fail("the gateway missed the migrated credential on its first listing")
+            pytest.fail("the restarted gateway served an incomplete model list")
+
+
+def test_model_listing_must_reject_an_invalid_client_token(tmp_path: Path) -> None:
+    binary = _served_binary(tmp_path, "public-listing")
+    with pytest.raises(RuntimeError, match="accepted an invalid token"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("the model list was public")
 
 
 def test_model_listing_cannot_redirect_the_client_to_another_server(tmp_path: Path) -> None:
