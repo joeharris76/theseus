@@ -1234,7 +1234,9 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "                self.end_headers()\n"
         "                return\n"
         "            token = (Path.cwd().parent / 'client-token').read_text()\n"
-        "            if self.headers.get('Authorization') != 'Bearer ' + token and mode != 'public-listing':\n"
+        "            auth = self.headers.get('Authorization')\n"
+        "            bypass = 'missing-auth' if auth is None else 'bad-auth'\n"
+        "            if auth != 'Bearer ' + token and mode != bypass:\n"
         "                self.send_response(401)\n"
         "                self.end_headers()\n"
         "                return\n"
@@ -1259,7 +1261,7 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "            if mode == 'malformed-disabled' and hidden:\n"
         "                data = listing\n"
         "            body = json.dumps(data).encode()\n"
-        "            self.send_response(200)\n"
+        "            self.send_response(202 if mode == 'accepted' else 200)\n"
         "            self.end_headers()\n"
         "            self.wfile.write(body)\n"
         "        def log_message(self, *_): pass\n"
@@ -1291,16 +1293,24 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
 @pytest.mark.parametrize("mode", ["stale-snapshot", "stale-first", "missing-opus"])
 def test_restarted_gateway_must_serve_all_granted_models_on_its_first_listing(tmp_path: Path, mode: str) -> None:
     binary = _served_binary(tmp_path, mode)
-    with pytest.raises(RuntimeError, match="first listing does not match the granted Anthropic models"):
+    with pytest.raises(RuntimeError, match="restarted gateway's first listing does not match"):
         with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
             pytest.fail("the restarted gateway served an incomplete model list")
 
 
-def test_model_listing_must_reject_an_invalid_client_token(tmp_path: Path) -> None:
-    binary = _served_binary(tmp_path, "public-listing")
-    with pytest.raises(RuntimeError, match="accepted an invalid token"):
+@pytest.mark.parametrize("mode", ["missing-auth", "bad-auth"])
+def test_model_listing_requires_a_valid_client_token(tmp_path: Path, mode: str) -> None:
+    binary = _served_binary(tmp_path, mode)
+    with pytest.raises(RuntimeError, match="without a valid client token"):
         with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
             pytest.fail("the model list was public")
+
+
+def test_pending_response_is_not_an_inventory_observation(tmp_path: Path) -> None:
+    binary = _served_binary(tmp_path, "accepted")
+    with pytest.raises(RuntimeError, match="model listing returned HTTP 202"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("a pending model list was accepted")
 
 
 def test_model_listing_cannot_redirect_the_client_to_another_server(tmp_path: Path) -> None:

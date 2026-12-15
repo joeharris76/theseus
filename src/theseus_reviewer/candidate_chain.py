@@ -332,11 +332,16 @@ class LoopbackChain:
         review_home = self.workdir / "review-gateway"
         review_env = {**gateway_env, **quiet_env(review_home), "ANTHROPIC_BASE_URL": self.stub.url}
         gateway_argv = [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"]
-        empty_gateway = self._spawn("empty-gateway", gateway_argv, review_home, review_env)
-        _wait_listening(gateway_port, empty_gateway, "empty auth-gateway")
         self.gateway_url = f"http://{LOOPBACK}:{gateway_port}"
+        empty_gateway = self._spawn("empty-gateway", gateway_argv, gateway_home, gateway_env)
+        _wait_listening(gateway_port, empty_gateway, "empty auth-gateway")
         self.served["no-credentials"] = self._served()
         _stop(empty_gateway)
+        before = self._spawn("before-migration", gateway_argv, review_home, review_env)
+        _wait_listening(gateway_port, before, "auth-gateway before migration")
+        if self._served():
+            raise RuntimeError("the review gateway served models before credential migration")
+        _stop(before)
         _run(
             [omp, "auth-broker", "migrate", "--from-local", "--include-env"],
             cwd=gateway_home,
@@ -351,14 +356,15 @@ class LoopbackChain:
         }
         if not expected or set(self._served()) != expected:
             raise RuntimeError("the restarted gateway's first listing does not match the granted Anthropic models")
-        self._check_invalid_token()
+        self._require_unauthorized({})
+        self._require_unauthorized({"Authorization": f"Bearer {'x' * len(self.client_token)}"})
         cold_home = self.workdir / "cold-gateway"
         cold_port = _free_port()
         cold_gateway = self._spawn(
             "cold-gateway",
             [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{cold_port}", f"--clients={clients}"],
             cold_home,
-            {**review_env, **quiet_env(cold_home)},
+            {**gateway_env, **quiet_env(cold_home)},
         )
         _wait_listening(cold_port, cold_gateway, "cold auth-gateway")
         self.served["credentialed"] = self._served(f"http://{LOOPBACK}:{cold_port}")
@@ -391,15 +397,13 @@ class LoopbackChain:
         _wait_listening(disabled_port, disabled_gateway, "disabled auth-gateway")
         self.served["disabled-provider"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
 
-    def _check_invalid_token(self) -> None:
-        invalid = "x" * len(self.client_token)
+    def _require_unauthorized(self, headers: dict[str, str]) -> None:
         request = urllib.request.Request(
-            f"{self.gateway_url}/v1/models",
-            headers={"Authorization": f"Bearer {invalid}", "Accept": "application/json"},
+            f"{self.gateway_url}/v1/models", headers={"Accept": "application/json", **headers}
         )
         try:
             with self.opener.open(request, timeout=START_SECONDS):
-                raise RuntimeError("the gateway accepted an invalid token for the model listing")
+                raise RuntimeError("the gateway served the model listing without a valid client token")
         except urllib.error.HTTPError as error:
             if error.code != 401:
                 raise
@@ -407,15 +411,17 @@ class LoopbackChain:
 
     def _served(self, url: str = "") -> tuple[str, ...]:
         base = url or self.gateway_url
-        with self.opener.open(f"{base}/healthz", timeout=START_SECONDS) as response:
-            if response.status != 200:
-                raise RuntimeError(f"the candidate gateway health check returned HTTP {response.status}")
         request = urllib.request.Request(
             f"{base}/v1/models",
             headers={"Authorization": f"Bearer {self.client_token}", "Accept": "application/json"},
         )
         with self.opener.open(request, timeout=START_SECONDS) as response:
+            if response.status != 200:
+                raise RuntimeError(f"the candidate gateway model listing returned HTTP {response.status}")
             raw = response.read()
+        with self.opener.open(f"{base}/healthz", timeout=START_SECONDS) as response:
+            if response.status != 200:
+                raise RuntimeError(f"the candidate gateway health check returned HTTP {response.status}")
         try:
             listing = json.loads(raw)
         except ValueError as exc:
