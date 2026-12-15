@@ -342,22 +342,24 @@ class LoopbackChain:
         if self._served():
             raise RuntimeError("the review gateway served models before credential migration")
         _stop(before)
+        migration_home = self.workdir / "migration"
         _run(
             [omp, "auth-broker", "migrate", "--from-local", "--include-env"],
-            cwd=gateway_home,
-            env={**gateway_env, "ANTHROPIC_API_KEY": PROVIDER_KEY},
+            cwd=migration_home,
+            env={**gateway_env, **quiet_env(migration_home), "ANTHROPIC_API_KEY": PROVIDER_KEY},
         )
-        restarted = self._spawn("restarted-gateway", gateway_argv, review_home, review_env)
-        _wait_listening(gateway_port, restarted, "restarted auth-gateway")
         config_data = yaml.safe_load(self.config_text)
         target = providers.candidates(ROLE_SELECTOR, config_data)[0]
         expected = {
             name for name in providers.gateway_models(config_data) if providers.provider_of(name) == "anthropic"
         }
-        if not expected or set(self._served()) != expected:
-            raise RuntimeError("the restarted gateway's first listing does not match the granted Anthropic models")
-        self._require_unauthorized({})
-        self._require_unauthorized({"Authorization": f"Bearer {'x' * len(self.client_token)}"})
+        restarted = self._spawn("restarted-gateway", gateway_argv, gateway_home, gateway_env)
+        _wait_listening(gateway_port, restarted, "restarted auth-gateway")
+        self._check_inventory("restarted gateway", self.gateway_url, expected)
+        _stop(restarted)
+        review = self._spawn("review-gateway", gateway_argv, review_home, review_env)
+        _wait_listening(gateway_port, review, "review auth-gateway")
+        self._check_inventory("review gateway", self.gateway_url, expected)
         cold_home = self.workdir / "cold-gateway"
         cold_port = _free_port()
         cold_gateway = self._spawn(
@@ -367,9 +369,7 @@ class LoopbackChain:
             {**gateway_env, **quiet_env(cold_home)},
         )
         _wait_listening(cold_port, cold_gateway, "cold auth-gateway")
-        self.served["credentialed"] = self._served(f"http://{LOOPBACK}:{cold_port}")
-        if set(self.served["credentialed"]) != expected:
-            raise RuntimeError("the cold gateway's first listing does not match the granted Anthropic models")
+        self.served["credentialed"] = self._check_inventory("cold gateway", f"http://{LOOPBACK}:{cold_port}", expected)
         _stop(cold_gateway)
         disabled_home = self.workdir / "disabled-gateway"
         disabled_env = {**gateway_env, **quiet_env(disabled_home)}
@@ -397,10 +397,16 @@ class LoopbackChain:
         _wait_listening(disabled_port, disabled_gateway, "disabled auth-gateway")
         self.served["disabled-provider"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
 
-    def _require_unauthorized(self, headers: dict[str, str]) -> None:
-        request = urllib.request.Request(
-            f"{self.gateway_url}/v1/models", headers={"Accept": "application/json", **headers}
-        )
+    def _check_inventory(self, name: str, url: str, expected: set[str]) -> tuple[str, ...]:
+        models = self._served(url)
+        if not expected or set(models) != expected:
+            raise RuntimeError(f"the {name}'s first listing does not match the granted Anthropic models")
+        self._require_unauthorized(url, {})
+        self._require_unauthorized(url, {"Authorization": f"Bearer {'x' * len(self.client_token)}"})
+        return models
+
+    def _require_unauthorized(self, url: str, headers: dict[str, str]) -> None:
+        request = urllib.request.Request(f"{url}/v1/models", headers={"Accept": "application/json", **headers})
         try:
             with self.opener.open(request, timeout=START_SECONDS):
                 raise RuntimeError("the gateway served the model listing without a valid client token")
