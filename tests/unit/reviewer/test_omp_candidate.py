@@ -1222,10 +1222,14 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "        def do_GET(self):\n"
         "            models = []\n"
         "            disabled = Path.home() / '.omp/agent/config.yml'\n"
-        "            snapshot = Path.home() / 'broker-snapshot'\n"
-        "            if not snapshot.exists():\n"
-        "                snapshot.write_text(json.dumps((Path.cwd().parent / 'credentialed').exists()))\n"
-        "            credentialed = json.loads(snapshot.read_text())\n"
+        "            credentialed = (Path.cwd().parent / 'credentialed').exists()\n"
+        "            snapshot = Path.home() / 'empty-snapshot'\n"
+        "            if not credentialed:\n"
+        "                snapshot.touch()\n"
+        "            elif snapshot.exists():\n"
+        "                credentialed = False\n"
+        "                if mode != 'stale-snapshot':\n"
+        "                    snapshot.unlink()\n"
         "            hidden = disabled.exists() and '- anthropic' in disabled.read_text()\n"
         "            if credentialed and (not hidden or mode == 'ignores-disabled'):\n"
         "                models = ['anthropic/claude-sonnet-5-5']\n"
@@ -1264,6 +1268,14 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
             "disabled-control": (candidate_checks.QUOTA_PRIMARY,),
             "disabled-provider": (),
         }
+
+
+def test_restarted_gateway_must_recover_from_an_empty_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    binary = _served_binary(tmp_path, "stale-snapshot")
+    monkeypatch.setattr(candidate_chain, "START_SECONDS", 3)
+    with pytest.raises(RuntimeError, match="restarted gateway did not serve anthropic/claude-sonnet-5-5"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("the gateway never picked up the migrated credential")
 
 
 @pytest.mark.parametrize("mode", ["config-loses-credentials", "ignores-disabled"])

@@ -327,12 +327,9 @@ class LoopbackChain:
                 ]
             )
         empty_home = self.workdir / "empty-gateway"
-        empty_gateway = self._spawn(
-            "empty-gateway",
-            [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"],
-            empty_home,
-            {**gateway_env, **quiet_env(empty_home)},
-        )
+        empty_env = {**gateway_env, **quiet_env(empty_home)}
+        gateway_argv = [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"]
+        empty_gateway = self._spawn("empty-gateway", gateway_argv, empty_home, empty_env)
         _wait_listening(gateway_port, empty_gateway, "empty auth-gateway")
         self.gateway_url = f"http://{LOOPBACK}:{gateway_port}"
         self.served["no-credentials"] = self._served()
@@ -342,14 +339,15 @@ class LoopbackChain:
             cwd=gateway_home,
             env={**gateway_env, "ANTHROPIC_API_KEY": PROVIDER_KEY},
         )
+        target = providers.candidates(ROLE_SELECTOR, yaml.safe_load(self.config_text))[0]
+        restarted = self._spawn("restarted-gateway", gateway_argv, empty_home, empty_env)
+        _wait_listening(gateway_port, restarted, "restarted auth-gateway")
+        self._wait_for_model(providers.strip_effort(target))
+        _stop(restarted)
         gateway_process = self._spawn(
-            "gateway",
-            [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"],
-            gateway_home,
-            {**gateway_env, "ANTHROPIC_BASE_URL": self.stub.url},
+            "gateway", gateway_argv, gateway_home, {**gateway_env, "ANTHROPIC_BASE_URL": self.stub.url}
         )
         _wait_listening(gateway_port, gateway_process, "auth-gateway")
-        self.gateway_url = f"http://{LOOPBACK}:{gateway_port}"
         self.served["credentialed"] = self._served()
         disabled_home = self.workdir / "disabled-gateway"
         disabled_env = {**gateway_env, **quiet_env(disabled_home)}
@@ -367,7 +365,6 @@ class LoopbackChain:
         _wait_listening(disabled_port, control_gateway, "disabled-provider control")
         self.served["disabled-control"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
         _stop(control_gateway)
-        target = providers.candidates(ROLE_SELECTOR, yaml.safe_load(self.config_text))[0]
         config.write_text(yaml.safe_dump({"disabledProviders": [providers.provider_of(target)]}), encoding="utf-8")
         disabled_gateway = self._spawn(
             "disabled-gateway",
@@ -377,6 +374,13 @@ class LoopbackChain:
         )
         _wait_listening(disabled_port, disabled_gateway, "disabled auth-gateway")
         self.served["disabled-provider"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
+
+    def _wait_for_model(self, model: str) -> None:
+        deadline = time.monotonic() + START_SECONDS
+        while model not in self._served():
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"the restarted gateway did not serve {model} after credential migration")
+            time.sleep(POLL_SECONDS)
 
     def _served(self, url: str = "") -> tuple[str, ...]:
         request = urllib.request.Request(
