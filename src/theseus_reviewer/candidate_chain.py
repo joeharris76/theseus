@@ -18,6 +18,7 @@ from ._vendor import yaml
 from .candidate_canaries import Canary
 from .candidate_env import quiet_env
 from .candidate_stub import LOOPBACK, CanaryServer, UpstreamStub, UpstreamTurn, error_turn, text_turn, tool_turn
+from .infra.transport import _NoRedirect
 from .policy import BRIEF_MAX_BYTES
 
 CLIENT_SECONDS = 180
@@ -339,16 +340,18 @@ class LoopbackChain:
             cwd=gateway_home,
             env={**gateway_env, "ANTHROPIC_API_KEY": PROVIDER_KEY},
         )
-        target = providers.candidates(ROLE_SELECTOR, yaml.safe_load(self.config_text))[0]
-        restarted = self._spawn("restarted-gateway", gateway_argv, empty_home, empty_env)
-        _wait_listening(gateway_port, restarted, "restarted auth-gateway")
-        self._wait_for_model(providers.strip_effort(target))
-        _stop(restarted)
-        gateway_process = self._spawn(
-            "gateway", gateway_argv, gateway_home, {**gateway_env, "ANTHROPIC_BASE_URL": self.stub.url}
-        )
-        _wait_listening(gateway_port, gateway_process, "auth-gateway")
+        cold_gateway = self._spawn("cold-gateway", gateway_argv, gateway_home, gateway_env)
+        _wait_listening(gateway_port, cold_gateway, "cold auth-gateway")
         self.served["credentialed"] = self._served()
+        _stop(cold_gateway)
+        restarted = self._spawn(
+            "restarted-gateway", gateway_argv, empty_home, {**empty_env, "ANTHROPIC_BASE_URL": self.stub.url}
+        )
+        _wait_listening(gateway_port, restarted, "restarted auth-gateway")
+        target = providers.candidates(ROLE_SELECTOR, yaml.safe_load(self.config_text))[0]
+        model = providers.strip_effort(target)
+        if model not in self._served():
+            raise RuntimeError(f"the restarted gateway did not serve {model} on its first listing after migration")
         disabled_home = self.workdir / "disabled-gateway"
         disabled_env = {**gateway_env, **quiet_env(disabled_home)}
         agent = disabled_home / ".omp" / "agent"
@@ -375,19 +378,16 @@ class LoopbackChain:
         _wait_listening(disabled_port, disabled_gateway, "disabled auth-gateway")
         self.served["disabled-provider"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
 
-    def _wait_for_model(self, model: str) -> None:
-        deadline = time.monotonic() + START_SECONDS
-        while model not in self._served():
-            if time.monotonic() >= deadline:
-                raise RuntimeError(f"the restarted gateway did not serve {model} after credential migration")
-            time.sleep(POLL_SECONDS)
-
     def _served(self, url: str = "") -> tuple[str, ...]:
+        base = url or self.gateway_url
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+        with opener.open(f"{base}/healthz", timeout=START_SECONDS) as response:
+            if response.status != 200:
+                raise RuntimeError(f"the candidate gateway health check returned HTTP {response.status}")
         request = urllib.request.Request(
-            f"{url or self.gateway_url}/v1/models",
+            f"{base}/v1/models",
             headers={"Authorization": f"Bearer {self.client_token}", "Accept": "application/json"},
         )
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(request, timeout=START_SECONDS) as response:
             raw = response.read()
         try:

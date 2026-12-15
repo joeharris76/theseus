@@ -1220,11 +1220,20 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "    host, port = args[3].rsplit(':', 1)\n"
         "    class Handler(BaseHTTPRequestHandler):\n"
         "        def do_GET(self):\n"
+        "            if self.path == '/healthz':\n"
+        "                self.send_response(200)\n"
+        "                self.end_headers()\n"
+        "                return\n"
+        "            if mode == 'redirect':\n"
+        "                self.send_response(302)\n"
+        "                self.send_header('Location', listing)\n"
+        "                self.end_headers()\n"
+        "                return\n"
         "            models = []\n"
         "            disabled = Path.home() / '.omp/agent/config.yml'\n"
         "            credentialed = (Path.cwd().parent / 'credentialed').exists()\n"
         "            snapshot = Path.home() / 'empty-snapshot'\n"
-        "            if not credentialed:\n"
+        "            if not credentialed and mode in ('stale-snapshot', 'stale-first'):\n"
         "                snapshot.touch()\n"
         "            elif snapshot.exists():\n"
         "                credentialed = False\n"
@@ -1270,12 +1279,21 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
         }
 
 
-def test_restarted_gateway_must_recover_from_an_empty_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    binary = _served_binary(tmp_path, "stale-snapshot")
-    monkeypatch.setattr(candidate_chain, "START_SECONDS", 3)
+@pytest.mark.parametrize("mode", ["stale-snapshot", "stale-first"])
+def test_restarted_gateway_must_serve_the_model_on_its_first_listing(tmp_path: Path, mode: str) -> None:
+    binary = _served_binary(tmp_path, mode)
     with pytest.raises(RuntimeError, match="restarted gateway did not serve anthropic/claude-sonnet-5-5"):
         with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
-            pytest.fail("the gateway never picked up the migrated credential")
+            pytest.fail("the gateway missed the migrated credential on its first listing")
+
+
+def test_model_listing_cannot_redirect_the_client_to_another_server(tmp_path: Path) -> None:
+    with candidate_stub.CanaryServer() as canary:
+        binary = _served_binary(tmp_path, "redirect", canary.url)
+        with pytest.raises(urllib.error.HTTPError, match="redirect refused"):
+            with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+                pytest.fail("the gateway redirected the authenticated model listing")
+        assert canary.hits == []
 
 
 @pytest.mark.parametrize("mode", ["config-loses-credentials", "ignores-disabled"])
