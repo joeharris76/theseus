@@ -291,6 +291,13 @@
       "status": "open",
       "title": "Judge Theseus's own pin-only bump PRs on the diff and the candidate check"
     },
+    "plan-binds-checkout-policy-20261216": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Bind the review plan to the policy it checked out, not a newer live base"
+    },
     "pr-open-bypassed-by-raw-gh-pr-create-20261101": {
       "claim": null,
       "needs": [],
