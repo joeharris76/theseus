@@ -36,6 +36,13 @@
       "status": "open",
       "title": "Let the hosted reviewer judge corpus-data pull requests by the documented acceptance bar"
     },
+    "exempt-retarget-keeps-open-findings-20261216": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Keep open findings when a same-patch retarget makes the PR exempt"
+    },
     "gate-sweep-dispatch-input-20261205": {
       "claim": null,
       "needs": [],

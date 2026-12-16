@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "A test with an unchanged live finding plus an exempting retarget fails on main and holds after the fix",
+    "A test where the retarget also removes or fixes the flagged code still passes",
+    "Targeted tests and Ruff pass; the PR merges through review-gate"
+  ],
+  "context": "Guardrails: reproduce first with a failing test on current main; if it does not reproduce, drop the item with the evidence. Keep ordinary review behaviour otherwise unchanged; one narrow PR from main; follow CONTRIBUTING (App SHIP, green required checks, recorded independent fresh-context review for gate-sensitive changes); never bypass a gate or edit the ruleset; commit as Joe Harris <joeharris76@gmail.com>, no agent trailers. Decision gate: a fix that changes verdict semantics for existing consumers stops for the owner. Source: adversarial review of #174 (F6), 2026-12-16; owner chose to track these as low-priority, unverified.",
+  "description": "[UNVERIFIED] review_check.decide returns exempt before it checks ordinary open findings (main 58ddf272 review_check.py:310-320, cli.py:766). A PR with an unresolved finding retargeted, with the same patch, to a base whose policy exempts it may pass without disposition. Deleted or genuinely fixed code must not be held forever.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:285c61459a07752921c58642",
+      "at": "2026-12-16T14:07:19Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "971ef16a233f466b994a1eff03bafa25",
+      "session_id": "e5228ee9fb614ac8bacb67e2702cfb35"
+    }
+  ]
+}
