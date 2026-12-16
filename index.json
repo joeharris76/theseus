@@ -399,6 +399,13 @@
       "status": "dropped",
       "title": "Review large passive payloads without exposing bulk bytes to models"
     },
+    "review-sweep-retries-quota-failures-20261216": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Verify the scheduled review sweep re-requests reviews that failed on provider quota, and fix it if not"
+    },
     "reviewer-false-positive-invisible-character-on-ascii-files-20261210": {
       "claim": null,
       "needs": [],
