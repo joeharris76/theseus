@@ -1,10 +1,10 @@
 {
   "acceptance": [
-    "A changed non-code file matched by the inert manifest or classifier.data_paths is absent from plan evidence_files even under a soundness prefix, and a shipping verdict that never read it passes the coverage check (test).",
-    "A code-suffixed, .github/, gate, logic or machine-read-doc file matched the same way stays required (test).",
-    "A PR whose only changes are declared data still plans a review (decision REVIEW) with no required reads, and capacity required bytes exclude the data (test).",
-    "The verdict body names the number of declared data files not read; status descriptions are unchanged (test).",
-    "consumer-policy.md documents the rule; make check passes; PR merged on main with hosted review SHIP."
+    "A changed non-code file named by a data<TAB>exact/path inert rule is absent from plan evidence_files even under a soundness path, and listed in declared_data_files; the planned load shrinks (test).",
+    "Code, .github/, gate and logic files named by a data rule stay required; existing inert glob/prefix entries under a soundness path stay required; executable, symlink, binary or mode-unknown declared files stay required (tests).",
+    "A PR whose only changes are declared data still plans a review (decision REVIEW) with no required reads (test).",
+    "The verdict body names the number of declared data files not read on fresh and carried verdicts; status descriptions are unchanged (test).",
+    "consumer-policy.md documents the data rule; ruff check/format clean; PR merged on main with hosted review SHIP."
   ],
   "context": "2026-12-17: PR #180 (head a7cc871685). Owner chose inert-manifest only (data_paths stay required) after seeing the diff. Checks: ruff check/format clean; 1,153 tests passed over plan/derived/report/rounds/audit/evidence/golden/local/preflight files.\n\nReview 1 (a7cc871685): SHIP WITH FIXES D1 (inert entries silently dropped soundness reads), D2 (narrow code test), D3 (no mode/symlink/binary guard). Fixed in 73fcd88cb7: explicit data<TAB>exact/path inert rule (existing kinds unchanged), plain-file and non-binary guard, fail closed when modes unknown. 1,216 tests passed.",
   "description": "## Problem\nThe coverage rule requires every hunk of every required file to be read. Files a consumer declares as data stay required when they sit under a soundness prefix (classifier._in_scope checks soundness before the inert manifest) or match classifier.data_paths (also held as protected). Consumers then hit 'too large' or 'did not read every changed hunk' on generated manifests and seed JSON (benchbox-datagen #77/#78, BenchBox #5027/#5078), and each case grew a bespoke mechanism. Reading digests line by line proves nothing.\n\n## Change\nIn the review plan, drop from evidence_files (required reads) every changed file that the consumer declares as data (inert manifest match, or classifier.data_paths match) and that is not code (code suffix, conftest, .github/), not a gate or logic path, and not a machine-read doc. The files stay in scope (a data-only PR still gets a review), are listed with sizes under the existing 'Not required reads' brief section, and the verdict body says how many declared data files were not read. Required-bytes capacity counts only what remains required. Derived and validated-addition plans are unchanged.\n\n## Decision gates\n- Owner approved the direction 2026-12-17 (choice dialog: 'theseus: inert'); the diff is shown to the owner before the PR opens.\n- Status descriptions are not changed (the gate parses them).\n\n## Guardrails\nNo change to scope or gating, soundness classification, derived/validated paths, or status text. No consumer pin change in this item.",
@@ -43,6 +43,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "0352c66e700f43d9ae02cd082ff54ec9",
+      "session_id": "c7d4e43c41b54054808c2f12822c0bd3"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9cdb217fc30e91581b7df6b1",
+      "at": "2026-12-17T21:18:00Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "510746dae1e44f5eae7cd07c68da5fff",
       "session_id": "c7d4e43c41b54054808c2f12822c0bd3"
     }
   ]
