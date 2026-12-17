@@ -37,10 +37,15 @@
       "title": "Let the hosted reviewer judge corpus-data pull requests by the documented acceptance bar"
     },
     "declared-data-not-read-line-by-line-20261217": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-18T20:35:00Z",
+        "generation": "ea108cb463ba4a22956be9e59c44313b",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9cdb217fc30e91581b7df6b1"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Stop requiring line-by-line reads of declared data files"
     },
     "exempt-retarget-keeps-open-findings-20261216": {
