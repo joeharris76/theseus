@@ -1,0 +1,23 @@
+{
+  "acceptance": [
+    "A changed non-code file matched by the inert manifest or classifier.data_paths is absent from plan evidence_files even under a soundness prefix, and a shipping verdict that never read it passes the coverage check (test).",
+    "A code-suffixed, .github/, gate, logic or machine-read-doc file matched the same way stays required (test).",
+    "A PR whose only changes are declared data still plans a review (decision REVIEW) with no required reads, and capacity required bytes exclude the data (test).",
+    "The verdict body names the number of declared data files not read; status descriptions are unchanged (test).",
+    "consumer-policy.md documents the rule; make check passes; PR merged on main with hosted review SHIP."
+  ],
+  "description": "## Problem\nThe coverage rule requires every hunk of every required file to be read. Files a consumer declares as data stay required when they sit under a soundness prefix (classifier._in_scope checks soundness before the inert manifest) or match classifier.data_paths (also held as protected). Consumers then hit 'too large' or 'did not read every changed hunk' on generated manifests and seed JSON (benchbox-datagen #77/#78, BenchBox #5027/#5078), and each case grew a bespoke mechanism. Reading digests line by line proves nothing.\n\n## Change\nIn the review plan, drop from evidence_files (required reads) every changed file that the consumer declares as data (inert manifest match, or classifier.data_paths match) and that is not code (code suffix, conftest, .github/), not a gate or logic path, and not a machine-read doc. The files stay in scope (a data-only PR still gets a review), are listed with sizes under the existing 'Not required reads' brief section, and the verdict body says how many declared data files were not read. Required-bytes capacity counts only what remains required. Derived and validated-addition plans are unchanged.\n\n## Decision gates\n- Owner approved the direction 2026-12-17 (choice dialog: 'theseus: inert'); the diff is shown to the owner before the PR opens.\n- Status descriptions are not changed (the gate parses them).\n\n## Guardrails\nNo change to scope or gating, soundness classification, derived/validated paths, or status text. No consumer pin change in this item.",
+  "links": [
+    "https://github.com/BenchBox-dev/benchbox-datagen/pull/77"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9cdb217fc30e91581b7df6b1",
+      "at": "2026-12-17T20:34:58Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "435fb589be28473ea8238ff82d83261b",
+      "session_id": "c7d4e43c41b54054808c2f12822c0bd3"
+    }
+  ]
+}

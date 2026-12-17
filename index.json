@@ -36,6 +36,13 @@
       "status": "open",
       "title": "Let the hosted reviewer judge corpus-data pull requests by the documented acceptance bar"
     },
+    "declared-data-not-read-line-by-line-20261217": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Stop requiring line-by-line reads of declared data files"
+    },
     "exempt-retarget-keeps-open-findings-20261216": {
       "claim": null,
       "needs": [],
