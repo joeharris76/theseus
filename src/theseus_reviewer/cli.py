@@ -85,6 +85,7 @@ from .diff import (
     select_files,
 )
 from .evidence import is_binary_candidate
+from .gitmodes import ABSENT_MODE, REGULAR_MODE
 from .globs import glob_match
 from .jev import JevError, JevSession
 from .matchers import Matchers, load_matchers
@@ -1216,6 +1217,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.pool_blocks,
         matchers,
         eligible=eligible,
+        states=inputs.states,
     )
     plan["added_lines"] = _added_ranges(inputs.full_diff)
     plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
@@ -1450,9 +1452,13 @@ def _brief_plan(policy: Policy, files: list[ChangedFile], matchers: Matchers) ->
 
 
 def _declared_data(path: str, policy: Policy, matchers: Matchers) -> bool:
-    """A non-code file the consumer declares inert: listed with its size, never a required read."""
+    """A non-code file named by a data rule of the inert manifest: listed with its size, never a required read."""
     held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths)
-    return matchers.is_inert_path(path) and not derived.is_code_path(path) and not matching([path], held)
+    return matchers.is_declared_data(path) and not derived.is_code_path(path) and not matching([path], held)
+
+
+def _plain_file(state: protocol.FileState | None) -> bool:
+    return state is not None and state.new_mode == REGULAR_MODE and state.old_mode in (REGULAR_MODE, ABSENT_MODE)
 
 
 def _plan_review(
@@ -1468,6 +1474,7 @@ def _plan_review(
     matchers: Matchers,
     *,
     eligible: derived.Eligible | derived.ValidatedEligible | None = None,
+    states: Sequence[protocol.FileState] | None = None,
 ) -> None:
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
@@ -1498,12 +1505,17 @@ def _plan_review(
         else sorted({item.path for item in reviewed_now if item.path in in_scope and not item.removed})
     )
     declared_data: list[str] = []
-    if eligible is None:
+    if eligible is None and states is not None:
         required_now = set(evidence_files)
+        by_path = {state.new_path: state for state in states}
+        opaque = binary_files(full_diff or "")
         declared_data = sorted(
             item.path
             for item in reviewed_now
-            if item.path in required_now and all(_declared_data(path, policy, matchers) for path in item.paths)
+            if item.path in required_now
+            and item.path not in opaque
+            and _plain_file(by_path.get(item.path))
+            and all(_declared_data(path, policy, matchers) for path in item.paths)
         )
         unread = set(declared_data)
         evidence_files = [path for path in evidence_files if path not in unread]
