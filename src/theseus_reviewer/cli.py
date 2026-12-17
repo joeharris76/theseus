@@ -1449,6 +1449,12 @@ def _brief_plan(policy: Policy, files: list[ChangedFile], matchers: Matchers) ->
     return plan
 
 
+def _declared_data(path: str, policy: Policy, matchers: Matchers) -> bool:
+    """A non-code file the consumer declares inert: listed with its size, never a required read."""
+    held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths)
+    return matchers.is_inert_path(path) and not derived.is_code_path(path) and not matching([path], held)
+
+
 def _plan_review(
     plan: dict[str, Any],
     out_dir: Path,
@@ -1491,6 +1497,16 @@ def _plan_review(
         if eligible is not None
         else sorted({item.path for item in reviewed_now if item.path in in_scope and not item.removed})
     )
+    declared_data: list[str] = []
+    if eligible is None:
+        required_now = set(evidence_files)
+        declared_data = sorted(
+            item.path
+            for item in reviewed_now
+            if item.path in required_now and all(_declared_data(path, policy, matchers) for path in item.paths)
+        )
+        unread = set(declared_data)
+        evidence_files = [path for path in evidence_files if path not in unread]
     held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths, *policy.classifier.data_paths)
 
     def _protected(path: str) -> bool:
@@ -1547,6 +1563,8 @@ def _plan_review(
             },
         }
     )
+    if declared_data:
+        plan["declared_data_files"] = declared_data
     brief_mode, brief_bytes = _choose_brief_mode(
         plan,
         out_dir,

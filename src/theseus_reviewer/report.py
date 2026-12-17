@@ -363,6 +363,13 @@ def _attestation(
     return str(held["attested_by"])
 
 
+def _declared_data_note(plan: Mapping[str, Any]) -> list[str]:
+    count = len(plan.get("declared_data_files") or ())
+    if not count:
+        return []
+    return [f"{count} declared data file{'' if count == 1 else 's'} listed, not read", ""]
+
+
 def _strike_line(plan: Mapping[str, Any], strikes: int) -> list[str]:
     limit = (plan.get("protocol") or {}).get("max_do_not_ship")
     if not strikes or not limit:
@@ -977,6 +984,8 @@ def finalize(
         lines = _head(plan, mark, headline)
         if attested is not None:
             lines += [status_text.derived_note(attested), ""]
+        if decided:
+            lines += _declared_data_note(plan)
         if judgement is not None:
             lines += _meta(
                 plan, open_severities, judgement.fixed, judgement.withdrawn, bool(open_severities) and decided
@@ -1113,6 +1122,7 @@ def carried(plan: Mapping[str, Any]) -> Final:
             ),
         ),
         *([status_text.derived_note(attested), ""] if attested is not None else []),
+        *_declared_data_note(plan),
         "The patch is unchanged since that head was reviewed, so no reviewer ran."
         if moved
         else "No reviewer ran: the decision on this head is recorded again, bound to this run.",
@@ -1173,6 +1183,7 @@ def adjudicated(plan: Mapping[str, Any]) -> Final:
     lines = [
         *_head(plan, label, _carried_head(label, decision, len(open_defects), f"owner ruling: {action} {defect_id}")),
         *([status_text.derived_note(attested), ""] if attested is not None else []),
+        *_declared_data_note(plan),
         f"**Owner ruling:** {action} {defect_id} - {reason}",
         "",
         effect,

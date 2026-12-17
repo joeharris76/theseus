@@ -5,6 +5,7 @@ import json
 import re
 import stat
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from theseus_reviewer import adjudication, cli, coverage, gitdiff, github, proto
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
 from theseus_reviewer.dedup import fingerprint
+from theseus_reviewer.inert_paths import InertMatcher
 from theseus_reviewer.policy import BRIEF_MAX_BYTES, INLINE_BRIEF_MAX_BYTES
 from theseus_reviewer.render import dispute_listing
 from theseus_reviewer.retry import State
