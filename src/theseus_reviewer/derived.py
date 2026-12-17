@@ -314,7 +314,7 @@ def _exact_paths(
     for path in raw:
         if _bad_path(path) or any(char in path for char in "*?["):
             raise DerivedError(f"{label} {key} {path!r} must be an exact relative path")
-        if _code_path(path):
+        if is_code_path(path):
             raise DerivedError(f"{label} {key} {path!r} may be a code file")
         if key == "derived" and not path.endswith(".json"):
             raise DerivedError(f"{label} {key} {path!r} must end in .json")
@@ -395,7 +395,7 @@ def _validated_fits(
                 return None
             regenerated.append(item.path)
         elif entry.is_added_data(item.path):
-            if item.status != "added" or state.old_mode != ABSENT_MODE or _code_path(item.path):
+            if item.status != "added" or state.old_mode != ABSENT_MODE or is_code_path(item.path):
                 return None
             added.append(item.path)
         else:
@@ -444,7 +444,7 @@ def _state_ok(state: FileState | None, summary: bool, added: bool) -> bool:
     return old_ok and state.new_mode == REGULAR_MODE and (summary or not added)
 
 
-def _code_path(path: str) -> bool:
+def is_code_path(path: str) -> bool:
     return path.endswith(CODE_SUFFIXES) or path.rsplit("/", 1)[-1].startswith("conftest") or path.startswith(".github/")
 
 
@@ -462,7 +462,7 @@ def _fits(entry: DerivedEntry, files: Sequence[ChangedFile], states: Mapping[str
                 return False
             summary_changed = True
         else:
-            if item.status != DATA_STATUS or _code_path(item.path):
+            if item.status != DATA_STATUS or is_code_path(item.path):
                 return False
             data += 1
         if not _state_ok(states.get(item.path), is_summary, item.status == "added"):

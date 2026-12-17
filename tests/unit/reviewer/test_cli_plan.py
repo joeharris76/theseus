@@ -5,6 +5,7 @@ import json
 import re
 import stat
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from theseus_reviewer import adjudication, cli, coverage, gitdiff, github, proto
 from theseus_reviewer.classifier import ChangedFile
 from theseus_reviewer.classify import Classification
 from theseus_reviewer.dedup import fingerprint
+from theseus_reviewer.inert_paths import InertMatcher
 from theseus_reviewer.policy import BRIEF_MAX_BYTES, INLINE_BRIEF_MAX_BYTES
 from theseus_reviewer.render import dispute_listing
 from theseus_reviewer.retry import State
@@ -2547,3 +2549,93 @@ def test_the_dispute_title_is_the_bare_title_in_the_plan_and_the_brief(
     expected = first if first == "Plain prose heading" else "Drops a row"
     assert plan["disputes"][0]["title"] == expected
     assert f"- D1 {CAPTURE}: {expected}\n" in dispute_listing(plan["disputes"])
+
+
+ANSWERS = "_sources/tpc-h/dbgen/answers/q1.out"
+
+
+def _declare_inert(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    real = cli.load_matchers
+    monkeypatch.setattr(
+        cli, "load_matchers", lambda consumer, root: replace(real(consumer, root), inert=InertMatcher.from_text(text))
+    )
+
+
+def _declare_data(monkeypatch: pytest.MonkeyPatch, *paths: str) -> None:
+    _declare_inert(monkeypatch, "".join(f"data\t{path}\n" for path in paths))
+
+
+def _modified(path: str, lines: int, header: str = "") -> tuple[dict[str, Any], str]:
+    body = "".join(f"+row {n}\n" for n in range(lines))
+    diff = f"diff --git a/{path} b/{path}\n{header}--- a/{path}\n+++ b/{path}\n@@ -1,1 +1,{lines + 1} @@\n a\n{body}"
+    return {"filename": path, "additions": lines, "deletions": 0}, diff
+
+
+def _with_checker(path: str, lines: int, header: str = "") -> FakeGitHub:
+    data, diff = _modified(path, lines, header)
+    checker, checker_diff = _modified(CHECKER, 1)
+    return _fake(files=[checker, data], diff=checker_diff + diff)
+
+
+def test_a_declared_data_file_under_a_soundness_path_is_listed_but_not_required(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    before, after = tmp_path / "before", tmp_path / "after"
+    before.mkdir()
+    after.mkdir()
+    _, _, undeclared = _plan(monkeypatch, before, _with_checker(ANSWERS, 20000))
+    assert undeclared["evidence_files"] == [ANSWERS, CHECKER] and "declared_data_files" not in undeclared
+    _declare_data(monkeypatch, ANSWERS)
+    _, values, plan = _plan(monkeypatch, after, _with_checker(ANSWERS, 20000))
+    assert values["decision"] == "review"
+    assert plan["evidence_files"] == [CHECKER] and plan["declared_data_files"] == [ANSWERS]
+    assert ANSWERS in plan["scope_paths"] and ANSWERS in [item["path"] for item in plan["reviewed_files"]]
+    assert plan["review_load_tokens"] < undeclared["review_load_tokens"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["_sources/tpc-h/dbgen/answers/gen.py", ".github/workflows/answers.txt", "benchbox/core/equivalence/table.csv"],
+)
+def test_code_gate_and_logic_files_stay_required_when_declared_data(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+) -> None:
+    _declare_data(monkeypatch, path)
+    _, _, plan = _plan(monkeypatch, tmp_path, _with_checker(path, 3))
+    assert path in plan["evidence_files"] and "declared_data_files" not in plan
+
+
+def test_an_inert_prefix_under_a_soundness_path_stays_required(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _declare_inert(monkeypatch, "prefix\t_sources/tpc-h/dbgen/answers/\n")
+    _, _, plan = _plan(monkeypatch, tmp_path, _with_checker(ANSWERS, 3))
+    assert ANSWERS in plan["evidence_files"] and "declared_data_files" not in plan
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["old mode 100644\nnew mode 100755\n", "old mode 100644\nnew mode 120000\n"],
+    ids=["executable", "symlink"],
+)
+def test_declared_data_that_is_not_a_plain_file_stays_required(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, header: str
+) -> None:
+    _declare_data(monkeypatch, ANSWERS)
+    _, _, plan = _plan(monkeypatch, tmp_path, _with_checker(ANSWERS, 3, header))
+    assert ANSWERS in plan["evidence_files"] and "declared_data_files" not in plan
+
+
+def test_declared_data_that_shows_as_binary_stays_required(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _declare_data(monkeypatch, ANSWERS)
+    checker, checker_diff = _modified(CHECKER, 1)
+    binary = f"diff --git a/{ANSWERS} b/{ANSWERS}\nindex 1111111..2222222 100644\nBinary files a/{ANSWERS} and b/{ANSWERS} differ\n"
+    files = [checker, {"filename": ANSWERS, "additions": 0, "deletions": 0}]
+    _, _, plan = _plan(monkeypatch, tmp_path, _fake(files=files, diff=checker_diff + binary))
+    assert ANSWERS in plan["evidence_files"] and "declared_data_files" not in plan
+
+
+def test_a_change_of_declared_data_alone_is_still_reviewed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _declare_data(monkeypatch, ANSWERS)
+    data, diff = _modified(ANSWERS, 5)
+    _, values, plan = _plan(monkeypatch, tmp_path, _fake(files=[data], diff=diff))
+    assert values["decision"] == "review"
+    assert plan["evidence_files"] == [] and plan["declared_data_files"] == [ANSWERS]

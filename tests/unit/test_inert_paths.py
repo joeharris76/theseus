@@ -94,11 +94,24 @@ def test_from_file_reads_a_manifest(tmp_path: Path) -> None:
         ("bogus\tx\n", "unknown rule kind 'bogus'"),
         ("prefix\tdocs\n", "prefix must end with '/'"),
         ("docs/**\n", "expected kind<TAB>pattern"),
+        ("data\tcontracts/*.txt\n", "a data rule must name one exact file"),
+        ("data\tcontracts/\n", "a data rule must name one exact file"),
     ],
 )
 def test_malformed_inert_manifests_are_refused(text: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         InertMatcher.from_text(text)
+
+
+def test_a_data_rule_declares_one_exact_file_as_inert_data() -> None:
+    matcher = InertMatcher.from_text("data\tcontracts/output_contracts.txt\nglob\tdocs/**\n")
+    assert matcher.is_declared_data("contracts/output_contracts.txt")
+    assert matcher.is_inert_path("contracts/output_contracts.txt")
+    assert not matcher.is_declared_data("contracts/output_contracts.txt.bak")
+    assert not matcher.is_inert_path("contracts/output_contracts.txt.bak")
+    assert matcher.is_inert_path("docs/guide.md") and not matcher.is_declared_data("docs/guide.md")
+    excepted = InertMatcher.from_text("data\tcontracts/output_contracts.txt\nexcept\tcontracts/*\n")
+    assert not excepted.is_declared_data("contracts/output_contracts.txt")
 
 
 def test_any_inert_is_true_when_any_path_is_inert() -> None:
