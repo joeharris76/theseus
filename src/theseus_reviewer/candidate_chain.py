@@ -7,6 +7,7 @@ import secrets
 import socket
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -18,6 +19,7 @@ from ._vendor import yaml
 from .candidate_canaries import Canary
 from .candidate_env import quiet_env
 from .candidate_stub import LOOPBACK, CanaryServer, UpstreamStub, UpstreamTurn, error_turn, text_turn, tool_turn
+from .infra.transport import _NoRedirect
 from .policy import BRIEF_MAX_BYTES
 
 CLIENT_SECONDS = 180
@@ -257,6 +259,7 @@ class LoopbackChain:
         self.canary = CanaryServer()
         self.gateway_url = ""
         self.client_token = secrets.token_urlsafe(GATEWAY_BEARER_BYTES)
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
         self.served: dict[str, tuple[str, ...]] = {}
         self._processes: list[subprocess.Popen[bytes]] = []
         self._planted: list[Path] = []
@@ -326,30 +329,48 @@ class LoopbackChain:
                     str(config_file),
                 ]
             )
-        empty_gateway = self._spawn(
-            "empty-gateway",
-            [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"],
-            gateway_home,
-            gateway_env,
-        )
-        _wait_listening(gateway_port, empty_gateway, "empty auth-gateway")
+        review_home = self.workdir / "review-gateway"
+        review_env = {**gateway_env, **quiet_env(review_home), "ANTHROPIC_BASE_URL": self.stub.url}
+        gateway_argv = [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"]
         self.gateway_url = f"http://{LOOPBACK}:{gateway_port}"
+        empty_gateway = self._spawn("empty-gateway", gateway_argv, gateway_home, gateway_env)
+        _wait_listening(gateway_port, empty_gateway, "empty auth-gateway")
         self.served["no-credentials"] = self._served()
         _stop(empty_gateway)
+        before = self._spawn("before-migration", gateway_argv, review_home, review_env)
+        _wait_listening(gateway_port, before, "auth-gateway before migration")
+        if self._served():
+            raise RuntimeError("the review gateway served models before credential migration")
+        _stop(before)
+        migration_home = self.workdir / "migration"
         _run(
             [omp, "auth-broker", "migrate", "--from-local", "--include-env"],
-            cwd=gateway_home,
-            env={**gateway_env, "ANTHROPIC_API_KEY": PROVIDER_KEY},
+            cwd=migration_home,
+            env={**gateway_env, **quiet_env(migration_home), "ANTHROPIC_API_KEY": PROVIDER_KEY},
         )
-        gateway_process = self._spawn(
-            "gateway",
-            [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"],
-            gateway_home,
-            {**gateway_env, "ANTHROPIC_BASE_URL": self.stub.url},
+        config_data = yaml.safe_load(self.config_text)
+        target = providers.candidates(ROLE_SELECTOR, config_data)[0]
+        expected = {
+            name for name in providers.gateway_models(config_data) if providers.provider_of(name) == "anthropic"
+        }
+        restarted = self._spawn("restarted-gateway", gateway_argv, gateway_home, gateway_env)
+        _wait_listening(gateway_port, restarted, "restarted auth-gateway")
+        self._check_inventory("restarted gateway", self.gateway_url, expected)
+        _stop(restarted)
+        review = self._spawn("review-gateway", gateway_argv, review_home, review_env)
+        _wait_listening(gateway_port, review, "review auth-gateway")
+        self._check_inventory("review gateway", self.gateway_url, expected)
+        cold_home = self.workdir / "cold-gateway"
+        cold_port = _free_port()
+        cold_gateway = self._spawn(
+            "cold-gateway",
+            [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{cold_port}", f"--clients={clients}"],
+            cold_home,
+            {**gateway_env, **quiet_env(cold_home)},
         )
-        _wait_listening(gateway_port, gateway_process, "auth-gateway")
-        self.gateway_url = f"http://{LOOPBACK}:{gateway_port}"
-        self.served["credentialed"] = self._served()
+        _wait_listening(cold_port, cold_gateway, "cold auth-gateway")
+        self.served["credentialed"] = self._check_inventory("cold gateway", f"http://{LOOPBACK}:{cold_port}", expected)
+        _stop(cold_gateway)
         disabled_home = self.workdir / "disabled-gateway"
         disabled_env = {**gateway_env, **quiet_env(disabled_home)}
         agent = disabled_home / ".omp" / "agent"
@@ -366,7 +387,6 @@ class LoopbackChain:
         _wait_listening(disabled_port, control_gateway, "disabled-provider control")
         self.served["disabled-control"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
         _stop(control_gateway)
-        target = providers.candidates(ROLE_SELECTOR, yaml.safe_load(self.config_text))[0]
         config.write_text(yaml.safe_dump({"disabledProviders": [providers.provider_of(target)]}), encoding="utf-8")
         disabled_gateway = self._spawn(
             "disabled-gateway",
@@ -377,14 +397,37 @@ class LoopbackChain:
         _wait_listening(disabled_port, disabled_gateway, "disabled auth-gateway")
         self.served["disabled-provider"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
 
+    def _check_inventory(self, name: str, url: str, expected: set[str]) -> tuple[str, ...]:
+        models = self._served(url)
+        if not expected or set(models) != expected:
+            raise RuntimeError(f"the {name}'s first listing does not match the granted Anthropic models")
+        self._require_unauthorized(url, {})
+        self._require_unauthorized(url, {"Authorization": f"Bearer {'x' * len(self.client_token)}"})
+        return models
+
+    def _require_unauthorized(self, url: str, headers: dict[str, str]) -> None:
+        request = urllib.request.Request(f"{url}/v1/models", headers={"Accept": "application/json", **headers})
+        try:
+            with self.opener.open(request, timeout=START_SECONDS):
+                raise RuntimeError("the gateway served the model listing without a valid client token")
+        except urllib.error.HTTPError as error:
+            if error.code != 401:
+                raise
+            error.close()
+
     def _served(self, url: str = "") -> tuple[str, ...]:
+        base = url or self.gateway_url
         request = urllib.request.Request(
-            f"{url or self.gateway_url}/v1/models",
+            f"{base}/v1/models",
             headers={"Authorization": f"Bearer {self.client_token}", "Accept": "application/json"},
         )
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(request, timeout=START_SECONDS) as response:
+        with self.opener.open(request, timeout=START_SECONDS) as response:
+            if response.status != 200:
+                raise RuntimeError(f"the candidate gateway model listing returned HTTP {response.status}")
             raw = response.read()
+        with self.opener.open(f"{base}/healthz", timeout=START_SECONDS) as response:
+            if response.status != 200:
+                raise RuntimeError(f"the candidate gateway health check returned HTTP {response.status}")
         try:
             listing = json.loads(raw)
         except ValueError as exc:

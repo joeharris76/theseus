@@ -1202,6 +1202,9 @@ def test_a_catalog_listing_that_fails_is_red(tmp_path: Path) -> None:
     assert check.failures == ("the model catalog could not be listed: exit code 1",)
 
 
+ANTHROPIC_MODELS = ("anthropic/claude-fable-5-1", "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5")
+
+
 def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
     binary = tmp_path / "omp"
     binary.write_text(
@@ -1212,6 +1215,7 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "args = sys.argv[1:]\n"
         f"mode = {mode!r}\n"
         f"listing = {listing!r}\n"
+        f"granted = {ANTHROPIC_MODELS!r}\n"
         "if args[:2] == ['auth-broker', 'token']:\n"
         "    print('stub-broker-token')\n"
         "elif args[:2] == ['auth-broker', 'migrate']:\n"
@@ -1220,12 +1224,42 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "    host, port = args[3].rsplit(':', 1)\n"
         "    class Handler(BaseHTTPRequestHandler):\n"
         "        def do_GET(self):\n"
+        "            snapshot = Path.home() / 'empty-snapshot'\n"
+        "            migrated = (Path.cwd().parent / 'credentialed').exists()\n"
+        "            if self.path == '/healthz':\n"
+        "                if migrated and mode == 'stale-first':\n"
+        "                    snapshot.unlink(missing_ok=True)\n"
+        "                self.send_response(200)\n"
+        "                self.end_headers()\n"
+        "                return\n"
+        "            if mode == 'redirect':\n"
+        "                self.send_response(302)\n"
+        "                self.send_header('Location', listing)\n"
+        "                self.end_headers()\n"
+        "                return\n"
+        "            token = (Path.cwd().parent / 'client-token').read_text()\n"
+        "            auth = self.headers.get('Authorization')\n"
+        "            bypass = 'missing-auth' if auth is None else 'bad-auth'\n"
+        "            override = 'ANTHROPIC_BASE_URL' in os.environ\n"
+        "            seen_empty = Path.home() / 'seen-empty'\n"
+        "            if not migrated:\n"
+        "                seen_empty.touch()\n"
+        "            if auth != 'Bearer ' + token and (override or seen_empty.exists() or mode != bypass):\n"
+        "                self.send_response(401)\n"
+        "                self.end_headers()\n"
+        "                return\n"
         "            models = []\n"
         "            disabled = Path.home() / '.omp/agent/config.yml'\n"
-        "            credentialed = (Path.cwd().parent / 'credentialed').exists()\n"
+        "            credentialed = migrated\n"
+        "            if not credentialed and not override and mode in ('stale-snapshot', 'stale-first'):\n"
+        "                snapshot.touch()\n"
+        "            elif snapshot.exists():\n"
+        "                credentialed = False\n"
+        "                if mode != 'stale-snapshot':\n"
+        "                    snapshot.unlink()\n"
         "            hidden = disabled.exists() and '- anthropic' in disabled.read_text()\n"
         "            if credentialed and (not hidden or mode == 'ignores-disabled'):\n"
-        "                models = ['anthropic/claude-sonnet-5-5']\n"
+        "                models = [m for m in granted if mode != 'missing-opus' or 'opus' not in m]\n"
         "            if mode == 'config-loses-credentials' and disabled.exists():\n"
         "                models = []\n"
         "            data = dict(data=[dict(id=model) for model in models])\n"
@@ -1234,7 +1268,7 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "            if mode == 'malformed-disabled' and hidden:\n"
         "                data = listing\n"
         "            body = json.dumps(data).encode()\n"
-        "            self.send_response(200)\n"
+        "            self.send_response(202 if mode == 'accepted' else 200)\n"
         "            self.end_headers()\n"
         "            self.wfile.write(body)\n"
         "        def log_message(self, *_): pass\n"
@@ -1257,10 +1291,42 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
         assert clients[cli.GATEWAY_CLIENT]["models"]
         assert chain.served == {
             "no-credentials": (),
-            "credentialed": (candidate_checks.QUOTA_PRIMARY,),
-            "disabled-control": (candidate_checks.QUOTA_PRIMARY,),
+            "credentialed": ANTHROPIC_MODELS,
+            "disabled-control": ANTHROPIC_MODELS,
             "disabled-provider": (),
         }
+
+
+@pytest.mark.parametrize("mode", ["stale-snapshot", "stale-first", "missing-opus"])
+def test_restarted_gateway_must_serve_all_granted_models_on_its_first_listing(tmp_path: Path, mode: str) -> None:
+    binary = _served_binary(tmp_path, mode)
+    with pytest.raises(RuntimeError, match="restarted gateway's first listing does not match"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("the restarted gateway served an incomplete model list")
+
+
+@pytest.mark.parametrize("mode", ["missing-auth", "bad-auth"])
+def test_model_listing_requires_a_valid_client_token(tmp_path: Path, mode: str) -> None:
+    binary = _served_binary(tmp_path, mode)
+    with pytest.raises(RuntimeError, match="without a valid client token"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("the model list was public")
+
+
+def test_pending_response_is_not_an_inventory_observation(tmp_path: Path) -> None:
+    binary = _served_binary(tmp_path, "accepted")
+    with pytest.raises(RuntimeError, match="model listing returned HTTP 202"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("a pending model list was accepted")
+
+
+def test_model_listing_cannot_redirect_the_client_to_another_server(tmp_path: Path) -> None:
+    with candidate_stub.CanaryServer() as canary:
+        binary = _served_binary(tmp_path, "redirect", canary.url)
+        with pytest.raises(urllib.error.HTTPError, match="redirect refused"):
+            with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+                pytest.fail("the gateway redirected the authenticated model listing")
+        assert canary.hits == []
 
 
 @pytest.mark.parametrize("mode", ["config-loses-credentials", "ignores-disabled"])
