@@ -3,7 +3,7 @@
     "A review whose omp run fell back to another model records the model that produced the verdict, and the report shows it.",
     "A test drives a usage-limit fallback and asserts the recorded model."
   ],
-  "context": "Theseus #187 9abab0cf933abf6e7500e6d88821b9b45632b293: resolved target separate from final assistant identity; identified non-candidates cannot approve. 413 tests passed plus Ruff, independent MarkerCheck SHIP. Pending hosted verdict and required checks.",
+  "context": "Theseus #187 9abab0cf933abf6e7500e6d88821b9b45632b293: resolved target separate from final assistant identity; identified non-candidates cannot approve. 413 tests passed plus Ruff, independent MarkerCheck SHIP. Pending hosted verdict and required checks.\n\n#187 137500f5: fail closed on missing or unplanned identity even without gateway resolution. Shared final-message selection excludes malformed trailing events. 731 tests, Ruff and independent MarkerCheck SHIP. Hosted review-gate passed; awaiting required checks and final base.",
   "description": "Theseus records the model it chooses before a run (resolution.to_json(), attempts.py), and refuses a replayed attempt that ran a different model than the policy selects (attempts.py:235-236). When omp itself switches models mid-run at a usage limit (retry.fallbackOn: usage-limit with fallbackChains in .github/review-omp-config.yml), nothing parses the model that actually answered, so the receipt and the nominal-to-target report can name a model that did not write the verdict.",
   "sessions": [
     {
@@ -38,6 +38,14 @@
       "generation": "232cd5fc1d384ffbad4a4a27fc0f77ac",
       "op": "release",
       "op_id": "8b47839df7e54ecbbdde19e5fb775165",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T21:33:17Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "53f47865a08a4670a8b358f8b845ba5f",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
