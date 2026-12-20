@@ -2006,6 +2006,22 @@ def _choose_brief_mode(
     return "file-list", typical + priority_rows
 
 
+def _answering_model(capture: Mapping[str, Any] | None, candidates: Sequence[str]) -> str:
+    if not capture:
+        return ""
+    for event in reversed(capture.get("events", ())):
+        if not isinstance(event, dict) or event.get("type") != "message_end":
+            continue
+        message = event.get("message")
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        if message.get("stopReason") != "stop":
+            return ""
+        model = f"{message.get('provider', '')}/{message.get('model', '')}"
+        return model if any(providers.strip_effort(option) == model for option in candidates) else ""
+    return ""
+
+
 def command_review(args: argparse.Namespace) -> int:
     plan_path = Path(args.plan)
     plan = _read_json(plan_path)
@@ -2037,6 +2053,11 @@ def command_review(args: argparse.Namespace) -> int:
             now=_now(),
             plan=plan,
         )
+    resolved = getattr(args, "resolved", None)
+    if resolved and outcome.verdict is not None:
+        answering = _answering_model(outcome.capture, plan.get("candidates", {}).get(reviewer.name, ()))
+        if answering:
+            resolved = {**resolved, "answered_by": answering}
     artifact = attempt_files.build_artifact(
         run_id=os.environ["GITHUB_RUN_ID"],
         pr=plan["pr"],
@@ -2046,7 +2067,7 @@ def command_review(args: argparse.Namespace) -> int:
         verdict=outcome.verdict,
         missing=outcome.missing,
         diagnostic=outcome.diagnostic,
-        resolved=getattr(args, "resolved", None),
+        resolved=resolved,
     )
     _write_json(Path(args.out_dir) / attempt_files.artifact_name(args.slot), artifact)
     if outcome.capture is not None:

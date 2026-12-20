@@ -36,6 +36,7 @@ class Attempt:
     target: str = ""
     nominal: str = ""
     unseen: tuple[tuple[str, str, int, int], ...] = ()
+    answered_by: str = ""
 
 
 @dataclass(frozen=True)

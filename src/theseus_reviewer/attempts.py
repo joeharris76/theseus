@@ -110,6 +110,12 @@ def _attempt(
     resolved = data.get("resolved")
     if isinstance(resolved, Mapping):
         attempt = replace(attempt, target=str(resolved.get("target") or ""), nominal=str(resolved.get("nominal") or ""))
+        answer = resolved.get("answered_by")
+        if answer and any(
+            selection.providers.strip_effort(candidate) == answer
+            for candidate in plan.get("candidates", {}).get(attempt.reviewer, ())
+        ):
+            attempt = replace(attempt, answered_by=answer)
     raw = data["recovery"]
     if raw is None:
         return attempt

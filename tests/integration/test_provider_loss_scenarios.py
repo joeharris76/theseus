@@ -66,7 +66,17 @@ def test_losing_any_one_provider_still_reviews_every_bucket_on_a_served_candidat
     assert "Run details" in body and f"not served by the gateway: {lost}" in body
     if expected != options[0]:
         assert f"{options[0]} → {expected}" in body
-        assert f"Model that ran: `{expected}`." in body
+        assert f"Model that ran: `{providers.strip_effort(expected)}`." in body
+
+
+def test_quota_fallback_reports_answer_not_initial_selection(harness: Harness) -> None:
+    primary, alternative, *_ = _options("medium")
+    head, run = _reviewed(harness, 401, "medium", [{**SHIP, "after_quota": alternative}])
+    assert _status(harness, head)["state"] == "success"
+    [attempt] = run.attempts()
+    assert attempt["resolved"]["target"] == primary
+    assert attempt["resolved"]["answered_by"] == providers.strip_effort(alternative)
+    assert f"Model that ran: `{providers.strip_effort(alternative)}`." in harness.github.reviews[401][-1]["body"]
 
 
 @pytest.mark.parametrize("bucket", SOLE_BUCKETS)

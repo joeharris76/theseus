@@ -976,7 +976,7 @@ def finalize(
     limit = rules.get("max_do_not_ship")
     mark, headline = _headline(judgement, description, unrecorded, shown_strikes, limit)
     attested = _attestation(plan) if decided else None
-    ran = terminal.target if terminal is not None and terminal.target != terminal.nominal else ""
+    ran = terminal.answered_by if terminal is not None else ""
     rework = decided and judgement.decision == protocol.DO_NOT_SHIP
 
     def render(cap: int | None, evidence_cap: int | None = None) -> str:
