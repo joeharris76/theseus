@@ -75,12 +75,17 @@ def _matches(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
-def _in_scope(path: str, rules: ClassifierRules, matchers: Matchers) -> bool:
-    if matchers.is_soundness_path(path) or _matches(path, rules.gate_paths):
+def in_review_scope(path: str, exempt_paths: Iterable[str], gate_paths: Iterable[str], matchers: Matchers) -> bool:
+    """The one scope rule of the planner and the hosted gate: a declared data file outranks every exemption."""
+    if matchers.is_soundness_path(path) or _matches(path, gate_paths) or matchers.declares_data(path):
         return True
     if matchers.is_inert_path(path):
         return False
-    return not _matches(path, rules.exempt_paths)
+    return not _matches(path, exempt_paths)
+
+
+def _in_scope(path: str, rules: ClassifierRules, matchers: Matchers) -> bool:
+    return in_review_scope(path, rules.exempt_paths, rules.gate_paths, matchers)
 
 
 def soundness_scope(
