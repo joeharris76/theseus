@@ -123,10 +123,15 @@
       "title": "Bundle default omp_candidate fixtures in wheel and add theseus omp-attest fan-out CLI"
     },
     "omp-mid-run-fallback-model-unrecorded-20261210": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-21T19:22:46Z",
+        "generation": "232cd5fc1d384ffbad4a4a27fc0f77ac",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965"
+      },
       "needs": [],
       "priority": "medium",
-      "status": "open",
+      "status": "active",
       "title": "Record the model that actually ran when omp switches to a fallback model during a review"
     },
     "omp-newest-qualified-20261220": {
