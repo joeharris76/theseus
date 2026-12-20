@@ -753,27 +753,50 @@ def _initial_scope_stop(
     repo: str,
     matchers: Matchers,
     maintainer_requested: bool,
-) -> tuple[set[str] | None, bool]:
+    live_findings: Callable[[], set[str]],
+) -> tuple[set[str] | None, bool, bool]:
+    """The paths a round reviews, whether the plan stops here, and whether the round only re-reviews open findings."""
     scope = soundness_scope(files, policy.classifier, matchers)
     if len(files) < int(pull.get("changed_files") or 0):
         plan["decision"] = HOLD
         plan["decision_reason"] = (
             f"the changed-file listing is incomplete ({len(files)} of {pull['changed_files']} files): owner review"
         )
-        return None, True
-    plan["scope_paths"] = list(scope.paths)
+        return None, True, False
+    held = live_findings() if not scope.soundness else set()
+    plan["scope_paths"] = sorted(held) if held else list(scope.paths)
     plan["gate_paths"] = list(scope.gate_paths)
-    plan["scope_reasons"] = list(scope.reasons)
-    if not scope.soundness:
+    plan["scope_reasons"] = (
+        ["re-reviews open findings on exempt files: " + ", ".join(sorted(held))] if held else list(scope.reasons)
+    )
+    if not scope.soundness and not held:
         plan["decision"] = SUCCESS
         plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
-        return None, True
+        return None, True, False
     is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
     if is_fork and not maintainer_requested:
         plan["decision"] = FORK
         plan["decision_reason"] = "fork: owner review"
-        return None, True
-    return set(scope.paths), False
+        return None, True, False
+    return (held, False, True) if held else (set(scope.paths), False, False)
+
+
+def _live_findings(repo: str, pr: int, bot_login: str, files: list[ChangedFile]) -> set[str]:
+    """Paths of the files this pull request still changes that the latest round leaves unresolved.
+
+    A file the diff deletes or no longer lists holds nothing; a rename holds both of its paths. A history that cannot
+    be read holds every listed path, so the ordinary round reports it.
+    """
+    live = [item for item in files if not item.removed]
+    everything = {path for item in live for path in item.paths}
+    try:
+        found = _plan_history(repo, pr, bot_login)
+    except edits.EditStateError:
+        return everything
+    if found.error is not None:
+        return everything
+    flagged = protocol.exempt_hold_paths(found.latest, everything)
+    return {path for item in live if flagged.intersection(item.paths) for path in item.paths}
 
 
 def command_plan(args: argparse.Namespace) -> int:
@@ -809,8 +832,15 @@ def command_plan(args: argparse.Namespace) -> int:
     if event_name == "issue_comment" and not (_is_rerun_command(event) or _is_adjudication(event_name, event)):
         plan["decision_reason"] = "the comment is not a review command"
         return _finish_plan(out_dir, plan)
-    in_scope_initial, stopped = _initial_scope_stop(
-        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
+    in_scope_initial, stopped, targeted = _initial_scope_stop(
+        plan,
+        pull,
+        files,
+        policy,
+        repo,
+        matchers,
+        _maintainer_requested(event_name, event, plan["head_sha"]),
+        lambda: _live_findings(repo, pr, policy.bot_login, files),
     )
     if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
         plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})
@@ -913,6 +943,7 @@ def command_plan(args: argparse.Namespace) -> int:
         RoundInputs(
             files=files,
             in_scope=in_scope,
+            targeted=targeted,
             full_diff=full_diff,
             states=states,
             found=found,
@@ -950,6 +981,7 @@ class RoundInputs:
     event_name: str
     base_changed_at: datetime | None
     base_change_unreadable: bool
+    targeted: bool = False
     reason_suffix: str | None = None
     deferred: retry.RerunDecision | None = None
     marked: bool = False
@@ -1122,11 +1154,19 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         for item in (inputs.found.latest or {}).get("open_defects", ())
     ):
         eligible = None
+    if inputs.targeted:
+        eligible = None
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
         plan["derived"] = eligible.to_plan()
     scoped = (
-        list(inputs.files) if eligible is not None else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
+        list(inputs.files)
+        if eligible is not None
+        else (
+            [item for item in inputs.files if inputs.in_scope.intersection(item.paths)]
+            if inputs.targeted
+            else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
+        )
     )
     derived_digest = eligible.entry.digest() if eligible is not None else None
     found = inputs.found

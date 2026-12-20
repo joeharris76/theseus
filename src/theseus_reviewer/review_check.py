@@ -224,31 +224,25 @@ def _open_findings(verdicts: list[dict[str, Any]]) -> bool:
     )
 
 
-def _live_open_findings(
+def _exempt_hold(
     reviews: Iterable[dict[str, Any]], files: Iterable[str], removed: Iterable[str], bot_login: str
 ) -> bool:
-    """Whether the App's latest recorded round leaves a finding on a file this pull request still changes.
+    """Whether an exempt-only change still owes a review round to the App's latest recorded one.
 
-    An exempt change has no review round to clear findings, so a finding survives only while its file stays in the
-    diff; a file the diff no longer lists, or deletes, is not held.
+    An unreadable or edited record holds, as in the planner. Otherwise the change is held while the latest round has
+    an open finding on a file the diff still lists (a rename keeps both its paths), or rejected the change; a file the
+    diff deletes or no longer lists holds nothing.
     """
     from . import protocol
+    from .edits import EditStateError
 
-    latest: tuple[tuple[datetime, int], dict[str, Any]] | None = None
-    for review in reviews:
-        if not _is_review(review.get("login"), review.get("user_type"), bot_login) or not review.get("submitted_at"):
-            continue
-        try:
-            record = protocol.decode_marker(review.get("body") or "")
-        except protocol.MarkerError:
-            continue
-        key = (_parse_time(review["submitted_at"]), review.get("id") or 0)
-        if record is not None and (latest is None or key > latest[0]):
-            latest = (key, record)
-    if latest is None:
-        return False
-    live = set(files) - set(removed)
-    return any(item["file"] in live for item in latest[1]["open_defects"])
+    try:
+        found = protocol.history(reviews, bot_login)
+    except EditStateError:
+        return True
+    if found.error is not None:
+        return True
+    return bool(protocol.exempt_hold_paths(found.latest, set(files) - set(removed)))
 
 
 def _open_findings_message(verdicts: list[dict[str, Any]]) -> str:
@@ -336,7 +330,7 @@ def decide(
     if promo_refused:
         return WAITING, status_text.gate_refusals("theseus promotion refused", promo_refused)
     if not is_promotion and not paths(files):
-        if _live_open_findings(reviews, files, removed, binding.bot_login):
+        if _exempt_hold(reviews, files, removed, binding.bot_login):
             from .protocol import COMMENT_DISPUTE_GRAMMAR
 
             return WAITING, status_text.gate_open_findings(COMMENT_DISPUTE_GRAMMAR)
@@ -506,6 +500,12 @@ def fetch_review_edit(token: str, node_id: str) -> tuple[str | None, bool]:
     if not isinstance(node, dict) or "lastEditedAt" not in node or "includesCreatedEdit" not in node:
         raise CheckError(f"GitHub GraphQL returned no PullRequestReview node for {node_id}")
     return node.get("lastEditedAt"), bool(node.get("includesCreatedEdit"))
+
+
+def annotate_reviews(token: str, reviews: list[dict[str, Any]], bot_login: str) -> None:
+    for review in reviews:
+        if _is_review(review.get("login"), review.get("user_type"), bot_login) and "last_edited_at" not in review:
+            _annotate_one(token, review)
 
 
 def annotate_receipt(

@@ -1079,7 +1079,11 @@ def test_the_heading_rule_still_requires_the_start_of_the_body() -> None:
 
 
 def _findings_review(
-    defect_files: list[str], decision: str = verdict.SHIP_WITH_FIXES, submitted_at: str = AFTER_HEAD, **over: Any
+    defect_files: list[str],
+    decision: str = verdict.SHIP_WITH_FIXES,
+    submitted_at: str = AFTER_HEAD,
+    title: str = "Defect",
+    **over: Any,
 ) -> dict[str, Any]:
     from theseus_reviewer import protocol
 
@@ -1095,7 +1099,7 @@ def _findings_review(
         "tier": "large",
         "strikes_after": 0,
         "open_defects": [
-            {"id": f"D{index}", "severity": "High", "file": path, "line": 3, "end_line": None, "title": "Defect"}
+            {"id": f"D{index}", "severity": "High", "file": path, "line": 3, "end_line": None, "title": title}
             for index, path in enumerate(defect_files, 1)
         ],
         "next_id": len(defect_files) + 1,
@@ -1149,3 +1153,53 @@ def test_a_later_clearing_review_releases_the_exempt_pass() -> None:
 def test_another_users_review_does_not_hold_an_exempt_change() -> None:
     review = _findings_review(["docs/foo.md"], login="joeharris76", user_type="User")
     assert _exempt_retarget(reviews=[review]) == (0, status_text.GATE_PASS_EXEMPT)
+
+
+def test_a_shortened_marker_path_still_holds_the_file_it_names() -> None:
+    import hashlib
+
+    from theseus_reviewer import protocol
+
+    def noise(seed: str) -> str:
+        return "".join(hashlib.sha256(f"{seed}{n}".encode()).hexdigest() for n in range(2))
+
+    paths = [f"docs/{noise(str(index))}/{noise(str(index) + 'x')}.md" for index in range(1, 25)]
+    review = _findings_review(paths, title="".join(noise(f"t{n}") for n in range(4)))
+
+    recorded = protocol.decode_marker(review["body"])
+    assert recorded is not None and recorded["open_defects"][0]["file"].startswith("…")
+    status, message = _exempt_retarget(files=[paths[3]], reviews=[review])
+    assert status == review_check.WAITING and "open review findings" in message
+    assert _exempt_retarget(files=["docs/other.md"], reviews=[review]) == (0, status_text.GATE_PASS_EXEMPT)
+
+
+def test_a_renamed_flagged_file_still_holds_on_both_paths() -> None:
+    review = _findings_review(["docs/old.md"])
+    held = _exempt_retarget(files=["docs/new.md", "docs/old.md"], reviews=[review])
+    assert held[0] == review_check.WAITING
+
+
+def test_a_corrupt_or_repeated_marker_holds_an_exempt_change() -> None:
+    review = _findings_review(["docs/foo.md"])
+    marker = review["body"].split("\n\n", 1)[1]
+    corrupt = {**review, "body": review["body"].replace(marker, "<!-- review-protocol: v1 !!! -->")}
+    repeated = {**review, "body": review["body"] + marker}
+    for broken in (corrupt, repeated):
+        assert _exempt_retarget(files=["docs/other.md"], reviews=[broken])[0] == review_check.WAITING
+
+
+def test_an_edited_findings_review_holds_an_exempt_change() -> None:
+    edited = _findings_review([], decision=verdict.SHIP, last_edited_at=LATER, includes_created_edit=True)
+    assert _exempt_retarget(reviews=[edited])[0] == review_check.WAITING
+    unread = _findings_review(["docs/foo.md"])
+    del unread["last_edited_at"]
+    assert _exempt_retarget(reviews=[unread])[0] == review_check.WAITING
+
+
+@pytest.mark.parametrize("decision", [verdict.DO_NOT_SHIP, "REFUSED"])
+def test_a_rejected_round_holds_an_exempt_change_until_it_is_replaced(decision: str) -> None:
+    rejected = _findings_review([], decision=decision)
+    assert _exempt_retarget(reviews=[rejected])[0] == review_check.WAITING
+    shipped = _findings_review([], decision=verdict.SHIP, submitted_at=LATEST, id=2)
+    assert _exempt_retarget(reviews=[rejected, shipped]) == (0, status_text.GATE_PASS_EXEMPT)
+    assert _exempt_retarget(reviews=[rejected], files=[], removed=[]) == (0, status_text.GATE_PASS_EXEMPT)

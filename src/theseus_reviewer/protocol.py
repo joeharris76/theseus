@@ -447,6 +447,23 @@ def history(reviews: Iterable[Mapping[str, Any]], bot_login: str) -> History:
     return found
 
 
+def defect_on(file: str, path: str) -> bool:
+    """Whether a recorded defect file names a path; a marker may keep only the tail of a long path, after a '…'."""
+    return path.endswith(file[1:]) if file.startswith("…") else file == path
+
+
+def exempt_hold_paths(latest: Mapping[str, Any] | None, live: Iterable[str]) -> set[str]:
+    """The still-listed paths an exempt-only change must not pass over: those with an open finding on the latest
+    record, or every one of them when that record rejected the change (DO_NOT_SHIP or refused) without findings."""
+    paths = set(live)
+    if latest is None:
+        return set()
+    if latest["decision"] in (DO_NOT_SHIP, REFUSED):
+        return paths
+    defects = latest.get("open_defects") or ()
+    return {path for path in paths if any(defect_on(item["file"], path) for item in defects)}
+
+
 def struck_digests(records: Iterable[Mapping[str, Any]]) -> frozenset[str]:
     return frozenset(
         record["patch_digest"]
