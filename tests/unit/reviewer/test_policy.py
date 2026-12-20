@@ -232,6 +232,15 @@ def _promotion(**extra: Any) -> dict[str, Any]:
     return {**PROMOTION, **extra}
 
 
+def test_range_proof_is_opt_in_and_rejects_mistyped_values() -> None:
+    raw = _raw()
+    raw["promotion"] = _promotion(verify_first_parent_range=True)
+    assert parse_policy(raw).promotion.verify_first_parent_range is True
+    raw["promotion"]["verify_first_parent_range"] = "false"
+    with pytest.raises(PolicyError, match="verify_first_parent_range"):
+        parse_policy(raw)
+
+
 def test_promotion_dependency_pins_default_to_deny_all_and_parse_exact_hashes() -> None:
     raw = _raw()
     raw["promotion"] = _promotion()

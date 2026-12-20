@@ -1164,6 +1164,42 @@ def _reads(pulls: Any, statuses: dict[str, Any], trees: dict[str, Any] | None = 
 REPO = "joeharris76/theseus"
 
 
+@pytest.mark.parametrize("failure", ["", "absent", "duplicate", "tree", "bot", "red", "side", "unavailable"])
+def test_range_requires_every_first_parent_to_have_a_gated_merge(failure: str) -> None:
+    inputs = _preparation_inputs()
+    middle = _merged_pull(merge_commit_sha=SHA_A, head={"sha": SQUASH})
+    pulls = [_merged_pull(merge_commit_sha=SHA_B)]
+    if failure != "absent":
+        pulls.append(middle)
+    if failure == "duplicate":
+        pulls.append(middle)
+    status = _app_status(description="Pass · only exempt paths changed")
+    if failure == "bot":
+        status = _app_status(login="unrelated")
+    if failure == "red":
+        status = _app_status(state="failure")
+    trees = {SHA_A: "9" * 40} if failure == "tree" else {}
+    api = _reads(pulls, {PR_HEAD: [_app_status()], SQUASH: [status]}, trees)
+
+    def read(path: str) -> Any:
+        result = api(path)
+        if path.endswith("/git/commits/" + SHA_B):
+            if failure == "unavailable":
+                raise ValueError("history unavailable")
+            result["parents"] = [{"sha": SHA_A}, {"sha": SHA_C}]
+        if path.endswith("/git/commits/" + SHA_A):
+            result["parents"] = [] if failure == "side" else [{"sha": SHA_C}]
+        return result
+
+    inputs["gate_proof"] = promotion.gate_proof_from(read)
+    inputs["rules"] = replace(inputs["rules"], verify_first_parent_range=True)
+    if failure:
+        with pytest.raises(promotion.PromotionError, match="source"):
+            promotion.verify_lock_change(**inputs)
+    else:
+        assert promotion.verify_lock_change(**inputs) is not None
+
+
 def test_a_squash_merge_is_proven_by_the_gate_success_of_the_pull_request_head() -> None:
     proven = promotion.gate_proof_from(_reads([_merged_pull()], {PR_HEAD: [_app_status()]}))
     assert proven(REPO, SQUASH, APP) is True
