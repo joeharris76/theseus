@@ -1,0 +1,20 @@
+{
+  "acceptance": [
+    "Datagen real paths alone and with code require review locally and hosted, including overlapping exemptions; no empty-stats pass.",
+    "Sentinels absent from inline, staged and since-review payloads and size floors; counts and adjacent required code remain. No claim of unread bytes.",
+    "Fail closed for missing modes, executable, binary, rename, deletion, symlink, logic, code, gate, .github, conflicts and findings. Test on small and large inputs; preserve seed checks and ordinary inert semantics.",
+    "Targeted plan, classifier, report and gate tests; independent review and merged SHA."
+  ],
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
+  "description": "Separate exact data from inert exemption in inert_paths, classifier, review_check and cli. Datagen #85 escaped review; #180 only removed required reads. Use existing patch helpers, no blanket suffix exemptions.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T18:33:22Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "2e89300821c349b7a2e27eafd364954d",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    }
+  ]
+}

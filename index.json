@@ -43,6 +43,13 @@
       "status": "done",
       "title": "Stop requiring line-by-line reads of declared data files"
     },
+    "declared-data-scope-20261220": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Review declared data without presenting generated payloads as code"
+    },
     "exempt-retarget-keeps-open-findings-20261216": {
       "claim": null,
       "needs": [],
