@@ -113,6 +113,13 @@
       "status": "open",
       "title": "Record the model that actually ran when omp switches to a fallback model during a review"
     },
+    "omp-newest-qualified-20261220": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Qualify newest compatible stable omp first; diagnose #162"
+    },
     "omp-pin-bump-workflow-20261205": {
       "claim": null,
       "needs": [

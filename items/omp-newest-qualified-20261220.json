@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Record exact build/hash per platform. Reject 19.4.9, prereleases and missing assets. Test catalog, restart, routing, trace, stream, quota and overlay on unchanged gates.",
+    "Require releasable result; capture candidate/head receipts separately in every consumer. If none qualify, retain pins and record failure evidence. Do not revive #175 without evaluator defect proof."
+  ],
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
+  "description": "Resolve newest stable using official releases. Descend only on demonstrated incompatibility. Investigate transport and parsing without suppressing checks.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T18:33:44Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "e1bc8fdc667c4113a38a755b43e6226d",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    }
+  ]
+}
