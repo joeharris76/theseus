@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from . import github, omp_pin, status_text
 from ._vendor import yaml
@@ -75,7 +75,12 @@ BOOTSTRAP_KEYS = frozenset(
 SourceLoader = Callable[[str, str, tuple[str, ...] | None], dict[str, bytes]]
 ArtifactLoader = Callable[[str], bytes]
 AncestorCheck = Callable[[str, str, str], bool]
-GateProof = Callable[[str, str, str], bool]
+
+
+class GateProof(Protocol):
+    def __call__(self, repo: str, commit: str, login: str, base: str | None = None) -> bool: ...
+
+
 SOURCE_GATE_CONTEXT = "review-gate"
 STATUS_PAGE_SIZE = 100
 MAX_STATUS_PAGES = 10
@@ -829,7 +834,7 @@ def _gate_status_at_merge(
 
 
 def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
-    def proven(repo: str, commit: str, login: str) -> bool:
+    def passed(repo: str, commit: str, login: str, *, tip: bool, unique: bool) -> bool:
         try:
             pulls = read(f"repos/{repo}/commits/{commit}/pulls?per_page=100")
             if not isinstance(pulls, list):
@@ -842,6 +847,8 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
                 and pull.get("merge_commit_sha") == commit
                 and pull["base"]["ref"] == pull["base"]["repo"]["default_branch"]
             ]
+            if unique and (len(heads) != 1 or len(pulls) >= 100):
+                return False
             for head, merged_at in heads:
                 if _tree_sha(read, repo, head) != _tree_sha(read, repo, commit):
                     continue
@@ -849,12 +856,33 @@ def gate_proof_from(read: Callable[[str], Any]) -> GateProof:
                 if (
                     latest is not None
                     and latest.get("state") == "success"
-                    and latest.get("description") == status_text.GATE_PASS_VERDICT
+                    and (not tip or latest.get("description") == status_text.GATE_PASS_VERDICT)
                 ):
                     return True
         except (github.GitHubError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ProvenanceUnavailable(f"{repo} {commit[:12]}: {exc}") from exc
         return False
+
+    def proven(repo: str, commit: str, login: str, base: str | None = None) -> bool:
+        if not passed(repo, commit, login, tip=True, unique=base is not None):
+            return False
+        if base is None:
+            return True
+        current = commit
+        while current != base:
+            try:
+                parents = read(f"repos/{repo}/git/commits/{current}")["parents"]
+                if not isinstance(parents, list) or not parents:
+                    return False
+                parent = parents[0]["sha"]
+                if not isinstance(parent, str) or not _COMMIT_SHA.fullmatch(parent):
+                    raise ValueError("invalid first parent")
+            except (github.GitHubError, ValueError, KeyError, TypeError) as exc:
+                raise ProvenanceUnavailable(f"{repo} {current[:12]}: {exc}") from exc
+            if parent != base and not passed(repo, parent, login, tip=False, unique=True):
+                raise ProvenanceUnavailable(f"{repo} {parent[:12]}: no unique gated first-parent merge")
+            current = parent
+        return True
 
     return proven
 
@@ -929,6 +957,7 @@ def provenance_refusals(
     is_ancestor: AncestorCheck | None,
     gate_proof: GateProof | None = None,
     gate_login: str = "",
+    verify_first_parent_range: bool = False,
 ) -> list[str]:
     if is_ancestor is None or gate_proof is None:
         return ["theseus source provenance cannot be verified"]
@@ -945,7 +974,13 @@ def provenance_refusals(
             reasons.append(
                 f"theseus source_commit {commit[:12]} is not a descendant of the locked {base_lock.source_commit[:12]}"
             )
-        if not gate_proof(repo, commit, gate_login):
+        if reasons:
+            return reasons
+        if verify_first_parent_range and base_lock is not None:
+            proven = gate_proof(repo, commit, gate_login, base_lock.source_commit)
+        else:
+            proven = gate_proof(repo, commit, gate_login)
+        if not proven:
             reasons.append(
                 f"theseus source_commit {commit[:12]} has no merged pull request with the same tree whose head had a"
                 f" {SOURCE_GATE_CONTEXT} pass from a reviewer verdict, posted by {gate_login}, when it merged"
@@ -1344,7 +1379,11 @@ def refusals(
         base_sha=base_sha,
     )
     reasons.extend(baseline_reasons)
-    reasons.extend(provenance_refusals(head_lock, base_lock, is_ancestor, gate_proof, rules.gate_login))
+    reasons.extend(
+        provenance_refusals(
+            head_lock, base_lock, is_ancestor, gate_proof, rules.gate_login, rules.verify_first_parent_range
+        )
+    )
     if expected is None:
         return True, reasons
     if head_lock.matcher is not None and matcher_sha256_at_head != head_lock.matcher.sha256:
@@ -1413,7 +1452,9 @@ def verify_lock_change(
         )
         if lock_digest(base_lock) == lock_digest(head_lock):
             return None
-        provenance = provenance_refusals(head_lock, base_lock, is_ancestor, gate_proof, rules.gate_login)
+        provenance = provenance_refusals(
+            head_lock, base_lock, is_ancestor, gate_proof, rules.gate_login, rules.verify_first_parent_range
+        )
         _require(not provenance, "; ".join(provenance))
         old_tree = source_loader(base_lock.repository, base_lock.source_commit, None)
         _require(

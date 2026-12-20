@@ -2551,7 +2551,7 @@ def test_the_dispute_title_is_the_bare_title_in_the_plan_and_the_brief(
     assert f"- D1 {CAPTURE}: {expected}\n" in dispute_listing(plan["disputes"])
 
 
-ANSWERS = "_sources/tpc-h/dbgen/answers/q1.out"
+ANSWERS = "tests/fixtures/fast_tier_baseline/answers.json"
 
 
 def _declare_inert(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
@@ -2584,7 +2584,7 @@ def test_a_declared_data_file_under_a_soundness_path_is_listed_but_not_required(
     before.mkdir()
     after.mkdir()
     _, _, undeclared = _plan(monkeypatch, before, _with_checker(ANSWERS, 20000))
-    assert undeclared["evidence_files"] == [ANSWERS, CHECKER] and "declared_data_files" not in undeclared
+    assert undeclared["evidence_files"] == [CHECKER, ANSWERS] and "declared_data_files" not in undeclared
     _declare_data(monkeypatch, ANSWERS)
     _, values, plan = _plan(monkeypatch, after, _with_checker(ANSWERS, 20000))
     assert values["decision"] == "review"
@@ -2595,7 +2595,12 @@ def test_a_declared_data_file_under_a_soundness_path_is_listed_but_not_required(
 
 @pytest.mark.parametrize(
     "path",
-    ["_sources/tpc-h/dbgen/answers/gen.py", ".github/workflows/answers.txt", "benchbox/core/equivalence/table.csv"],
+    [
+        "_sources/tpc-h/dbgen/answers/gen.py",
+        ".github/workflows/answers.txt",
+        "benchbox/core/equivalence/table.csv",
+        "_sources/tpc-h/dbgen/answers/q1.out",
+    ],
 )
 def test_code_gate_and_logic_files_stay_required_when_declared_data(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
@@ -2606,7 +2611,7 @@ def test_code_gate_and_logic_files_stay_required_when_declared_data(
 
 
 def test_an_inert_prefix_under_a_soundness_path_stays_required(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _declare_inert(monkeypatch, "prefix\t_sources/tpc-h/dbgen/answers/\n")
+    _declare_inert(monkeypatch, "prefix\ttests/fixtures/fast_tier_baseline/\n")
     _, _, plan = _plan(monkeypatch, tmp_path, _with_checker(ANSWERS, 3))
     assert ANSWERS in plan["evidence_files"] and "declared_data_files" not in plan
 
