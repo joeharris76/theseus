@@ -3,7 +3,7 @@
     "No open findings, required tests and source hashes green. Tag exact release SHA after normal approval.",
     "Verify distribution, retained wheel and SHA256SUMS via both downloads. Record promotion range and rollback. No self-adoption for symmetry."
   ],
-  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\nRelease candidate #187 3ccf98013eb2957b7347bd83efdc2c8deea3a9c7: SHIP from bot and independent MarkerCheck. Verified frozen source digest f3d4780a2a26279cff7cd44b884768ea3d9ea68c09c515abb6ac4da890bf322a. Candidate wheel on trusted datagen 7623c70: #85 still reviewed, zero payload bytes staged and no mandatory JSON read; #77 both data paths omitted and 12 other paths still required including tools/output_contracts.py. Gate matcher requires review. Awaiting release CI, merge and post-merge build; no adoption claimed.",
   "description": "Release clean merged Theseus tree per RELEASING.md. Include verified needed repairs before cutting. External gate: Review quota, marker, binding, retarget and seed evidence before cut; block on confirmed false clearance.",
   "sessions": [
     {
@@ -21,6 +21,14 @@
       "generation": "a9d56c13abe043ae95de0a8378baf000",
       "op": "take",
       "op_id": "8201484ebe62404ea6e482d550604306",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T23:36:21Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8d0808c2ed0047babbcb65f7dfeee372",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
