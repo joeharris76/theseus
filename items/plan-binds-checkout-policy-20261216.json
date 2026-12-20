@@ -5,6 +5,17 @@
     "Targeted tests and Ruff pass; the PR merges through review-gate"
   ],
   "context": "Guardrails: reproduce first with a failing test on current main; if it does not reproduce, drop the item with the evidence. Keep ordinary review behaviour otherwise unchanged; one narrow PR from main; follow CONTRIBUTING (App SHIP, green required checks, recorded independent fresh-context review for gate-sensitive changes); never bypass a gate or edit the ruleset; commit as Joe Harris <joeharris76@gmail.com>, no agent trailers. Decision gate: a fix that changes verdict semantics for existing consumers stops for the owner. Source: adversarial review of #174 (F6), 2026-12-16; owner chose to track these as low-priority, unverified.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-20T19:13:14Z",
+      "session": "716db81e1f644a8c94b3fac81abcd2ba",
+      "source": "20 Dec 2026 owner choice dialog on verified gate semantics",
+      "text": "Approve targeted review of surviving flagged files, preserve exemptions for removals, hold changed or unreadable trusted policy inputs but not unrelated churn, and refuse lossy marker paths. Require tests and independent review."
+    }
+  ],
   "description": "[UNVERIFIED] review.yml checks out github.sha, and cli.command_plan loads that policy and matcher but stamps the API's possibly newer live base, then checks only head movement. guard_decision rechecks the comparison only for adjudications. If the base's policy makes a formerly exempt hunk required, the old plan can omit it, and the gate checks full_read only for validated and historical paths. Main 58ddf272: cli.py around 780/797.",
   "sessions": [
     {
@@ -14,6 +25,14 @@
       "op": "create",
       "op_id": "59715648303144cbab7ddb566e3b94e8",
       "session_id": "e5228ee9fb614ac8bacb67e2702cfb35"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T19:13:14Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "9046e88662e6440f8a0d7dd15f00cbfa",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
 }
