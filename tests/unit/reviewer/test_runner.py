@@ -679,7 +679,10 @@ def test_a_review_without_gateway_resolution_still_requires_a_planned_answer(
 ) -> None:
     workspace, head = _workspace(tmp_path)
     plan_path = _plan_dir(policy, tmp_path, head, "full", "file-list", "diff --git a/a.txt b/a.txt\n+whole\n", None)
-    _fake_omp(tmp_path, monkeypatch, _capture_prompt_body(tmp_path, model))
+    trailing = json.loads(_envelope(""))
+    trailing["message"].update(provider="anthropic", model="claude-sonnet-5-5", content=None)
+    body = _capture_prompt_body(tmp_path, model) + f"\nprint({json.dumps(trailing)!r})"
+    _fake_omp(tmp_path, monkeypatch, body)
     artifact = _run_review(plan_path, workspace, tmp_path, monkeypatch)
     assert artifact["verdict"] is None
     assert artifact["absence"]["kind"] == "error"

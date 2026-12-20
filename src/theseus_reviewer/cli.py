@@ -122,7 +122,7 @@ from .render import (
     validated_block,
 )
 from .selection import SelectionInput
-from .verdict import DO_NOT_SHIP
+from .verdict import DO_NOT_SHIP, omp_answer_message
 
 PLAN_FILE = "plan.json"
 CLASSIFICATION_FILE = "classification.json"
@@ -2010,10 +2010,8 @@ def _answering_model(capture: Mapping[str, Any] | None) -> str:
     if not capture:
         return ""
     for event in reversed(capture.get("events", ())):
-        if not isinstance(event, dict) or event.get("type") != "message_end":
-            continue
-        message = event.get("message")
-        if not isinstance(message, dict) or message.get("role") != "assistant":
+        message = omp_answer_message(event)
+        if message is None:
             continue
         if not message.get("provider") or not message.get("model"):
             return ""
