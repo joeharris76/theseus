@@ -776,6 +776,30 @@ def _initial_scope_stop(
     return set(scope.paths), False
 
 
+def _stale_policy_input(repo: str, base_sha: str, policy_path: Path, consumer: Consumer, root: Path) -> str | None:
+    """Name the first policy input whose trusted-checkout bytes differ from the live base tip.
+
+    The checkout was taken when the run started; the base can have moved since. Only the files
+    the plan classifies with are compared, so unrelated base movement does not hold the plan.
+    """
+    try:
+        policy_rel = policy_path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        policy_rel = None
+    names = [
+        policy_rel,
+        consumer.soundness_manifest,
+        consumer.inert_manifest,
+        consumer.review_guidance,
+        *consumer.decision_records,
+    ]
+    for name in dict.fromkeys(item for item in names if item):
+        local = root / name
+        if github.file_at(repo, base_sha, name) != (local.read_bytes() if local.is_file() else None):
+            return name
+    return None
+
+
 def command_plan(args: argparse.Namespace) -> int:
     try:
         policy = load_policy(Path(args.policy))
@@ -801,6 +825,20 @@ def command_plan(args: argparse.Namespace) -> int:
     guard_reason = _pull_guard(pull, event, plan["head_sha"], policy.consumer, trusted_base)
     if guard_reason is not None:
         plan["decision_reason"] = guard_reason
+        return _finish_plan(out_dir, plan)
+    try:
+        stale = _stale_policy_input(repo, plan["base_sha"], Path(args.policy), policy.consumer, Path.cwd())
+    except (github.GitHubError, OSError) as exc:
+        plan.update({"decision": HOLD, "decision_reason": f"the base tip's policy inputs could not be read: {exc}"})
+        return _finish_plan(out_dir, plan)
+    if stale is not None:
+        plan.update(
+            {
+                "decision": HOLD,
+                "decision_reason": f"the trusted checkout's {stale} differs from the base tip "
+                f"{plan['base_sha'][:12]}: owner review",
+            }
+        )
         return _finish_plan(out_dir, plan)
     files = [ChangedFile.from_api(item) for item in github.get_paginated(f"repos/{repo}/pulls/{pr}/files?per_page=100")]
     if github.get_json(f"repos/{repo}/pulls/{pr}")["head"]["sha"] != plan["head_sha"]:

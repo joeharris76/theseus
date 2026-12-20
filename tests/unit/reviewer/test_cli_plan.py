@@ -105,6 +105,7 @@ class FakeGitHub:
         self.reasons: list[str | None] = []
         self.heads: list[str] = []
         self.contents: dict[str, str] = {}
+        self.base_files: dict[str, bytes | None] = {}
         self.reviews: list[dict[str, Any]] | None = []
         self.reread_sha: str | None = None
         self.reread_after_read = 1
@@ -154,6 +155,14 @@ class FakeGitHub:
         monkeypatch.setattr(github, "reviews", self._reviews)
         monkeypatch.setattr(github, "merge_base", lambda repo, base, head: self.merge_base)
         monkeypatch.setattr(github, "tree_blobs", self._tree)
+        monkeypatch.setattr(github, "file_at", self._file_at)
+
+    def _file_at(self, repo: str, ref: str, path: str) -> bytes | None:
+        """The live base tip: the checkout's own file unless a test moved it."""
+        if path in self.base_files:
+            return self.base_files[path]
+        local = Path(path)
+        return local.read_bytes() if local.is_file() else None
 
     def _timed_out(self, repo: str, run_id: int) -> bool:
         self.timeout_lookups.append(run_id)
@@ -2639,3 +2648,57 @@ def test_a_change_of_declared_data_alone_is_still_reviewed(monkeypatch: pytest.M
     _, values, plan = _plan(monkeypatch, tmp_path, _fake(files=[data], diff=diff))
     assert values["decision"] == "review"
     assert plan["evidence_files"] == [] and plan["declared_data_files"] == [ANSWERS]
+
+
+EXEMPT_DOC = "docs/guide.md"
+EXEMPT_FILES = [{"filename": EXEMPT_DOC, "additions": 1, "deletions": 0}]
+MANIFEST = ".github/soundness-paths.txt"
+
+
+def _sub(tmp_path: Path, name: str) -> Path:
+    (tmp_path / name).mkdir()
+    return tmp_path / name
+
+
+def _live_manifest(extra: str) -> bytes:
+    return (Path(MANIFEST).read_bytes().decode("utf-8") + extra).encode("utf-8")
+
+
+def test_plan_holds_when_live_base_manifest_now_requires_a_hunk_the_checkout_exempts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    exempt, _, stale_plan = _plan(monkeypatch, _sub(tmp_path, "exempt"), _fake(files=EXEMPT_FILES))
+    assert exempt == 0 and stale_plan["decision"] == "success"
+    fake = _fake(files=EXEMPT_FILES)
+    fake.base_files[MANIFEST] = _live_manifest("prefix\tdocs/\n")
+    code, values, plan = _plan(monkeypatch, _sub(tmp_path, "live"), fake)
+    assert code == 0 and values["decision"] == "hold"
+    assert MANIFEST in plan["decision_reason"] and BASE[:12] in plan["decision_reason"]
+
+
+def test_plan_holds_when_live_base_policy_differs_or_a_manifest_vanished(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    policy = Path(POLICY_PATH).resolve().relative_to(Path.cwd().resolve()).as_posix()
+    for moved in (policy, MANIFEST):
+        fake = _fake(files=EXEMPT_FILES)
+        fake.base_files[moved] = None
+        _, values, plan = _plan(monkeypatch, _sub(tmp_path, moved.replace("/", "_")), fake)
+        assert values["decision"] == "hold" and moved in plan["decision_reason"]
+
+
+def test_matching_checkout_with_unrelated_base_churn_plans_the_golden_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    golden: dict[str, Any] = {}
+    for name, soundness in (("exempt", EXEMPT_FILES), ("review", SOUNDNESS)):
+        _, _, baseline = _plan(monkeypatch, _sub(tmp_path, f"{name}-golden"), _fake(files=soundness))
+        churn = _fake(files=soundness)
+        churn.pull["base"]["sha"] = "c" * 40
+        churn.base_files["unrelated/churn.py"] = b"moved\n"
+        _, _, churned = _plan(monkeypatch, _sub(tmp_path, f"{name}-churn"), churn)
+        for plan in (baseline, churned):
+            plan.pop("created_at", None)
+        assert churned == {**baseline, "base_sha": "c" * 40}, name
+        golden[name] = baseline["decision"]
+    assert golden == {"exempt": "success", "review": "review"}
