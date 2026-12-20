@@ -21,7 +21,7 @@ CLASSIFIER_LINES = {
 def _configure(harness: Harness, *sections: str) -> None:
     text = harness.policy_file.read_text(encoding="utf-8")
     added = "".join(CLASSIFIER_LINES[name] for name in sections)
-    harness.policy_file.write_text(text.replace("classifier:\n", f"classifier:\n{added}", 1), encoding="utf-8")
+    harness.edit_trusted(POLICY, text.replace("classifier:\n", f"classifier:\n{added}", 1), "configure the classifier")
 
 
 def _review(
@@ -121,7 +121,6 @@ def test_a_jev_client_error_or_payment_refusal_is_classified_by_decisions_withou
 def test_a_local_review_with_typesafe_refusing_payment_names_the_cause_and_reaches_a_reviewer(harness: Harness) -> None:
     _configure(harness, "fallback")
     harness.jev.pr_status = 402
-    harness.write({POLICY: harness.policy_file.read_text(encoding="utf-8")}, "enable the classifier fallback")
     harness.branch("feat/cls-local", {CHECKER: FIXED_CHECKER}, "change")
     harness.script_omp([SHIP])
 

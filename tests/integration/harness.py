@@ -174,6 +174,11 @@ class Harness:
         trusted[POLICY] = self.policy_file.read_text(encoding="utf-8")
         self.write({"README.md": "seed\n", CHECKER: "def checker(a, b):\n    return a == b\n", **trusted}, "seed")
 
+    def edit_trusted(self, path: str, text: str, message: str) -> None:
+        """Change a trusted input in the checkout and on the fake GitHub base branch, which the plan compares."""
+        (self.trusted / path).write_text(text, encoding="utf-8")
+        self.write({path: text}, message)
+
     def write(self, files: dict[str, str | bytes], message: str) -> str:
         for relative, text in files.items():
             target = self.repo / relative

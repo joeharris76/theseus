@@ -124,7 +124,7 @@ def test_the_hosted_plan_reads_guidance_from_the_trusted_checkout(
     policy, root = _consumer(tmp_path)
     raw = copy.deepcopy(_raw())
     raw["consumer"]["review_guidance"] = GUIDANCE_PATH
-    policy_file = tmp_path / "policy.yml"
+    policy_file = root / ".github" / "review.yml"
     policy_file.write_text(yaml.safe_dump(raw), encoding="utf-8")
     monkeypatch.chdir(root)
     monkeypatch.setattr(test_cli_plan, "POLICY_PATH", policy_file)
@@ -137,7 +137,7 @@ def test_the_hosted_plan_fails_when_the_guidance_is_oversized(monkeypatch: pytes
     _, root = _consumer(tmp_path, b"x" * (guidance.MAX_GUIDANCE_BYTES + 1))
     raw = copy.deepcopy(_raw())
     raw["consumer"]["review_guidance"] = GUIDANCE_PATH
-    policy_file = tmp_path / "policy.yml"
+    policy_file = root / ".github" / "review.yml"
     policy_file.write_text(yaml.safe_dump(raw), encoding="utf-8")
     monkeypatch.chdir(root)
     monkeypatch.setattr(test_cli_plan, "POLICY_PATH", policy_file)
