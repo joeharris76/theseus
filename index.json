@@ -671,13 +671,18 @@
       "title": "Let a validated_additions entry name a consumer-attested check instead of a verifier receipt"
     },
     "verified-patch-20261220": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-21T23:11:09Z",
+        "generation": "a9d56c13abe043ae95de0a8378baf000",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965"
+      },
       "needs": [
         "declared-data-scope-20261220",
         "trusted-range-20261220"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Release reviewed data and shared range changes"
     }
   },
