@@ -2,6 +2,8 @@
 
 The `theseus-reviewer` wheel carries no consumer identity. Everything that names an account, branch or path comes from a policy file the consumer controls and Theseus reads from a trusted checkout (the gated base, never the pull request). Missing configuration fails with a message naming the missing key; nothing falls back to a default.
 
+If a reviewer switches models, `resolved.target` records the selected route and `resolved.answered_by` records the provider and model from the final assistant response. The report does not infer reasoning effort from the initial route. If the response identifies a model outside the configured candidates, the attempt records `resolved.answered_by_unplanned` and discards the verdict.
+
 ## Policy file
 
 The policy is the existing reviewer policy (`version: 2`, reviewers, buckets, classifier, retry, omp pin, evidence) plus these keys.

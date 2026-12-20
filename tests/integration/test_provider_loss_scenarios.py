@@ -79,6 +79,16 @@ def test_quota_fallback_reports_answer_not_initial_selection(harness: Harness) -
     assert f"Model that ran: `{providers.strip_effort(alternative)}`." in harness.github.reviews[401][-1]["body"]
 
 
+def test_unplanned_quota_fallback_cannot_approve(harness: Harness) -> None:
+    unexpected = "other/unplanned"
+    head, run = _reviewed(harness, 402, "medium", [{**SHIP, "after_quota": unexpected}] * 5)
+    assert _status(harness, head)["state"] != "success"
+    first = run.attempts()[0]
+    assert first["resolved"]["answered_by_unplanned"] == unexpected
+    assert first["verdict"] is None
+    assert "not a configured candidate" in first["absence"]["detail"]
+
+
 @pytest.mark.parametrize("bucket", SOLE_BUCKETS)
 @pytest.mark.parametrize("kept", PROVIDERS)
 def test_the_last_served_provider_reviews_each_bucket_it_has_a_candidate_for(

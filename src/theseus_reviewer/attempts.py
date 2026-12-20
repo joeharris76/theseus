@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import absence, protocol, recovery, selection
+from . import absence, protocol, providers, recovery, selection
 from .selection import Attempt, SelectionInput, Step
 from .verdict import COMPLETE, SHIP, Verdict, VerdictError, validate
 
@@ -112,7 +112,7 @@ def _attempt(
         attempt = replace(attempt, target=str(resolved.get("target") or ""), nominal=str(resolved.get("nominal") or ""))
         answer = resolved.get("answered_by")
         if answer and any(
-            selection.providers.strip_effort(candidate) == answer
+            providers.strip_effort(candidate) == answer
             for candidate in plan.get("candidates", {}).get(attempt.reviewer, ())
         ):
             attempt = replace(attempt, answered_by=answer)

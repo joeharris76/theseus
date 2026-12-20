@@ -443,7 +443,7 @@ def _served(plan: Mapping[str, Any]) -> providers.Served | None:
     return providers.Served.from_json(plan["served"]) if plan.get("served") else None
 
 
-def _degraded(plan: Mapping[str, Any], attempts: Sequence[Attempt]) -> list[str]:
+def degraded_providers(plan: Mapping[str, Any], attempts: Sequence[Attempt]) -> list[str]:
     return providers.degraded_providers(plan.get("routed") or (), _served(plan), selection.excluded_providers(attempts))
 
 
@@ -943,7 +943,7 @@ def finalize(
         ids, advisory_ids = {}, {}
         opened = []
         state, pending_cause = PENDING, MARKER_LIMIT
-    degraded = _degraded(plan, attempts)
+    degraded = degraded_providers(plan, attempts)
     gone = (
         unavailable.gateway_cause(str(plan["served_error"])).reason
         if plan.get("served_error")

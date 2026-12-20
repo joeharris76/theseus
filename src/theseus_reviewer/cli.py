@@ -2006,7 +2006,7 @@ def _choose_brief_mode(
     return "file-list", typical + priority_rows
 
 
-def _answering_model(capture: Mapping[str, Any] | None, candidates: Sequence[str]) -> str:
+def _answering_model(capture: Mapping[str, Any] | None) -> str:
     if not capture:
         return ""
     for event in reversed(capture.get("events", ())):
@@ -2015,10 +2015,9 @@ def _answering_model(capture: Mapping[str, Any] | None, candidates: Sequence[str
         message = event.get("message")
         if not isinstance(message, dict) or message.get("role") != "assistant":
             continue
-        if message.get("stopReason") != "stop":
+        if not message.get("provider") or not message.get("model"):
             return ""
-        model = f"{message.get('provider', '')}/{message.get('model', '')}"
-        return model if any(providers.strip_effort(option) == model for option in candidates) else ""
+        return f"{message['provider']}/{message['model']}"
     return ""
 
 
@@ -2055,8 +2054,17 @@ def command_review(args: argparse.Namespace) -> int:
         )
     resolved = getattr(args, "resolved", None)
     if resolved and outcome.verdict is not None:
-        answering = _answering_model(outcome.capture, plan.get("candidates", {}).get(reviewer.name, ()))
-        if answering:
+        answering = _answering_model(outcome.capture)
+        candidates = plan.get("candidates", {}).get(reviewer.name, ())
+        if answering and not any(providers.strip_effort(option) == answering for option in candidates):
+            resolved = {**resolved, "answered_by_unplanned": answering}
+            missing = Absence(ERROR, "the answering model was not a configured candidate")
+            outcome = replace(outcome, verdict=None, missing=missing)
+        elif answering and (
+            resolved["target"] != resolved["nominal"]
+            or answering != providers.strip_effort(resolved["target"])
+            or report.degraded_providers(plan, attempts)
+        ):
             resolved = {**resolved, "answered_by": answering}
     artifact = attempt_files.build_artifact(
         run_id=os.environ["GITHUB_RUN_ID"],
