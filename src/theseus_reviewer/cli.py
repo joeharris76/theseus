@@ -779,7 +779,14 @@ def _initial_scope_stop(
 def _checkout_commit(root: Path) -> str | None:
     import subprocess
 
-    The checkout was taken when the run started; the base can have moved since. Only the files
+    result = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _stale_policy_input(repo: str, base_ref: str, policy_path: Path, consumer: Consumer, root: Path) -> str | None:
+    """Why the trusted checkout's policy inputs cannot be trusted against the live base branch, or None.
+
+    The checkout was taken when the run started; the branch can have moved since. Only the files
     the plan classifies with are compared, so unrelated base movement does not hold the plan.
     """
     try:
