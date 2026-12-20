@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from conftest import CONSUMER_ALPHA, CONSUMER_BETA
-from theseus_reviewer import gate, review_check, status_text
+from theseus_reviewer import gate, review_check, status_text, verdict
 
 pytestmark = [pytest.mark.unit, pytest.mark.fast]
 
@@ -108,6 +108,7 @@ def _run_review(**kwargs: Any) -> tuple[int, str]:
         kwargs.pop("comments", []),
         binding=BINDING,
         reviews=kwargs.pop("reviews", [_receipt_review()]),
+        **kwargs,
     )
 
 
@@ -1075,3 +1076,76 @@ def test_a_marker_inside_model_text_is_neutralised_and_does_not_back_the_receipt
 
 def test_the_heading_rule_still_requires_the_start_of_the_body() -> None:
     assert not _receipt_passes("preamble\n" + _marked_body())
+
+
+def _findings_review(
+    defect_files: list[str], decision: str = verdict.SHIP_WITH_FIXES, submitted_at: str = AFTER_HEAD, **over: Any
+) -> dict[str, Any]:
+    from theseus_reviewer import protocol
+
+    record = {
+        "v": protocol.MARKER_VERSION,
+        "cycle": 1,
+        "round": 1,
+        "kind": protocol.FIRST,
+        "decision": decision,
+        "head_sha": HEAD,
+        "base_ref": "develop",
+        "reviewer": "large",
+        "tier": "large",
+        "strikes_after": 0,
+        "open_defects": [
+            {"id": f"D{index}", "severity": "High", "file": path, "line": 3, "end_line": None, "title": "Defect"}
+            for index, path in enumerate(defect_files, 1)
+        ],
+        "next_id": len(defect_files) + 1,
+        "patch_digest": "d" * 32,
+        "carried": False,
+        "summary": "",
+    }
+    body = f"### review-verdict: failure for `{HEAD}`\n\n{protocol.encode_marker(record)}"
+    return _receipt_review(body=body, submitted_at=submitted_at, **over)
+
+
+def _exempt_retarget(**kwargs: Any) -> tuple[int, str]:
+    return _run_review(
+        **{
+            "files": ["docs/foo.md"],
+            "statuses": [_verdict("success", description=status_text.EXEMPT_SUCCESS_DESCRIPTION)],
+            "base_date": RETARGETED,
+            **kwargs,
+        }
+    )
+
+
+def test_an_exempting_retarget_keeps_an_unchanged_open_finding() -> None:
+    review = _findings_review(["docs/foo.md"])
+    status, message = _exempt_retarget(reviews=[review])
+    assert status == review_check.WAITING
+    assert "open review findings" in message
+
+
+def test_an_exempting_retarget_without_findings_still_passes() -> None:
+    assert _exempt_retarget(reviews=[_findings_review([], decision=verdict.SHIP)]) == (0, status_text.GATE_PASS_EXEMPT)
+    assert _exempt_retarget(reviews=[]) == (0, status_text.GATE_PASS_EXEMPT)
+
+
+def test_an_exempting_retarget_that_drops_the_flagged_file_passes() -> None:
+    review = _findings_review(["docs/gone.md"])
+    assert _exempt_retarget(reviews=[review]) == (0, status_text.GATE_PASS_EXEMPT)
+
+
+def test_an_exempting_retarget_that_deletes_the_flagged_file_passes() -> None:
+    review = _findings_review(["docs/foo.md"])
+    assert _exempt_retarget(reviews=[review], removed=["docs/foo.md"]) == (0, status_text.GATE_PASS_EXEMPT)
+
+
+def test_a_later_clearing_review_releases_the_exempt_pass() -> None:
+    held = _findings_review(["docs/foo.md"], submitted_at=AFTER_HEAD)
+    cleared = _findings_review([], decision="SHIP", submitted_at=LATEST, id=2)
+    assert _exempt_retarget(reviews=[held, cleared]) == (0, status_text.GATE_PASS_EXEMPT)
+
+
+def test_another_users_review_does_not_hold_an_exempt_change() -> None:
+    review = _findings_review(["docs/foo.md"], login="joeharris76", user_type="User")
+    assert _exempt_retarget(reviews=[review]) == (0, status_text.GATE_PASS_EXEMPT)

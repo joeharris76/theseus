@@ -224,6 +224,33 @@ def _open_findings(verdicts: list[dict[str, Any]]) -> bool:
     )
 
 
+def _live_open_findings(
+    reviews: Iterable[dict[str, Any]], files: Iterable[str], removed: Iterable[str], bot_login: str
+) -> bool:
+    """Whether the App's latest recorded round leaves a finding on a file this pull request still changes.
+
+    An exempt change has no review round to clear findings, so a finding survives only while its file stays in the
+    diff; a file the diff no longer lists, or deletes, is not held.
+    """
+    from . import protocol
+
+    latest: tuple[tuple[datetime, int], dict[str, Any]] | None = None
+    for review in reviews:
+        if not _is_review(review.get("login"), review.get("user_type"), bot_login) or not review.get("submitted_at"):
+            continue
+        try:
+            record = protocol.decode_marker(review.get("body") or "")
+        except protocol.MarkerError:
+            continue
+        key = (_parse_time(review["submitted_at"]), review.get("id") or 0)
+        if record is not None and (latest is None or key > latest[0]):
+            latest = (key, record)
+    if latest is None:
+        return False
+    live = set(files) - set(removed)
+    return any(item["file"] in live for item in latest[1]["open_defects"])
+
+
 def _open_findings_message(verdicts: list[dict[str, Any]]) -> str:
     from .adjudication import GRAMMAR
     from .protocol import COMMENT_DISPUTE_GRAMMAR
@@ -300,6 +327,7 @@ def decide(
     bump_refusals: Iterable[str] = (),
     promotion_refusals: Iterable[str] = (),
     is_promotion: bool = False,
+    removed: Iterable[str] = (),
 ) -> tuple[int, str]:
     refused = list(bump_refusals)
     if refused:
@@ -308,6 +336,10 @@ def decide(
     if promo_refused:
         return WAITING, status_text.gate_refusals("theseus promotion refused", promo_refused)
     if not is_promotion and not paths(files):
+        if _live_open_findings(reviews, files, removed, binding.bot_login):
+            from .protocol import COMMENT_DISPUTE_GRAMMAR
+
+            return WAITING, status_text.gate_open_findings(COMMENT_DISPUTE_GRAMMAR)
         return PASS, status_text.GATE_PASS_EXEMPT
     base_time = _parse_time(base_date) if base_date else None
     verdicts = _verdict_statuses(statuses, base_time, binding.bot_login)

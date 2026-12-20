@@ -266,6 +266,7 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             bump_refusals=bump,
             promotion_refusals=promo,
             is_promotion=is_promotion,
+            removed=[item["filename"] for item in items if item.get("status") == "removed"],
         )
     except Exception as exc:
         raise EvaluationFailed(head_sha, exc) from exc
