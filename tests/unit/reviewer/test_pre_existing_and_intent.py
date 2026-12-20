@@ -299,9 +299,9 @@ class _IssueFake(FakeGitHub):
         return super()._json(path)
 
 
-def _intent_policy(tmp_path: Path, include: bool) -> Path:
+def _intent_policy(root: Path, include: bool) -> Path:
     text = ALPHA_POLICY.read_text(encoding="utf-8")
-    path = tmp_path / "policy.yml"
+    path = root / ".github" / "review.yml"
     path.write_text(text + (f"brief:\n  include_intent: {str(include).lower()}\n"), encoding="utf-8")
     return path
 
@@ -310,7 +310,10 @@ def _intent_policy(tmp_path: Path, include: bool) -> Path:
 def test_the_plan_carries_the_statement_only_when_the_policy_asks_for_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, consumer_cwd: Path, include: bool
 ) -> None:
-    monkeypatch.setattr(test_cli_plan, "POLICY_PATH", _intent_policy(tmp_path, include))
+    root = tmp_path / "consumer"
+    shutil.copytree(consumer_cwd, root)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(test_cli_plan, "POLICY_PATH", _intent_policy(root, include))
     fake = _IssueFake(_pull(title="Retry the fetch", body="Details.\n\nFixes #12"), test_cli_plan.SOUNDNESS, diff=DIFF)
     choose = cli._choose_brief_mode
     measured: list[bool] = []
