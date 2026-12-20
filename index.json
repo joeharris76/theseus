@@ -9,10 +9,15 @@
       "title": "Delete the two merged leftover Theseus branches (local and remote) after owner approval"
     },
     "assurance-reconcile-20261220": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-21T19:21:16Z",
+        "generation": "23d86d9bb2a14c21a004d4942ad240ea",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Reconcile historical self-adoption and approval claims"
     },
     "catalog-check-names-removed-provider-20261205": {
