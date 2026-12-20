@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "No open findings, required tests and source hashes green. Tag exact release SHA after normal approval.",
+    "Verify distribution, retained wheel and SHA256SUMS via both downloads. Record promotion range and rollback. No self-adoption for symmetry."
+  ],
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
+  "description": "Release clean merged Theseus tree per RELEASING.md. Include verified needed repairs before cutting. External gate: Review quota, marker, binding, retarget and seed evidence before cut; block on confirmed false clearance.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T18:33:49Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "1128406c97ef4eb99eacec778a1a3274",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    }
+  ]
+}

@@ -644,6 +644,16 @@
       "priority": "high",
       "status": "done",
       "title": "Let a validated_additions entry name a consumer-attested check instead of a verifier receipt"
+    },
+    "verified-patch-20261220": {
+      "claim": null,
+      "needs": [
+        "declared-data-scope-20261220",
+        "trusted-range-20261220"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Release reviewed data and shared range changes"
     }
   },
   "schema_version": 3
