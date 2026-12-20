@@ -189,6 +189,19 @@ def test_declared_data_leaves_the_code_hunks_and_the_size_floor_untouched(
     assert len((plan["diff_inline"] or "").encode()) <= INLINE_BRIEF_MAX_BYTES
     assert DATA_SENTINEL not in (plan["diff_inline"] or "")
     assert (CODE_SENTINEL in (plan["diff_inline"] or "")) == (rows == 2)
+    classification = cli.Classification(
+        size_bucket="small",
+        capability="routine",
+        template=next(iter(cli.TEMPLATES)),
+        confidence=1,
+        gate_flags=(),
+        files=(),
+    )
+    brief = cli.compose_brief(plan, tmp_path, classification, (), (), None, False, cli.BRIEF_MAX_BYTES)
+    assert "payloads omitted from the supplied diff" in brief
+    assert "inert, exempt or deleted files" not in brief
+    assert f"{JSON_DATA} (+1000/-0, modified)" in brief
+    assert DATA_SENTINEL not in brief
     floor = plan["classifier_size_floor"]
     assert {TEXT_DATA, JSON_DATA} <= set(floor["exclude"])
     assert classify.changed_lines(cli._plan_stats(plan), floor["exclude"]) == rows
