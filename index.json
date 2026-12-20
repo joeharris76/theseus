@@ -631,6 +631,13 @@
       "status": "done",
       "title": "Commit the tracker config so agents find Theseus's todo-state store"
     },
+    "trusted-range-20261220": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Move duplicate Theseus provenance checks into trusted base code"
+    },
     "validated-additions-attested-by-20261208": {
       "claim": null,
       "needs": [],
