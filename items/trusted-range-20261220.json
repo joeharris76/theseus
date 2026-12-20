@@ -3,6 +3,7 @@
     "Match existing successful, unchanged, ungated intermediate, missing gate, mismatched bot, unrelated/non-descendant history, changed tree and unavailable proofs. Distinguish success from actual verdict.",
     "Shared invocation uses trusted base lock and policy, same head proof, read-only credentials. Bootstrap via reviewed trusted version before removal. Tests and independent review; no third copy or waiver."
   ],
+  "closing_note": "Theseus #183 94c14cc878de334dd389cb035e2dc87e1fb2b95e. 365 policy/promotion tests, Ruff, RangeReview and hosted SHIP. Trusted base opt-in verify_first_parent_range: true. Consumers must pin supporting release then enable on trusted base before deleting either copy.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
   "description": "Compare both consumers’ scripts, extend existing promotion logic. No proposed code running to approve itself.",
   "sessions": [
@@ -21,6 +22,15 @@
       "generation": "0a44e2d827b84706869d180562d378f5",
       "op": "take",
       "op_id": "eb9699b50b6d47228df69a2e24bd1541",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T19:21:13Z",
+      "client": "omp-coding-agent",
+      "generation": "0a44e2d827b84706869d180562d378f5",
+      "op": "finish",
+      "op_id": "f9a6037c56724e78b9958def71662d4c",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
