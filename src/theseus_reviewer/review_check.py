@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import os
@@ -14,6 +13,7 @@ from datetime import datetime
 from typing import Any, TypeVar
 
 from . import status_text, transient_reads
+from .classifier import in_review_scope
 from .matchers import Matchers
 from .policy import Binding, PromotionRules
 from .status_text import (
@@ -410,16 +410,6 @@ def fetch_files(token: str, repo: str, pr: int) -> list[dict[str, Any]]:
     return _paginate(token, f"/repos/{repo}/pulls/{pr}/files")
 
 
-def _path_needs_review(path: str, exempt: tuple[str, ...], gate: tuple[str, ...], matchers: Matchers) -> bool:
-    if matchers.is_soundness_path(path):
-        return True
-    if any(fnmatch.fnmatchcase(path, pattern) for pattern in gate):
-        return True
-    if matchers.is_inert_path(path):
-        return False
-    return not any(fnmatch.fnmatchcase(path, pattern) for pattern in exempt)
-
-
 def path_matcher(
     listed_files: int,
     changed_files: int,
@@ -433,7 +423,7 @@ def path_matcher(
     gate = tuple(gate_paths)
 
     def needs_review(paths: Iterable[str]) -> bool:
-        return any(_path_needs_review(path, exempt, gate, matchers) for path in paths)
+        return any(in_review_scope(path, exempt, gate, matchers) for path in paths)
 
     return needs_review
 
