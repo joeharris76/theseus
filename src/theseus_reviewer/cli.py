@@ -2053,19 +2053,23 @@ def command_review(args: argparse.Namespace) -> int:
             plan=plan,
         )
     resolved = getattr(args, "resolved", None)
-    if resolved and outcome.verdict is not None:
+    if reviewer.harness == "omp" and outcome.verdict is not None:
         answering = _answering_model(outcome.capture)
         candidates = plan.get("candidates", {}).get(reviewer.name, ())
-        if answering and not any(providers.strip_effort(option) == answering for option in candidates):
-            resolved = {**resolved, "answered_by_unplanned": answering}
+        if not answering:
+            missing = Absence(ERROR, "the final assistant response did not identify the answering model")
+            outcome = replace(outcome, verdict=None, missing=missing)
+        elif not any(providers.strip_effort(option) == answering for option in candidates):
+            resolved = {**(resolved or {}), "answered_by_unplanned": answering}
             missing = Absence(ERROR, "the answering model was not a configured candidate")
             outcome = replace(outcome, verdict=None, missing=missing)
-        elif answering and (
-            resolved["target"] != resolved["nominal"]
+        elif (
+            not resolved
+            or resolved["target"] != resolved["nominal"]
             or answering != providers.strip_effort(resolved["target"])
             or report.degraded_providers(plan, attempts)
         ):
-            resolved = {**resolved, "answered_by": answering}
+            resolved = {**(resolved or {}), "answered_by": answering}
     artifact = attempt_files.build_artifact(
         run_id=os.environ["GITHUB_RUN_ID"],
         pr=plan["pr"],

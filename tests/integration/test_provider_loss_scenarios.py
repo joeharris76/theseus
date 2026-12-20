@@ -79,6 +79,17 @@ def test_quota_fallback_reports_answer_not_initial_selection(harness: Harness) -
     assert f"Model that ran: `{providers.strip_effort(alternative)}`." in harness.github.reviews[401][-1]["body"]
 
 
+def test_missing_answer_identity_cannot_approve_on_a_substituted_route(harness: Harness) -> None:
+    harness.gateway.serve_all_but(providers.provider_of(_options("medium")[0]))
+    head, run = _reviewed(harness, 403, "medium", [{**SHIP, "after_quota": "other/"}] * 5)
+    assert _status(harness, head)["state"] != "success"
+    first = run.attempts()[0]
+    assert first["resolved"]["target"] != first["resolved"]["nominal"]
+    assert "answered_by" not in first["resolved"]
+    assert first["verdict"] is None
+    assert "did not identify" in first["absence"]["detail"]
+
+
 def test_unplanned_quota_fallback_cannot_approve(harness: Harness) -> None:
     unexpected = "other/unplanned"
     head, run = _reviewed(harness, 402, "medium", [{**SHIP, "after_quota": unexpected}] * 5)

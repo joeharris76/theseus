@@ -597,6 +597,7 @@ def _plan_dir(
         "evidence_files": ["a.txt"],
         "max_attempts": policy.max_attempts,
         "chain": [policy.reviewers["small"].to_json()],
+        "candidates": {"small": ["anthropic/claude-sonnet-5-5:medium"]},
         "reviewed_files": reviewed,
         "unchanged_files": [],
         "untracked_files": [],
@@ -647,8 +648,10 @@ def _run_review(
     return json.loads((tmp_path / "attempt" / "attempt-1.json").read_text(encoding="utf-8"))
 
 
-def _capture_prompt_body(tmp_path: Path) -> str:
-    stdout = "\n".join([_reads("a.txt"), _envelope(json.dumps(VERDICT))])
+def _capture_prompt_body(tmp_path: Path, model: str = "claude-sonnet-5-5") -> str:
+    final = json.loads(_envelope(json.dumps(VERDICT)))
+    final["message"].update(provider="anthropic", model=model)
+    stdout = "\n".join([_reads("a.txt"), json.dumps(final)])
     return f"open('{tmp_path}/prompt.txt', 'w').write(sys.stdin.read())\nprint({json.dumps(stdout)})"
 
 
@@ -666,6 +669,21 @@ def test_a_file_list_review_stages_the_whole_diff(
     assert "FILE PRIORITY" in prompt and "CHANGE DATA" in prompt
     assert "+whole" in staged.read_text(encoding="utf-8")
     assert artifact["outcome"] == "verdict"
+    assert artifact["resolved"]["answered_by"] == "anthropic/claude-sonnet-5-5"
+
+
+@skip_on_windows
+@pytest.mark.parametrize("model", ["", "unplanned"])
+def test_a_review_without_gateway_resolution_still_requires_a_planned_answer(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str
+) -> None:
+    workspace, head = _workspace(tmp_path)
+    plan_path = _plan_dir(policy, tmp_path, head, "full", "file-list", "diff --git a/a.txt b/a.txt\n+whole\n", None)
+    _fake_omp(tmp_path, monkeypatch, _capture_prompt_body(tmp_path, model))
+    artifact = _run_review(plan_path, workspace, tmp_path, monkeypatch)
+    assert artifact["verdict"] is None
+    assert artifact["absence"]["kind"] == "error"
+    assert "answering model" in artifact["absence"]["detail"]
 
 
 @skip_on_windows
