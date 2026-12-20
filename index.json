@@ -54,7 +54,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Review declared data without presenting generated payloads as code"
     },
     "exempt-retarget-keeps-open-findings-20261216": {

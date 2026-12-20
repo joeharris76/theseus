@@ -5,6 +5,7 @@
     "Fail closed for missing modes, executable, binary, rename, deletion, symlink, logic, code, gate, .github, conflicts and findings. Test on small and large inputs; preserve seed checks and ordinary inert semantics.",
     "Targeted plan, classifier, report and gate tests; independent review and merged SHA."
   ],
+  "blocked_reason": "Implementation under independent verification on fix/declared-data-review-scope; await exact-head PR evidence. Do not duplicate.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
   "description": "Separate exact data from inert exemption in inert_paths, classifier, review_check and cli. Datagen #85 escaped review; #180 only removed required reads. Use existing patch helpers, no blanket suffix exemptions.",
   "sessions": [
@@ -32,6 +33,14 @@
       "generation": "16349a032ae144b89b30d004d821f200",
       "op": "release",
       "op_id": "bde5e244fecf4f1984fe7f6b5db36593",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T18:48:11Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "592c3d09da514082b6d9c93b08efa22f",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
