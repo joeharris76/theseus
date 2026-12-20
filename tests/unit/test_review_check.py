@@ -1155,20 +1155,10 @@ def test_another_users_review_does_not_hold_an_exempt_change() -> None:
     assert _exempt_retarget(reviews=[review]) == (0, status_text.GATE_PASS_EXEMPT)
 
 
-def test_a_shortened_marker_path_still_holds_the_file_it_names() -> None:
-    import hashlib
-
-    from theseus_reviewer import protocol
-
-    def noise(seed: str) -> str:
-        return "".join(hashlib.sha256(f"{seed}{n}".encode()).hexdigest() for n in range(2))
-
-    paths = [f"docs/{noise(str(index))}/{noise(str(index) + 'x')}.md" for index in range(1, 25)]
-    review = _findings_review(paths, title="".join(noise(f"t{n}") for n in range(4)))
-
-    recorded = protocol.decode_marker(review["body"])
-    assert recorded is not None and recorded["open_defects"][0]["file"].startswith("…")
-    status, message = _exempt_retarget(files=[paths[3]], reviews=[review])
+def test_a_legacy_shortened_marker_path_still_holds_the_file_it_names() -> None:
+    path = "docs/released/data-contract-for-comparison.md"
+    review = _findings_review(["…" + path[-23:]])
+    status, message = _exempt_retarget(files=[path], reviews=[review])
     assert status == review_check.WAITING and "open review findings" in message
     assert _exempt_retarget(files=["docs/other.md"], reviews=[review]) == (0, status_text.GATE_PASS_EXEMPT)
 

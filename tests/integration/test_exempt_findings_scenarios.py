@@ -4,7 +4,7 @@ import pytest
 
 from theseus_reviewer._vendor import yaml
 
-from .harness import Harness, git
+from .harness import POLICY, Harness, git
 
 pytestmark = [pytest.mark.integration, pytest.mark.medium]
 
@@ -36,7 +36,7 @@ def _flagged_round(harness: Harness, pr: int) -> str:
 def _exempt_helper_on_base(harness: Harness) -> None:
     policy = yaml.safe_load(harness.policy_file.read_text(encoding="utf-8"))
     policy["classifier"].setdefault("exempt_paths", []).append("tools/*.py")
-    harness.policy_file.write_text(yaml.safe_dump(policy, sort_keys=False), encoding="utf-8")
+    harness.edit_trusted(POLICY, yaml.safe_dump(policy, sort_keys=False), "exempt helper paths on the base")
 
 
 def test_an_exempting_base_re_reviews_a_still_present_finding_until_it_is_fixed(harness: Harness) -> None:
