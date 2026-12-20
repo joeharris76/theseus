@@ -3,6 +3,7 @@
     "Check self-lock 028, 0.3.5 self-adopt, pin-only guidance and invisible-character items against actual revisions. Record unmet steps separately.",
     "Verify #180 independent review scope, preserve service deferral and historical assurance; do not conflate release, self-use and consumer adoption."
   ],
+  "closing_note": "Scope: records and evidence, no settings changes. Self-pin remains 0.3.1 (#151) not 0.3.8. #167 shipped 0.3.5 but no corresponding self upgrade. Owner dropped both stale adoption items on 20 Dec; distinct unfinished feature work preserved. #160 landed guidance but no #4886 replay receipt. #172 contains ASCII proof tests. #180 hosted verdict not a separately documented independent full-head review. Range verified in #183; service deferred.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
   "description": "Review prior decisions, exact PR records, open probes and owner-only requirements. No stale checklist closure.",
   "sessions": [
@@ -21,6 +22,15 @@
       "generation": "23d86d9bb2a14c21a004d4942ad240ea",
       "op": "take",
       "op_id": "e5521f7cc43d442c87e7a105628e802b",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T19:21:23Z",
+      "client": "omp-coding-agent",
+      "generation": "23d86d9bb2a14c21a004d4942ad240ea",
+      "op": "finish",
+      "op_id": "91c28a5c5a5c4bce873586da6ab6a32b",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
