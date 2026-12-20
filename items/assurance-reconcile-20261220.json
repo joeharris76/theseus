@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "Check self-lock 028, 0.3.5 self-adopt, pin-only guidance and invisible-character items against actual revisions. Record unmet steps separately.",
+    "Verify #180 independent review scope, preserve service deferral and historical assurance; do not conflate release, self-use and consumer adoption."
+  ],
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
+  "description": "Review prior decisions, exact PR records, open probes and owner-only requirements. No stale checklist closure.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T18:34:16Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "e50998a5e98e42a88afbb23a941969b0",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    }
+  ]
+}
