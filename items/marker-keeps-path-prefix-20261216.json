@@ -4,6 +4,7 @@
     "Markers below the size limit are byte-identical to before",
     "Targeted tests and Ruff pass; the PR merges through review-gate"
   ],
+  "closing_note": "Theseus #184 merged f9c710068acedfc09756d2f1e4183a0755f840a4 after independent exact-head SHIP, hosted SHIP and required checks. Over-limit markers now shorten titles only or refuse; short records unchanged. Two negative controls reproduced before the fix; 477 targeted tests and Ruff passed.",
   "context": "Guardrails: reproduce first with a failing test on current main; if it does not reproduce, drop the item with the evidence. Keep ordinary review behaviour otherwise unchanged; one narrow PR from main; follow CONTRIBUTING (App SHIP, green required checks, recorded independent fresh-context review for gate-sensitive changes); never bypass a gate or edit the ruleset; commit as Joe Harris <joeharris76@gmail.com>, no agent trailers. Decision gate: a fix that changes verdict semantics for existing consumers stops for the owner. Source: adversarial review of #174 (F6), 2026-12-16; owner chose to track these as low-priority, unverified.\n\n20 Dec: reproduced on 67d296eb; correction under review in #184. Do not duplicate. Require gate, exact-head independent approval and tests before closure.\n\nMarker #184 c16a3c7: real overflow regressions failed before correction, 477 tests and Ruff passed. Independent MarkerCheck confirmed updated head, hosted SHIP; awaiting CI.",
   "decisions": [
     {
@@ -57,6 +58,15 @@
       "generation": "64a90fadb80a4949bf686a489da2f24b",
       "op": "take",
       "op_id": "3e85d46dbec0465080feca468608aa10",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T21:33:15Z",
+      "client": "omp-coding-agent",
+      "generation": "64a90fadb80a4949bf686a489da2f24b",
+      "op": "finish",
+      "op_id": "cb12d687450642368aca5720b7eef3b3",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]

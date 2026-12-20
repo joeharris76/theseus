@@ -95,15 +95,10 @@
       "title": "Let a local-review rebuttal carry to a new head when the disputed finding's file and lines are unchanged"
     },
     "marker-keeps-path-prefix-20261216": {
-      "claim": {
-        "expires_at": "2026-12-21T21:33:13Z",
-        "generation": "64a90fadb80a4949bf686a489da2f24b",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965"
-      },
+      "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "active",
+      "status": "done",
       "title": "Keep the machine-significant path prefix when review markers are trimmed"
     },
     "omp-bump-gate-merge-base-and-deterministic-pass-20261210": {
