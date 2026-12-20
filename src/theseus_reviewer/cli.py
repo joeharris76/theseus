@@ -1521,14 +1521,14 @@ def _declared_data_omission(inputs: RoundInputs, policy: Policy, matchers: Match
     by_path = {state.new_path: state for state in states}
     opaque = binary_files(full)
     parsed = hunk_index(full)
-    open_files = {str(item.get("file", "")) for item in (inputs.found.latest or {}).get("open_defects", ())}
+    open_files = [str(item.get("file", "")) for item in (inputs.found.latest or {}).get("open_defects", ())]
     omitted = frozenset(
         item.path
         for item in inputs.files
         if item.path in inputs.in_scope
         and item.path in parsed
         and item.path not in opaque
-        and item.path not in open_files
+        and not any(protocol.defect_on(file, item.path) for file in open_files)
         and not item.previous_path
         and item.status not in ("removed", "renamed", "copied")
         and _plain_file(by_path.get(item.path))
