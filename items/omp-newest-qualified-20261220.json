@@ -3,7 +3,11 @@
     "Record exact build/hash per platform. Reject 19.4.9, prereleases and missing assets. Test catalog, restart, routing, trace, stream, quota and overlay on unchanged gates.",
     "Require releasable result; capture candidate/head receipts separately in every consumer. If none qualify, retain pins and record failure evidence. Do not revive #175 without evaluator defect proof."
   ],
-  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
+  "acceptance_met": [
+    "Record exact build/hash per platform. Reject 19.4.9, prereleases and missing assets. Test catalog, restart, routing, trace, stream, quota and overlay on unchanged gates."
+  ],
+  "blocked_reason": "No newer published stable passed the credentialed gateway restart test. Await a corrected stable build (#162).",
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n20 Dec: official stable build list macOS arm64 digests verified. 19.8.6 full check red (Linux hashes OK): Unknown model, 404. Same-home credentialed gateway first list empty; separate home lists all three Anthropic models. 19.8.4/3/2/1/0, 19.7.1/0, 19.6.1/0, 19.5.1/0, 19.4.11/10 each failed identical restart requirement. 19.4.9 excluded. 19.4.8 baseline passes live tests. No newer compatible release or publishable evidence; retain pins. #162.",
   "description": "Resolve newest stable using official releases. Descend only on demonstrated incompatibility. Investigate transport and parsing without suppressing checks.",
   "sessions": [
     {
@@ -12,6 +16,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "e1bc8fdc667c4113a38a755b43e6226d",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T18:46:28Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "0aaba867bae849349025a9ad23c4c27d",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]

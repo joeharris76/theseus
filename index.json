@@ -138,7 +138,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Qualify newest compatible stable omp first; diagnose #162"
     },
     "omp-pin-bump-workflow-20261205": {
