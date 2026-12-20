@@ -1887,12 +1887,22 @@ def compose_brief(
     attested = plan.get("derived") or {}
     is_validated = attested.get("kind") == derived.VALIDATED_KIND
     unread_data = set(attested.get("paths", ()))
+    omitted = set(plan.get("declared_data_files", ()))
+    if omitted:
+        declared = [item for item in reviewed if item.path in omitted]
+        reviewed = [item for item in reviewed if item.path not in omitted]
     hints = _retry_hints(diff_file, evidence_files, marked, unseen, worst_case_retry) if marked else {}
     files_block = (
         f"Changed files:\n{file_list_block(reviewed, evidence_files, marked, hints, binary, attested.get('paths', ()), is_validated, 'check' in attested)}"
         if file_list
         else f"Changed files:\n{file_listing([item for item in reviewed if item.path not in unread_data])}\n"
     )
+    if omitted:
+        files_block += (
+            "\nDeclared data: payloads omitted from the supplied diff, not required reads."
+            " The files remain available in the workspace.\n"
+            f"{file_listing(declared)}\n"
+        )
     if attested:
         inline_data = [item for item in reviewed if item.path in unread_data] if not file_list else []
         files_block += (
