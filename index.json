@@ -618,7 +618,7 @@
       "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "open",
+      "status": "dropped",
       "title": "Decide when to move Theseus's own reviewer lock from 0.2.25 to 0.2.28 or later"
     },
     "theseus-trusted-candidate-evaluator-20261109": {
