@@ -1122,9 +1122,13 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         for item in (inputs.found.latest or {}).get("open_defects", ())
     ):
         eligible = None
+    omitted = frozenset[str]()
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
         plan["derived"] = eligible.to_plan()
+    else:
+        omitted = _declared_data_omission(inputs, policy, matchers)
+        inputs = _without_declared_data(inputs, omitted)
     scoped = (
         list(inputs.files) if eligible is not None else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
     )
@@ -1217,7 +1221,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.pool_blocks,
         matchers,
         eligible=eligible,
-        states=inputs.states,
+        omitted=omitted,
     )
     plan["added_lines"] = _added_ranges(inputs.full_diff)
     plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
@@ -1451,10 +1455,57 @@ def _brief_plan(policy: Policy, files: list[ChangedFile], matchers: Matchers) ->
     return plan
 
 
+DECLARED_DATA_SUFFIXES = (".json", ".txt", ".csv", ".tsv", ".out")
+
+
 def _declared_data(path: str, policy: Policy, matchers: Matchers) -> bool:
-    """A non-code file named by a data rule of the inert manifest: listed with its size, never a required read."""
-    held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths)
-    return matchers.is_declared_data(path) and not derived.is_code_path(path) and not matching([path], held)
+    """A data-format file named by a data rule of the inert manifest: listed with its counts, never a required read.
+
+    A gate, logic or classifier-data path stays required, as does every format outside DECLARED_DATA_SUFFIXES.
+    """
+    classifier = policy.classifier
+    held = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
+    return (
+        matchers.is_declared_data(path)
+        and path.endswith(DECLARED_DATA_SUFFIXES)
+        and not derived.is_code_path(path)
+        and not matching([path], held)
+    )
+
+
+def _declared_data_omission(inputs: RoundInputs, policy: Policy, matchers: Matchers) -> frozenset[str]:
+    """The declared data files whose hunks no reviewer-facing patch carries; empty when any case is uncertain."""
+    full, states = inputs.full_diff, inputs.states
+    if full is None or states is None:
+        return frozenset()
+    by_path = {state.new_path: state for state in states}
+    opaque = binary_files(full)
+    parsed = hunk_index(full)
+    open_files = {str(item.get("file", "")) for item in (inputs.found.latest or {}).get("open_defects", ())}
+    omitted = frozenset(
+        item.path
+        for item in inputs.files
+        if item.path in inputs.in_scope
+        and item.path in parsed
+        and item.path not in opaque
+        and item.path not in open_files
+        and not item.previous_path
+        and item.status not in ("removed", "renamed", "copied")
+        and _plain_file(by_path.get(item.path))
+        and _declared_data(item.path, policy, matchers)
+    )
+    return frozenset() if set(hunk_index(drop_files(full, omitted))) & omitted else omitted
+
+
+def _without_declared_data(inputs: RoundInputs, omitted: frozenset[str]) -> RoundInputs:
+    if not omitted or inputs.full_diff is None:
+        return inputs
+    since = inputs.since_diff
+    return replace(
+        inputs,
+        full_diff=drop_files(inputs.full_diff, omitted),
+        since_diff=None if since is None else lambda previous: _without_files(since(previous), omitted),
+    )
 
 
 def _plain_file(state: protocol.FileState | None) -> bool:
@@ -1474,7 +1525,7 @@ def _plan_review(
     matchers: Matchers,
     *,
     eligible: derived.Eligible | derived.ValidatedEligible | None = None,
-    states: Sequence[protocol.FileState] | None = None,
+    omitted: frozenset[str] = frozenset(),
 ) -> None:
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
@@ -1483,7 +1534,7 @@ def _plan_review(
     diff_text = full_diff
     if partial and full_diff is not None:
         diff_text = select_files(full_diff, frozenset(path for item in changed for path in item.paths))
-        if set(commentable_lines(diff_text)) != {item.path for item in changed}:
+        if set(commentable_lines(diff_text)) != {item.path for item in changed if item.path not in omitted}:
             partial, diff_text = False, full_diff
     if not partial:
         changed = scoped if follow_up else files
@@ -1504,21 +1555,8 @@ def _plan_review(
         if eligible is not None
         else sorted({item.path for item in reviewed_now if item.path in in_scope and not item.removed})
     )
-    declared_data: list[str] = []
-    if eligible is None and states is not None:
-        required_now = set(evidence_files)
-        by_path = {state.new_path: state for state in states}
-        opaque = binary_files(full_diff or "")
-        declared_data = sorted(
-            item.path
-            for item in reviewed_now
-            if item.path in required_now
-            and item.path not in opaque
-            and _plain_file(by_path.get(item.path))
-            and all(_declared_data(path, policy, matchers) for path in item.paths)
-        )
-        unread = set(declared_data)
-        evidence_files = [path for path in evidence_files if path not in unread]
+    declared_data = sorted(path for path in evidence_files if path in omitted)
+    evidence_files = [path for path in evidence_files if path not in omitted]
     held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths, *policy.classifier.data_paths)
 
     def _protected(path: str) -> bool:
@@ -1571,7 +1609,7 @@ def _plan_review(
             if policy.classifier.size_floor_min_lines is None
             else {
                 "min_lines": policy.classifier.size_floor_min_lines,
-                "exclude": [*policy.classifier.data_paths, *policy.classifier.size_floor_exclude],
+                "exclude": [*policy.classifier.data_paths, *policy.classifier.size_floor_exclude, *declared_data],
             },
         }
     )

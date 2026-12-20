@@ -103,15 +103,20 @@ def test_malformed_inert_manifests_are_refused(text: str, message: str) -> None:
         InertMatcher.from_text(text)
 
 
-def test_a_data_rule_declares_one_exact_file_as_inert_data() -> None:
+def test_a_data_rule_declares_one_exact_file_that_is_never_inert() -> None:
     matcher = InertMatcher.from_text("data\tcontracts/output_contracts.txt\nglob\tdocs/**\n")
     assert matcher.is_declared_data("contracts/output_contracts.txt")
-    assert matcher.is_inert_path("contracts/output_contracts.txt")
+    assert not matcher.is_inert_path("contracts/output_contracts.txt")
+    overlapping = InertMatcher.from_text("glob\tcontracts/*\ndata\tcontracts/output_contracts.txt\n")
+    assert not overlapping.is_inert_path("contracts/output_contracts.txt")
+    assert overlapping.is_inert_path("contracts/other.txt")
     assert not matcher.is_declared_data("contracts/output_contracts.txt.bak")
     assert not matcher.is_inert_path("contracts/output_contracts.txt.bak")
     assert matcher.is_inert_path("docs/guide.md") and not matcher.is_declared_data("docs/guide.md")
     excepted = InertMatcher.from_text("data\tcontracts/output_contracts.txt\nexcept\tcontracts/*\n")
     assert not excepted.is_declared_data("contracts/output_contracts.txt")
+    assert excepted.declares_data("contracts/output_contracts.txt")
+    assert not excepted.is_inert_path("contracts/output_contracts.txt")
 
 
 def test_any_inert_is_true_when_any_path_is_inert() -> None:
