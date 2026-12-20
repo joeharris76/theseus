@@ -352,15 +352,10 @@
       "title": "Judge Theseus's own pin-only bump PRs on the diff and the candidate check"
     },
     "plan-binds-checkout-policy-20261216": {
-      "claim": {
-        "expires_at": "2026-12-21T22:02:51Z",
-        "generation": "10e3505b457248719da00f9aa1617e13",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965"
-      },
+      "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "active",
+      "status": "done",
       "title": "Bind the review plan to the policy it checked out, not a newer live base"
     },
     "pr-open-bypassed-by-raw-gh-pr-create-20261101": {

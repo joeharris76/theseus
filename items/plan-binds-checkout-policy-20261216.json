@@ -4,6 +4,7 @@
     "Plans whose checkout matches the live base are unchanged (golden plans pass)",
     "Targeted tests and Ruff pass; the PR merges through review-gate"
   ],
+  "closing_note": "Theseus #185 merged 694c505acbd1666c1d9a9797838feb30c1b784b9 after independent exact-head SHIP, hosted SHIP and required checks. BindingCheck confirmed the unchanged patch after base refresh. Stale trusted policy refuses the plan, benign movement allowed. 351 focused unit and 23 integration tests passed; Ruff passed.",
   "context": "Guardrails: reproduce first with a failing test on current main; if it does not reproduce, drop the item with the evidence. Keep ordinary review behaviour otherwise unchanged; one narrow PR from main; follow CONTRIBUTING (App SHIP, green required checks, recorded independent fresh-context review for gate-sensitive changes); never bypass a gate or edit the ruleset; commit as Joe Harris <joeharris76@gmail.com>, no agent trailers. Decision gate: a fix that changes verdict semantics for existing consumers stops for the owner. Source: adversarial review of #174 (F6), 2026-12-16; owner chose to track these as low-priority, unverified.\n\n20 Dec: reproduced on 67d296eb; correction under review in #185. Do not duplicate. Require gate, exact-head independent approval and tests before closure.\n\n#185 28683c1: live policy changes refuse stale trusted input; unrelated base changes allowed. 351 focused unit and 23 integration tests passed, independent BindingCheck and hosted SHIP. Refresh required after predecessor.",
   "decisions": [
     {
@@ -57,6 +58,15 @@
       "generation": "10e3505b457248719da00f9aa1617e13",
       "op": "take",
       "op_id": "aae57fef2b184418ac4839467a52d707",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T22:02:54Z",
+      "client": "omp-coding-agent",
+      "generation": "10e3505b457248719da00f9aa1617e13",
+      "op": "finish",
+      "op_id": "5bceb2624d3f49a6906aaa5ee3021c93",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
