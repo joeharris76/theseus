@@ -4,6 +4,7 @@
     "A test where the retarget also removes or fixes the flagged code still passes",
     "Targeted tests and Ruff pass; the PR merges through review-gate"
   ],
+  "closing_note": "Theseus #186 merged d80174c01e5fd9d3e02db7e9af1f57087c9eb6df after independent exact-head SHIP, hosted SHIP and required checks. Legacy shortened paths retain evidence. Tested live and deleted paths, fixes and renames with trusted-base policy change; 185 targeted tests and Ruff passed.",
   "context": "Guardrails: reproduce first with a failing test on current main; if it does not reproduce, drop the item with the evidence. Keep ordinary review behaviour otherwise unchanged; one narrow PR from main; follow CONTRIBUTING (App SHIP, green required checks, recorded independent fresh-context review for gate-sensitive changes); never bypass a gate or edit the ruleset; commit as Joe Harris <joeharris76@gmail.com>, no agent trailers. Decision gate: a fix that changes verdict semantics for existing consumers stops for the owner. Source: adversarial review of #174 (F6), 2026-12-16; owner chose to track these as low-priority, unverified.\n\n20 Dec: reproduced on 67d296eb; correction under review in #186. Do not duplicate. Require gate, exact-head independent approval and tests before closure.\n\n#186 e894e91 integrated #182, preserving evidence in targeted rounds. 5944 passed, 8 skipped; Ruff and independent ScopeReview SHIP. Awaiting exact-head checks.",
   "decisions": [
     {
@@ -57,6 +58,15 @@
       "generation": "8ea6803ed197451da8cc57babefe94aa",
       "op": "take",
       "op_id": "58ccbe1a3e4748fe9f29a73259cca5bc",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T23:11:07Z",
+      "client": "omp-coding-agent",
+      "generation": "8ea6803ed197451da8cc57babefe94aa",
+      "op": "finish",
+      "op_id": "0826d3e9ae8b401b9ff44f8ac243a335",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]

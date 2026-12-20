@@ -58,15 +58,10 @@
       "title": "Review declared data without presenting generated payloads as code"
     },
     "exempt-retarget-keeps-open-findings-20261216": {
-      "claim": {
-        "expires_at": "2026-12-21T23:11:05Z",
-        "generation": "8ea6803ed197451da8cc57babefe94aa",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965"
-      },
+      "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "active",
+      "status": "done",
       "title": "Keep open findings when a same-patch retarget makes the PR exempt"
     },
     "gate-sweep-dispatch-input-20261205": {
