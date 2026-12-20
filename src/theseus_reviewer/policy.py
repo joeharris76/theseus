@@ -200,6 +200,7 @@ class PromotionRules:
     allowed_artifact_hosts: tuple[str, ...] = DEFAULT_ALLOWED_ARTIFACT_HOSTS
     dependencies: Mapping[str, str] = field(default_factory=dict)
     gate_login: str = ""
+    verify_first_parent_range: bool = False
 
 
 @dataclass(frozen=True)
@@ -459,6 +460,8 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
     promo_package = promotion_raw.get("package", "theseus-reviewer")
     promo_repository = promotion_raw.get("repository", "")
     gate_login = promotion_raw.get("gate_login", "")
+    verify_range = promotion_raw.get("verify_first_parent_range", False)
+    _require(isinstance(verify_range, bool), "promotion verify_first_parent_range must be a boolean")
     _require(
         isinstance(gate_login, str) and (not gate_login or gate_login == gate_login.strip()),
         "promotion gate_login must be a login",
@@ -564,6 +567,7 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
             allowed_artifact_hosts=allowed_hosts,
             dependencies=dependencies,
             gate_login=gate_login.removesuffix("[bot]"),
+            verify_first_parent_range=verify_range,
         ),
         brief=_brief_rules(data.get("brief")),
         minimize_superseded=data.get("minimize_superseded", False),

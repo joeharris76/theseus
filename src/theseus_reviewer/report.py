@@ -367,7 +367,10 @@ def _declared_data_note(plan: Mapping[str, Any]) -> list[str]:
     count = len(plan.get("declared_data_files") or ())
     if not count:
         return []
-    return [f"{count} declared data file{'' if count == 1 else 's'} listed, not read", ""]
+    return [
+        f"{count} declared data file{'' if count == 1 else 's'} omitted from the supplied diff, not required reads",
+        "",
+    ]
 
 
 def _strike_line(plan: Mapping[str, Any], strikes: int) -> list[str]:

@@ -24,13 +24,15 @@ class InertMatcher:
         return cls(_exact_data(load_rules(path, INERT_KINDS, INERT_LABEL), str(path)))
 
     def matches_exemption(self, path: str) -> bool:
-        exempting = [Rule("file", rule.pattern) if rule.kind == DATA_KIND else rule for rule in self.rules]
-        return rules_match(path, [rule for rule in exempting if rule.kind != "except"])
+        return rules_match(path, [rule for rule in self.rules if rule.kind not in ("except", DATA_KIND)])
+
+    def declares_data(self, path: str) -> bool:
+        """A data rule names this exact file, whatever an except rule says: the file is always reviewed."""
+        normalized = normalize_path(path)
+        return any(rule.kind == DATA_KIND and rule.pattern == normalized for rule in self.rules)
 
     def is_declared_data(self, path: str) -> bool:
-        normalized = normalize_path(path)
-        declared = any(rule.kind == DATA_KIND and rule.pattern == normalized for rule in self.rules)
-        return declared and not self.matches_exception(path)
+        return self.declares_data(path) and not self.matches_exception(path)
 
     def matches_exception(self, path: str) -> bool:
         normalized = normalize_path(path)
@@ -40,7 +42,7 @@ class InertMatcher:
         return self.matches_exception(path)
 
     def is_inert_path(self, path: str) -> bool:
-        return self.matches_exemption(path) and not self.matches_exception(path)
+        return self.matches_exemption(path) and not self.matches_exception(path) and not self.declares_data(path)
 
     def any_inert(self, paths: Sequence[str]) -> bool:
         return any(self.is_inert_path(path) for path in paths)

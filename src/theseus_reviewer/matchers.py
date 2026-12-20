@@ -23,6 +23,9 @@ class Matchers:
     def is_inert_path(self, path: str) -> bool:
         return self.inert is not None and self.inert.is_inert_path(path)
 
+    def declares_data(self, path: str) -> bool:
+        return self.inert is not None and self.inert.declares_data(path)
+
     def is_declared_data(self, path: str) -> bool:
         return self.inert is not None and self.inert.is_declared_data(path)
 
