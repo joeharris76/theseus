@@ -290,10 +290,12 @@ def test_declared_data_that_is_gate_logic_code_or_conflicted_stays_a_required_re
     assert DATA_SENTINEL in _staged(tmp_path)
 
 
+@pytest.mark.parametrize("clipped", [False, True], ids=["exact-path", "clipped-legacy-path"])
 def test_declared_data_anchoring_an_open_finding_stays_required(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clipped: bool
 ) -> None:
-    defect = {"id": "D1", "severity": "High", "file": JSON_DATA, "line": 2, "end_line": None, "title": "Drops a row"}
+    recorded = "…" + JSON_DATA[len(JSON_DATA) // 2 :] if clipped else JSON_DATA
+    defect = {"id": "D1", "severity": "High", "file": recorded, "line": 2, "end_line": None, "title": "Drops a row"}
     latest = _marker_record(
         decision="SHIP_WITH_FIXES", coverage=1, patch_map={}, head_sha="c" * 40, open_defects=[defect]
     )

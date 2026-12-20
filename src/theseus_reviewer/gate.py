@@ -24,6 +24,7 @@ from .review_check import (
     WAITING,
     CheckError,
     annotate_receipt,
+    annotate_reviews,
     changed_paths,
     decide,
     fetch_base_change_date,
@@ -219,6 +220,8 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
         comments = fetch_comments(token, repo, pr)
         reviews = fetch_reviews(token, repo, pr)
         annotate_receipt(token, reviews, head_sha, config.binding.bot_login, base_date)
+        if not matcher(files):
+            annotate_reviews(token, reviews, config.binding.bot_login)
         bump = fetch_bump_refusals(
             token,
             repo,
@@ -266,6 +269,7 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             bump_refusals=bump,
             promotion_refusals=promo,
             is_promotion=is_promotion,
+            removed=[item["filename"] for item in items if item.get("status") == "removed"],
         )
     except Exception as exc:
         raise EvaluationFailed(head_sha, exc) from exc
