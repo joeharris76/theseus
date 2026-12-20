@@ -51,15 +51,10 @@
       "title": "Stop requiring line-by-line reads of declared data files"
     },
     "declared-data-scope-20261220": {
-      "claim": {
-        "expires_at": "2026-12-21T21:06:12Z",
-        "generation": "e5cba54e20164f38a184614d178dd526",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Review declared data without presenting generated payloads as code"
     },
     "exempt-retarget-keeps-open-findings-20261216": {

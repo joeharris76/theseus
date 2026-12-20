@@ -5,6 +5,7 @@
     "Fail closed for missing modes, executable, binary, rename, deletion, symlink, logic, code, gate, .github, conflicts and findings. Test on small and large inputs; preserve seed checks and ordinary inert semantics.",
     "Targeted plan, classifier, report and gate tests; independent review and merged SHA."
   ],
+  "closing_note": "Theseus #182 merged bb05c7fdb20105595fd6da13403a2f52074d57de after exact-head independent SHIP, hosted SHIP and all required checks. Both real datagen paths require review, mixed code stays required, and declared bytes do not drive review evidence, staged or follow-up scope. 405 focused tests after corrections. Release and consumer adoption remain separately gated.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
   "description": "Separate exact data from inert exemption in inert_paths, classifier, review_check and cli. Datagen #85 escaped review; #180 only removed required reads. Use existing patch helpers, no blanket suffix exemptions.",
   "sessions": [
@@ -57,6 +58,15 @@
       "generation": "e5cba54e20164f38a184614d178dd526",
       "op": "take",
       "op_id": "760ed8a641ad4584b061b3d85688eb37",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T21:06:14Z",
+      "client": "omp-coding-agent",
+      "generation": "e5cba54e20164f38a184614d178dd526",
+      "op": "finish",
+      "op_id": "1a6f5f7c73fd4d70ae61783ec87de8f1",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
