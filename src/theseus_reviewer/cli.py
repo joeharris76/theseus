@@ -776,6 +776,40 @@ def _initial_scope_stop(
     return set(scope.paths), False
 
 
+def _checkout_commit(root: Path) -> str | None:
+    import subprocess
+
+    result = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _stale_policy_input(repo: str, base_ref: str, policy_path: Path, consumer: Consumer, root: Path) -> str | None:
+    """Why the trusted checkout's policy inputs cannot be trusted against the live base branch, or None.
+
+    The checkout was taken when the run started; the branch can have moved since. Only the files
+    the plan classifies with are compared, so unrelated base movement does not hold the plan.
+    """
+    try:
+        policy_rel = policy_path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return "the review policy is outside the trusted checkout: owner review"
+    tip = github.branch_tip(repo, base_ref)
+    if _checkout_commit(root) == tip:
+        return None
+    names = [
+        policy_rel,
+        consumer.soundness_manifest,
+        consumer.inert_manifest,
+        consumer.review_guidance,
+        *consumer.decision_records,
+    ]
+    for name in dict.fromkeys(item for item in names if item):
+        local = root / name
+        if github.file_at(repo, tip, name) != (local.read_bytes() if local.is_file() else None):
+            return f"the trusted checkout's {name} differs from the {base_ref} tip {tip[:12]}: owner review"
+    return None
+
+
 def command_plan(args: argparse.Namespace) -> int:
     try:
         policy = load_policy(Path(args.policy))
@@ -801,6 +835,14 @@ def command_plan(args: argparse.Namespace) -> int:
     guard_reason = _pull_guard(pull, event, plan["head_sha"], policy.consumer, trusted_base)
     if guard_reason is not None:
         plan["decision_reason"] = guard_reason
+        return _finish_plan(out_dir, plan)
+    try:
+        stale = _stale_policy_input(repo, plan["base_ref"], Path(args.policy), policy.consumer, Path.cwd())
+    except (github.GitHubError, OSError) as exc:
+        plan.update({"decision": HOLD, "decision_reason": f"the base tip's policy inputs could not be read: {exc}"})
+        return _finish_plan(out_dir, plan)
+    if stale is not None:
+        plan.update({"decision": HOLD, "decision_reason": stale})
         return _finish_plan(out_dir, plan)
     files = [ChangedFile.from_api(item) for item in github.get_paginated(f"repos/{repo}/pulls/{pr}/files?per_page=100")]
     if github.get_json(f"repos/{repo}/pulls/{pr}")["head"]["sha"] != plan["head_sha"]:
