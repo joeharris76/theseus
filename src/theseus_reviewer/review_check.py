@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import os
@@ -14,6 +13,7 @@ from datetime import datetime
 from typing import Any, TypeVar
 
 from . import status_text, transient_reads
+from .classifier import in_review_scope
 from .matchers import Matchers
 from .policy import Binding, PromotionRules
 from .status_text import (
@@ -224,6 +224,27 @@ def _open_findings(verdicts: list[dict[str, Any]]) -> bool:
     )
 
 
+def _exempt_hold(
+    reviews: Iterable[dict[str, Any]], files: Iterable[str], removed: Iterable[str], bot_login: str
+) -> bool:
+    """Whether an exempt-only change still owes a review round to the App's latest recorded one.
+
+    An unreadable or edited record holds, as in the planner. Otherwise the change is held while the latest round has
+    an open finding on a file the diff still lists (a rename keeps both its paths), or rejected the change; a file the
+    diff deletes or no longer lists holds nothing.
+    """
+    from . import protocol
+    from .edits import EditStateError
+
+    try:
+        found = protocol.history(reviews, bot_login)
+    except EditStateError:
+        return True
+    if found.error is not None:
+        return True
+    return bool(protocol.exempt_hold_paths(found.latest, set(files) - set(removed)))
+
+
 def _open_findings_message(verdicts: list[dict[str, Any]]) -> str:
     from .adjudication import GRAMMAR
     from .protocol import COMMENT_DISPUTE_GRAMMAR
@@ -300,6 +321,7 @@ def decide(
     bump_refusals: Iterable[str] = (),
     promotion_refusals: Iterable[str] = (),
     is_promotion: bool = False,
+    removed: Iterable[str] = (),
 ) -> tuple[int, str]:
     refused = list(bump_refusals)
     if refused:
@@ -308,6 +330,10 @@ def decide(
     if promo_refused:
         return WAITING, status_text.gate_refusals("theseus promotion refused", promo_refused)
     if not is_promotion and not paths(files):
+        if _exempt_hold(reviews, files, removed, binding.bot_login):
+            from .protocol import COMMENT_DISPUTE_GRAMMAR
+
+            return WAITING, status_text.gate_open_findings(COMMENT_DISPUTE_GRAMMAR)
         return PASS, status_text.GATE_PASS_EXEMPT
     base_time = _parse_time(base_date) if base_date else None
     verdicts = _verdict_statuses(statuses, base_time, binding.bot_login)
@@ -410,16 +436,6 @@ def fetch_files(token: str, repo: str, pr: int) -> list[dict[str, Any]]:
     return _paginate(token, f"/repos/{repo}/pulls/{pr}/files")
 
 
-def _path_needs_review(path: str, exempt: tuple[str, ...], gate: tuple[str, ...], matchers: Matchers) -> bool:
-    if matchers.is_soundness_path(path):
-        return True
-    if any(fnmatch.fnmatchcase(path, pattern) for pattern in gate):
-        return True
-    if matchers.is_inert_path(path):
-        return False
-    return not any(fnmatch.fnmatchcase(path, pattern) for pattern in exempt)
-
-
 def path_matcher(
     listed_files: int,
     changed_files: int,
@@ -433,7 +449,7 @@ def path_matcher(
     gate = tuple(gate_paths)
 
     def needs_review(paths: Iterable[str]) -> bool:
-        return any(_path_needs_review(path, exempt, gate, matchers) for path in paths)
+        return any(in_review_scope(path, exempt, gate, matchers) for path in paths)
 
     return needs_review
 
@@ -474,6 +490,12 @@ def fetch_review_edit(token: str, node_id: str) -> tuple[str | None, bool]:
     if not isinstance(node, dict) or "lastEditedAt" not in node or "includesCreatedEdit" not in node:
         raise CheckError(f"GitHub GraphQL returned no PullRequestReview node for {node_id}")
     return node.get("lastEditedAt"), bool(node.get("includesCreatedEdit"))
+
+
+def annotate_reviews(token: str, reviews: list[dict[str, Any]], bot_login: str) -> None:
+    for review in reviews:
+        if _is_review(review.get("login"), review.get("user_type"), bot_login) and "last_edited_at" not in review:
+            _annotate_one(token, review)
 
 
 def annotate_receipt(

@@ -123,7 +123,7 @@ def test_a_binary_that_is_not_a_confirmed_font_still_needs_a_read(
 
 
 def test_prose_is_exempt_only_when_it_is_not_source_or_soundness(harness: Harness) -> None:
-    (harness.trusted / ".github" / "inert-paths.txt").write_text(INERT_WITHOUT_MARKDOWN, encoding="utf-8")
+    harness.edit_trusted(".github/inert-paths.txt", INERT_WITHOUT_MARKDOWN, "stop exempting markdown")
 
     run = _large_review(harness, 85, {GUIDE: "How the checker is used.\n"})
 

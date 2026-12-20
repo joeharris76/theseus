@@ -609,7 +609,10 @@ def test_a_carried_decision_keeps_the_record_and_the_wording(policy: Policy) -> 
 def test_a_verdict_body_counts_declared_data_files_not_read(policy: Policy, tmp_path: Path) -> None:
     plain = _final(policy, tmp_path, _protocol_plan(policy), _v("fine"))
     final = _final(policy, tmp_path, {**_protocol_plan(policy), "declared_data_files": [MANIFEST, SHARD]}, _v("fine"))
-    assert final.review is not None and "\n2 declared data files listed, not read\n" in final.review["body"]
+    assert (
+        final.review is not None
+        and "\n2 declared data files omitted from the supplied diff, not required reads\n" in final.review["body"]
+    )
     assert plain.review is not None and "declared data" not in plain.review["body"]
     assert final.description == plain.description
     previous = _bound(open_defects=[], strikes_after=0, next_id=1, reviewer="small")
@@ -619,7 +622,7 @@ def test_a_verdict_body_counts_declared_data_files_not_read(policy: Policy, tmp_
         "findings_delivery": "review",
         "declared_data_files": [MANIFEST],
     }
-    assert "\n1 declared data file listed, not read\n" in report.carried(carried).body
+    assert "\n1 declared data file omitted from the supplied diff, not required reads\n" in report.carried(carried).body
 
 
 def test_an_older_local_record_with_a_derived_key_still_reads() -> None:

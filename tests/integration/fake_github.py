@@ -437,6 +437,7 @@ class FakeGitHub:
                 lambda request, match: self._page(self.timeline[int(match[1])], request),
             ),
             ("GET", r"/compare/([^.]+)\.\.\.(.+)", lambda request, match: (200, self.compare(match[1], match[2]), {})),
+            ("GET", r"/branches/([^/]+)", lambda request, match: (200, self._branch(match[1]), {})),
             ("GET", r"/contents/(.+)", self._contents),
             ("GET", r"/git/trees/([0-9a-f]{40})", lambda request, match: (200, self.tree(match[1]), {})),
             ("GET", r"/tarball/([0-9a-f]{40})", self._repo_tarball),
@@ -461,6 +462,9 @@ class FakeGitHub:
             ("GET", r"/actions/artifacts/(\d+)/zip", self._artifact_zip),
             ("GET", "/rules/branches/([^/]+)", lambda request, match: (200, self.rulesets, {})),
         ]
+
+    def _branch(self, name: str) -> dict[str, Any]:
+        return {"name": name, "commit": {"sha": self.git("rev-parse", f"refs/heads/{name}").strip()}}
 
     def _contents(self, request: Request, match: re.Match[str]) -> Response:
         ref, path = request.query["ref"], match[1].rstrip("/")

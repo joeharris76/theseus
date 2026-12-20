@@ -753,27 +753,84 @@ def _initial_scope_stop(
     repo: str,
     matchers: Matchers,
     maintainer_requested: bool,
-) -> tuple[set[str] | None, bool]:
+    live_findings: Callable[[], set[str]],
+) -> tuple[set[str] | None, bool, bool]:
+    """The paths a round reviews, whether the plan stops here, and whether the round only re-reviews open findings."""
     scope = soundness_scope(files, policy.classifier, matchers)
     if len(files) < int(pull.get("changed_files") or 0):
         plan["decision"] = HOLD
         plan["decision_reason"] = (
             f"the changed-file listing is incomplete ({len(files)} of {pull['changed_files']} files): owner review"
         )
-        return None, True
-    plan["scope_paths"] = list(scope.paths)
+        return None, True, False
+    held = live_findings() if not scope.soundness else set()
+    plan["scope_paths"] = sorted(held) if held else list(scope.paths)
     plan["gate_paths"] = list(scope.gate_paths)
-    plan["scope_reasons"] = list(scope.reasons)
-    if not scope.soundness:
+    plan["scope_reasons"] = (
+        ["re-reviews open findings on exempt files: " + ", ".join(sorted(held))] if held else list(scope.reasons)
+    )
+    if not scope.soundness and not held:
         plan["decision"] = SUCCESS
         plan["decision_reason"] = status_text.EXEMPT_SUCCESS_DESCRIPTION
-        return None, True
+        return None, True, False
     is_fork = str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != repo.casefold()
     if is_fork and not maintainer_requested:
         plan["decision"] = FORK
         plan["decision_reason"] = "fork: owner review"
-        return None, True
-    return set(scope.paths), False
+        return None, True, False
+    return (held, False, True) if held else (set(scope.paths), False, False)
+
+
+def _live_findings(repo: str, pr: int, bot_login: str, files: list[ChangedFile]) -> set[str]:
+    """Paths of the files this pull request still changes that the latest round leaves unresolved.
+
+    A file the diff deletes or no longer lists holds nothing; a rename holds both of its paths. A history that cannot
+    be read holds every listed path, so the ordinary round reports it.
+    """
+    live = [item for item in files if not item.removed]
+    everything = {path for item in live for path in item.paths}
+    try:
+        found = _plan_history(repo, pr, bot_login)
+    except edits.EditStateError:
+        return everything
+    if found.error is not None:
+        return everything
+    flagged = protocol.exempt_hold_paths(found.latest, everything)
+    return {path for item in live if flagged.intersection(item.paths) for path in item.paths}
+
+
+def _checkout_commit(root: Path) -> str | None:
+    import subprocess
+
+    result = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _stale_policy_input(repo: str, base_ref: str, policy_path: Path, consumer: Consumer, root: Path) -> str | None:
+    """Why the trusted checkout's policy inputs cannot be trusted against the live base branch, or None.
+
+    The checkout was taken when the run started; the branch can have moved since. Only the files
+    the plan classifies with are compared, so unrelated base movement does not hold the plan.
+    """
+    try:
+        policy_rel = policy_path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return "the review policy is outside the trusted checkout: owner review"
+    tip = github.branch_tip(repo, base_ref)
+    if _checkout_commit(root) == tip:
+        return None
+    names = [
+        policy_rel,
+        consumer.soundness_manifest,
+        consumer.inert_manifest,
+        consumer.review_guidance,
+        *consumer.decision_records,
+    ]
+    for name in dict.fromkeys(item for item in names if item):
+        local = root / name
+        if github.file_at(repo, tip, name) != (local.read_bytes() if local.is_file() else None):
+            return f"the trusted checkout's {name} differs from the {base_ref} tip {tip[:12]}: owner review"
+    return None
 
 
 def command_plan(args: argparse.Namespace) -> int:
@@ -802,6 +859,14 @@ def command_plan(args: argparse.Namespace) -> int:
     if guard_reason is not None:
         plan["decision_reason"] = guard_reason
         return _finish_plan(out_dir, plan)
+    try:
+        stale = _stale_policy_input(repo, plan["base_ref"], Path(args.policy), policy.consumer, Path.cwd())
+    except (github.GitHubError, OSError) as exc:
+        plan.update({"decision": HOLD, "decision_reason": f"the base tip's policy inputs could not be read: {exc}"})
+        return _finish_plan(out_dir, plan)
+    if stale is not None:
+        plan.update({"decision": HOLD, "decision_reason": stale})
+        return _finish_plan(out_dir, plan)
     files = [ChangedFile.from_api(item) for item in github.get_paginated(f"repos/{repo}/pulls/{pr}/files?per_page=100")]
     if github.get_json(f"repos/{repo}/pulls/{pr}")["head"]["sha"] != plan["head_sha"]:
         plan["decision_reason"] = "the head moved while the plan read it; its own run reviews it"
@@ -809,8 +874,15 @@ def command_plan(args: argparse.Namespace) -> int:
     if event_name == "issue_comment" and not (_is_rerun_command(event) or _is_adjudication(event_name, event)):
         plan["decision_reason"] = "the comment is not a review command"
         return _finish_plan(out_dir, plan)
-    in_scope_initial, stopped = _initial_scope_stop(
-        plan, pull, files, policy, repo, matchers, _maintainer_requested(event_name, event, plan["head_sha"])
+    in_scope_initial, stopped, targeted = _initial_scope_stop(
+        plan,
+        pull,
+        files,
+        policy,
+        repo,
+        matchers,
+        _maintainer_requested(event_name, event, plan["head_sha"]),
+        lambda: _live_findings(repo, pr, policy.bot_login, files),
     )
     if plan["decision"] == FORK and _fork_head_already_reviewed(repo, pr, plan, event_name, event):
         plan.update({"decision": SKIP, "decision_reason": "fork: a maintainer-requested review covers this head"})
@@ -913,6 +985,7 @@ def command_plan(args: argparse.Namespace) -> int:
         RoundInputs(
             files=files,
             in_scope=in_scope,
+            targeted=targeted,
             full_diff=full_diff,
             states=states,
             found=found,
@@ -950,6 +1023,7 @@ class RoundInputs:
     event_name: str
     base_changed_at: datetime | None
     base_change_unreadable: bool
+    targeted: bool = False
     reason_suffix: str | None = None
     deferred: retry.RerunDecision | None = None
     marked: bool = False
@@ -1122,11 +1196,23 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         for item in (inputs.found.latest or {}).get("open_defects", ())
     ):
         eligible = None
+    if inputs.targeted:
+        eligible = None
+    omitted = frozenset[str]()
     if eligible is not None:
         inputs = _derived_inputs(inputs, eligible)
         plan["derived"] = eligible.to_plan()
+    elif not inputs.targeted:
+        omitted = _declared_data_omission(inputs, policy, matchers)
+        inputs = _without_declared_data(inputs, omitted)
     scoped = (
-        list(inputs.files) if eligible is not None else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
+        list(inputs.files)
+        if eligible is not None
+        else (
+            [item for item in inputs.files if inputs.in_scope.intersection(item.paths)]
+            if inputs.targeted
+            else _scoped_files(inputs.files, inputs.in_scope, policy, matchers)
+        )
     )
     derived_digest = eligible.entry.digest() if eligible is not None else None
     found = inputs.found
@@ -1217,7 +1303,7 @@ def plan_decision(plan: dict[str, Any], policy: Policy, out_dir: Path, inputs: R
         inputs.pool_blocks,
         matchers,
         eligible=eligible,
-        states=inputs.states,
+        omitted=omitted,
     )
     plan["added_lines"] = _added_ranges(inputs.full_diff)
     plan["new_files"] = sorted(item.path for item in inputs.files if item.status in ("added", "renamed", "copied"))
@@ -1451,10 +1537,57 @@ def _brief_plan(policy: Policy, files: list[ChangedFile], matchers: Matchers) ->
     return plan
 
 
+DECLARED_DATA_SUFFIXES = (".json", ".txt")
+
+
 def _declared_data(path: str, policy: Policy, matchers: Matchers) -> bool:
-    """A non-code file named by a data rule of the inert manifest: listed with its size, never a required read."""
-    held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths)
-    return matchers.is_declared_data(path) and not derived.is_code_path(path) and not matching([path], held)
+    """A data-format file named by a data rule of the inert manifest: listed with its counts, never a required read.
+
+    A gate, logic or classifier-data path stays required, as does every format outside DECLARED_DATA_SUFFIXES.
+    """
+    classifier = policy.classifier
+    held = (*classifier.gate_paths, *classifier.logic_paths, *classifier.data_paths)
+    return (
+        matchers.is_declared_data(path)
+        and path.endswith(DECLARED_DATA_SUFFIXES)
+        and not derived.is_code_path(path)
+        and not matching([path], held)
+    )
+
+
+def _declared_data_omission(inputs: RoundInputs, policy: Policy, matchers: Matchers) -> frozenset[str]:
+    """The declared data files whose hunks no reviewer-facing patch carries; empty when any case is uncertain."""
+    full, states = inputs.full_diff, inputs.states
+    if full is None or states is None:
+        return frozenset()
+    by_path = {state.new_path: state for state in states}
+    opaque = binary_files(full)
+    parsed = hunk_index(full)
+    open_files = [str(item.get("file", "")) for item in (inputs.found.latest or {}).get("open_defects", ())]
+    omitted = frozenset(
+        item.path
+        for item in inputs.files
+        if item.path in inputs.in_scope
+        and item.path in parsed
+        and item.path not in opaque
+        and not any(protocol.defect_on(file, item.path) for file in open_files)
+        and not item.previous_path
+        and item.status not in ("removed", "renamed", "copied")
+        and _plain_file(by_path.get(item.path))
+        and _declared_data(item.path, policy, matchers)
+    )
+    return frozenset() if set(hunk_index(drop_files(full, omitted))) & omitted else omitted
+
+
+def _without_declared_data(inputs: RoundInputs, omitted: frozenset[str]) -> RoundInputs:
+    if not omitted or inputs.full_diff is None:
+        return inputs
+    since = inputs.since_diff
+    return replace(
+        inputs,
+        full_diff=drop_files(inputs.full_diff, omitted),
+        since_diff=None if since is None else lambda previous: _without_files(since(previous), omitted),
+    )
 
 
 def _plain_file(state: protocol.FileState | None) -> bool:
@@ -1474,7 +1607,7 @@ def _plan_review(
     matchers: Matchers,
     *,
     eligible: derived.Eligible | derived.ValidatedEligible | None = None,
-    states: Sequence[protocol.FileState] | None = None,
+    omitted: frozenset[str] = frozenset(),
 ) -> None:
     latest = step.previous or {}
     follow_up = step.kind == protocol.FOLLOW_UP
@@ -1483,7 +1616,7 @@ def _plan_review(
     diff_text = full_diff
     if partial and full_diff is not None:
         diff_text = select_files(full_diff, frozenset(path for item in changed for path in item.paths))
-        if set(commentable_lines(diff_text)) != {item.path for item in changed}:
+        if set(commentable_lines(diff_text)) != {item.path for item in changed if item.path not in omitted}:
             partial, diff_text = False, full_diff
     if not partial:
         changed = scoped if follow_up else files
@@ -1504,21 +1637,8 @@ def _plan_review(
         if eligible is not None
         else sorted({item.path for item in reviewed_now if item.path in in_scope and not item.removed})
     )
-    declared_data: list[str] = []
-    if eligible is None and states is not None:
-        required_now = set(evidence_files)
-        by_path = {state.new_path: state for state in states}
-        opaque = binary_files(full_diff or "")
-        declared_data = sorted(
-            item.path
-            for item in reviewed_now
-            if item.path in required_now
-            and item.path not in opaque
-            and _plain_file(by_path.get(item.path))
-            and all(_declared_data(path, policy, matchers) for path in item.paths)
-        )
-        unread = set(declared_data)
-        evidence_files = [path for path in evidence_files if path not in unread]
+    declared_data = sorted(path for path in evidence_files if path in omitted)
+    evidence_files = [path for path in evidence_files if path not in omitted]
     held = (*policy.classifier.gate_paths, *policy.classifier.logic_paths, *policy.classifier.data_paths)
 
     def _protected(path: str) -> bool:
@@ -1571,7 +1691,7 @@ def _plan_review(
             if policy.classifier.size_floor_min_lines is None
             else {
                 "min_lines": policy.classifier.size_floor_min_lines,
-                "exclude": [*policy.classifier.data_paths, *policy.classifier.size_floor_exclude],
+                "exclude": [*policy.classifier.data_paths, *policy.classifier.size_floor_exclude, *declared_data],
             },
         }
     )
@@ -1849,12 +1969,22 @@ def compose_brief(
     attested = plan.get("derived") or {}
     is_validated = attested.get("kind") == derived.VALIDATED_KIND
     unread_data = set(attested.get("paths", ()))
+    omitted = set(plan.get("declared_data_files", ()))
+    if omitted:
+        declared = [item for item in reviewed if item.path in omitted]
+        reviewed = [item for item in reviewed if item.path not in omitted]
     hints = _retry_hints(diff_file, evidence_files, marked, unseen, worst_case_retry) if marked else {}
     files_block = (
         f"Changed files:\n{file_list_block(reviewed, evidence_files, marked, hints, binary, attested.get('paths', ()), is_validated, 'check' in attested)}"
         if file_list
         else f"Changed files:\n{file_listing([item for item in reviewed if item.path not in unread_data])}\n"
     )
+    if omitted:
+        files_block += (
+            "\nDeclared data: payloads omitted from the supplied diff, not required reads."
+            " The files remain available in the workspace.\n"
+            f"{file_listing(declared)}\n"
+        )
     if attested:
         inline_data = [item for item in reviewed if item.path in unread_data] if not file_list else []
         files_block += (

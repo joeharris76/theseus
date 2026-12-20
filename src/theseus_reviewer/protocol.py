@@ -66,7 +66,7 @@ MARKER_LIMIT = 4096
 MAX_MAPPED_FILES = 500
 PATCH_ENTRY_CHARS = 24
 PATCH_MAP_MARKER_LIMIT = MARKER_LIMIT + MAX_MAPPED_FILES * PATCH_ENTRY_CHARS
-MARKER_TRIMS = ((120, 120), (80, 80), (50, 60), (32, 40), (24, 24))
+TITLE_TRIMS = (120, 80, 50, 32, 24)
 MARKER_OPEN = "<!-- review-protocol:"
 _MARKER = re.compile(
     rf"(?:{re.escape(MARKER_OPEN)}|{re.escape(legacy.PROTOCOL_MARKER_OPEN)}) v1 (?P<data>[A-Za-z0-9_-]+) -->\s*\Z"
@@ -250,12 +250,12 @@ def encode_marker(record: Mapping[str, Any], patches: Mapping[str, str] | None =
         trimmed = render(stripped)
         if len(trimmed) <= MARKER_LIMIT:
             return trimmed
-    for title_limit, file_limit in MARKER_TRIMS:
+    for title_limit in TITLE_TRIMS:
         trimmed = render(
             {
                 **{key: value for key, value in record.items() if key != "advisory"},
                 "summary": "",
-                "open_defects": _trim_defects(record["open_defects"], title_limit, file_limit),
+                "open_defects": _trim_titles(record["open_defects"], title_limit),
             }
         )
         if len(trimmed) <= MARKER_LIMIT:
@@ -267,15 +267,9 @@ def _clip_head(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: max(limit - 1, 0)] + "…"[:limit]
 
 
-def _clip_tail(text: str, limit: int) -> str:
-    return text if len(text) <= limit else ("…" + text[len(text) - limit + 1 :])[:limit]
-
-
-def _trim_defects(defects: Iterable[Mapping[str, Any]], title_limit: int, file_limit: int) -> list[dict[str, Any]]:
-    return [
-        {**item, "title": _clip_head(item["title"], title_limit), "file": _clip_tail(item["file"], file_limit)}
-        for item in defects
-    ]
+def _trim_titles(defects: Iterable[Mapping[str, Any]], title_limit: int) -> list[dict[str, Any]]:
+    # Paths are identity (scope and carry-over classification compare them exactly): clip titles only.
+    return [{**item, "title": _clip_head(item["title"], title_limit)} for item in defects]
 
 
 def _valid_defect(item: Any) -> bool:
@@ -445,6 +439,23 @@ def history(reviews: Iterable[Mapping[str, Any]], bot_login: str) -> History:
             found.submitted.append(_review_time(review.get("submitted_at")))
             found.ids.append(review.get("id"))
     return found
+
+
+def defect_on(file: str, path: str) -> bool:
+    """Whether a recorded defect file names a path; a marker may keep only the tail of a long path, after a '…'."""
+    return path.endswith(file[1:]) if file.startswith("…") else file == path
+
+
+def exempt_hold_paths(latest: Mapping[str, Any] | None, live: Iterable[str]) -> set[str]:
+    """The still-listed paths an exempt-only change must not pass over: those with an open finding on the latest
+    record, or every one of them when that record rejected the change (DO_NOT_SHIP or refused) without findings."""
+    paths = set(live)
+    if latest is None:
+        return set()
+    if latest["decision"] in (DO_NOT_SHIP, REFUSED):
+        return paths
+    defects = latest.get("open_defects") or ()
+    return {path for path in paths if any(defect_on(item["file"], path) for item in defects)}
 
 
 def struck_digests(records: Iterable[Mapping[str, Any]]) -> frozenset[str]:

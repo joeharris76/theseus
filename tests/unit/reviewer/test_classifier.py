@@ -20,7 +20,9 @@ RULES = ClassifierRules(
 
 
 def _matchers(pred: bool) -> SimpleNamespace:
-    return SimpleNamespace(is_soundness_path=lambda path: pred, is_inert_path=lambda path: False)
+    return SimpleNamespace(
+        is_soundness_path=lambda path: pred, is_inert_path=lambda path: False, declares_data=lambda path: False
+    )
 
 
 def _file(path: str, previous: str | None = None) -> ChangedFile:
@@ -75,7 +77,11 @@ def test_gate_template_matching_the_markdown_exemption_still_needs_review() -> N
 def test_soundness_manifest_beats_the_markdown_exemption() -> None:
     path = ".github/PULL_REQUEST_TEMPLATE.md"
     result = soundness_scope(
-        [_file(path)], RULES, SimpleNamespace(is_soundness_path=lambda c: c == path, is_inert_path=lambda c: False)
+        [_file(path)],
+        RULES,
+        SimpleNamespace(
+            is_soundness_path=lambda c: c == path, is_inert_path=lambda c: False, declares_data=lambda c: False
+        ),
     )
     assert result.soundness is True
     assert result.gate_paths == ()
@@ -89,7 +95,9 @@ def test_exempt_docs_stay_out_of_scope() -> None:
     result = soundness_scope(
         [_file("docs/foo.md")],
         RULES,
-        SimpleNamespace(is_soundness_path=lambda c: c == "other", is_inert_path=lambda c: False),
+        SimpleNamespace(
+            is_soundness_path=lambda c: c == "other", is_inert_path=lambda c: False, declares_data=lambda c: False
+        ),
     )
     assert result.soundness is False
     assert result.reasons == ("only exempt paths changed",)
