@@ -106,6 +106,7 @@ class FakeGitHub:
         self.heads: list[str] = []
         self.contents: dict[str, str] = {}
         self.base_files: dict[str, bytes | None] = {}
+        self.live_base = BASE
         self.reviews: list[dict[str, Any]] | None = []
         self.reread_sha: str | None = None
         self.reread_after_read = 1
@@ -159,6 +160,7 @@ class FakeGitHub:
 
     def _file_at(self, repo: str, ref: str, path: str) -> bytes | None:
         """The live base tip: the checkout's own file unless a test moved it."""
+        assert ref == self.live_base, "policy inputs are read at the live branch tip"
         if path in self.base_files:
             return self.base_files[path]
         local = Path(path)
@@ -232,6 +234,8 @@ class FakeGitHub:
         return derived
 
     def _json(self, path: str) -> dict[str, Any]:
+        if path == f"repos/{REPO}/branches/{self.pull['base']['ref']}":
+            return {"commit": {"sha": self.live_base}}
         if path == f"repos/{REPO}/pulls/7":
             self._pull_reads += 1
             if self._pull_reads > self.reread_after_read and self.reread_sha is not None:
@@ -2687,6 +2691,39 @@ def test_plan_holds_when_live_base_policy_differs_or_a_manifest_vanished(
         assert values["decision"] == "hold" and moved in plan["decision_reason"]
 
 
+def test_plan_reads_the_live_branch_tip_not_the_pull_requests_recorded_base(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _fake(files=EXEMPT_FILES)
+    fake.pull["base"]["sha"] = "e" * 40
+    fake.live_base = "c" * 40
+    _, values, _ = _plan(monkeypatch, _sub(tmp_path, "stale-recorded-base"), fake)
+    assert values["decision"] == "success"
+
+
+def test_plan_holds_when_the_policy_is_outside_the_trusted_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = _fake(files=EXEMPT_FILES)
+    fake.install(monkeypatch)
+    outside = tmp_path / "review.yml"
+    outside.write_bytes(Path(POLICY_PATH).read_bytes())
+    output = _env(monkeypatch, tmp_path, "pull_request_target", {"action": "synchronize"}, "refs/heads/develop")
+    assert output.is_file()
+    code = cli.main(["plan", "--policy", str(outside), "--pr", "7", "--out", str(tmp_path / "plan")])
+    plan = json.loads((tmp_path / "plan" / "plan.json").read_text(encoding="utf-8"))
+    assert code == 0 and plan["decision"] == "hold" and "outside the trusted checkout" in plan["decision_reason"]
+
+
+def test_checkout_at_the_live_tip_reads_no_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = _fake(files=EXEMPT_FILES)
+    fake.live_base = "c" * 40
+    fake.base_files[MANIFEST] = _live_manifest("prefix\tdocs/\n")
+    monkeypatch.setattr(cli, "_checkout_commit", lambda root: "c" * 40)
+    _, values, _ = _plan(monkeypatch, _sub(tmp_path, "at-tip"), fake)
+    assert values["decision"] == "success"
+
+
 def test_matching_checkout_with_unrelated_base_churn_plans_the_golden_plan(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2695,6 +2732,7 @@ def test_matching_checkout_with_unrelated_base_churn_plans_the_golden_plan(
         _, _, baseline = _plan(monkeypatch, _sub(tmp_path, f"{name}-golden"), _fake(files=soundness))
         churn = _fake(files=soundness)
         churn.pull["base"]["sha"] = "c" * 40
+        churn.live_base = "c" * 40
         churn.base_files["unrelated/churn.py"] = b"moved\n"
         _, _, churned = _plan(monkeypatch, _sub(tmp_path, f"{name}-churn"), churn)
         for plan in (baseline, churned):
