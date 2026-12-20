@@ -1455,7 +1455,7 @@ def _brief_plan(policy: Policy, files: list[ChangedFile], matchers: Matchers) ->
     return plan
 
 
-DECLARED_DATA_SUFFIXES = (".json", ".txt", ".csv", ".tsv", ".out")
+DECLARED_DATA_SUFFIXES = (".json", ".txt")
 
 
 def _declared_data(path: str, policy: Policy, matchers: Matchers) -> bool:
