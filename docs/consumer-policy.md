@@ -30,11 +30,14 @@ classifier:
 promotion:                    # optional; when present, repository is required
   repository: acme/theseus
   gate_login: acme-theseus-review     # the review App of the Theseus repository; without it every lock change holds
+  verify_first_parent_range: false   # require a gated merge for every new first-parent commit
   bootstrap_reviewers: [acme-owner]   # optional; omit every bootstrap_* key when no first-promotion bootstrap is configured
   bootstrap_baseline_commit: <40-hex> # optional
   bootstrap_path_map: {}              # optional
   dependencies: {}
 ```
+
+Enable `promotion.verify_first_parent_range` on the base branch after its locked reviewer supports the setting. Keep any previous range check until that policy has landed. Each first-parent commit back to (but excluding) the old lock must match exactly one default-branch PR merge with the same tree as its reviewed head. The named App's last gate status at merge must be successful. Only the release tip additionally requires a reviewer verdict. Missing history, ambiguous merges or unavailable evidence hold the promotion. The initial bootstrap has no prior range.
 
 ## Lock changes
 
