@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from theseus_reviewer import cli, processes, runner
+from theseus_reviewer import cli, processes, providers, runner
 from theseus_reviewer.absence import INVALID, Absence
 from theseus_reviewer.commands import Invocation
 from theseus_reviewer.policy import Reviewer
@@ -110,8 +110,13 @@ def deleted_tempdir(path: str) -> None:
     tempfile.tempdir = path
 
 
+def served_models(models: list[str]) -> None:
+    providers.probe = lambda *args, **kwargs: providers.Served(frozenset(models))
+
+
 FAKES: dict[str, Callable[..., None]] = {
     "recording_review": recording_review,
+    "served_models": served_models,
     "crashing_review": crashing_review,
     "forbidden_review": forbidden_review,
     "script_reviewer": script_reviewer,

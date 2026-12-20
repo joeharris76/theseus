@@ -288,7 +288,9 @@ for index, path in enumerate({reads!r}[number - 1]):
     result = {{"role": "toolResult", "toolCallId": f"r{{index}}", "toolName": "read", "isError": False, "details": shown}}
     print(json.dumps({{"type": "message_end", "message": result}}))
 text = {verdict!r}
-print(json.dumps({{"type": "message_end", "message": {{"role": "assistant", "content": [{{"type": "text", "text": text}}]}}}}))
+answer = {{"role": "assistant", "provider": "anthropic", "model": "claude-opus-5-5",
+          "content": [{{"type": "text", "text": text}}]}}
+print(json.dumps({{"type": "message_end", "message": answer}}))
 """
 
 
@@ -316,6 +318,9 @@ class Run:
         (self.loop.plan_path.parent / cli.DIFF_FILE).write_text(added, encoding="utf-8")
         plan = {**_file_list_plan(self.loop.plan), "head_sha": _git(workspace, "rev-parse", "HEAD"), "max_attempts": 3}
         plan["chain"] = [self.policy.reviewers[name].to_json() for name in ("large", "huge")]
+        models = ["anthropic/claude-opus-5-5"]
+        plan["candidates"] = {entry["name"]: models for entry in plan["chain"]}
+        self.loop.fake("served_models", models=models)
         self.loop.plan = plan
         self.loop.plan_path.write_text(json.dumps(plan), encoding="utf-8")
         self.loop.classification.write_text(json.dumps(_classification("large").to_json()), encoding="utf-8")
