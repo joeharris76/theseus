@@ -372,6 +372,16 @@ def main(argv: list[str]) -> int:
         events = replay(
             recorded, json.dumps(fill(response_template(prompt), reply), indent=2), workspace, cwd, reply.get("reads")
         )
+    answering = reply.get("after_quota", model)
+    if answering != model:
+        events[:0] = _terminal_error(
+            {"message": "usage limit reached", "status": 429, "provider": model.partition("/")[0]}
+        )
+    for event in reversed(events):
+        if event["type"] == "message_end" and event["message"]["role"] == "assistant":
+            provider, _, name = answering.partition("/")
+            event["message"].update(provider=provider, model=name.partition(":")[0])
+            break
     leak = script.get("leak_env")
     if leak:
         events = [_leaked(event, os.environ.get(leak, "")) for event in events]

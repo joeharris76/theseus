@@ -122,7 +122,7 @@ from .render import (
     validated_block,
 )
 from .selection import SelectionInput
-from .verdict import DO_NOT_SHIP
+from .verdict import DO_NOT_SHIP, omp_answer_message
 
 PLAN_FILE = "plan.json"
 CLASSIFICATION_FILE = "classification.json"
@@ -2136,6 +2136,19 @@ def _choose_brief_mode(
     return "file-list", typical + priority_rows
 
 
+def _answering_model(capture: Mapping[str, Any] | None) -> str:
+    if not capture:
+        return ""
+    for event in reversed(capture.get("events", ())):
+        message = omp_answer_message(event)
+        if message is None:
+            continue
+        if not message.get("provider") or not message.get("model"):
+            return ""
+        return f"{message['provider']}/{message['model']}"
+    return ""
+
+
 def command_review(args: argparse.Namespace) -> int:
     plan_path = Path(args.plan)
     plan = _read_json(plan_path)
@@ -2167,6 +2180,24 @@ def command_review(args: argparse.Namespace) -> int:
             now=_now(),
             plan=plan,
         )
+    resolved = getattr(args, "resolved", None)
+    if reviewer.harness == "omp" and outcome.verdict is not None:
+        answering = _answering_model(outcome.capture)
+        candidates = plan.get("candidates", {}).get(reviewer.name, ())
+        if not answering:
+            missing = Absence(ERROR, "the final assistant response did not identify the answering model")
+            outcome = replace(outcome, verdict=None, missing=missing)
+        elif not any(providers.strip_effort(option) == answering for option in candidates):
+            resolved = {**(resolved or {}), "answered_by_unplanned": answering}
+            missing = Absence(ERROR, "the answering model was not a configured candidate")
+            outcome = replace(outcome, verdict=None, missing=missing)
+        elif (
+            not resolved
+            or resolved["target"] != resolved["nominal"]
+            or answering != providers.strip_effort(resolved["target"])
+            or report.degraded_providers(plan, attempts)
+        ):
+            resolved = {**(resolved or {}), "answered_by": answering}
     artifact = attempt_files.build_artifact(
         run_id=os.environ["GITHUB_RUN_ID"],
         pr=plan["pr"],
@@ -2176,7 +2207,7 @@ def command_review(args: argparse.Namespace) -> int:
         verdict=outcome.verdict,
         missing=outcome.missing,
         diagnostic=outcome.diagnostic,
-        resolved=getattr(args, "resolved", None),
+        resolved=resolved,
     )
     _write_json(Path(args.out_dir) / attempt_files.artifact_name(args.slot), artifact)
     if outcome.capture is not None:

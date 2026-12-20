@@ -446,7 +446,7 @@ def _served(plan: Mapping[str, Any]) -> providers.Served | None:
     return providers.Served.from_json(plan["served"]) if plan.get("served") else None
 
 
-def _degraded(plan: Mapping[str, Any], attempts: Sequence[Attempt]) -> list[str]:
+def degraded_providers(plan: Mapping[str, Any], attempts: Sequence[Attempt]) -> list[str]:
     return providers.degraded_providers(plan.get("routed") or (), _served(plan), selection.excluded_providers(attempts))
 
 
@@ -946,7 +946,7 @@ def finalize(
         ids, advisory_ids = {}, {}
         opened = []
         state, pending_cause = PENDING, MARKER_LIMIT
-    degraded = _degraded(plan, attempts)
+    degraded = degraded_providers(plan, attempts)
     gone = (
         unavailable.gateway_cause(str(plan["served_error"])).reason
         if plan.get("served_error")
@@ -979,7 +979,7 @@ def finalize(
     limit = rules.get("max_do_not_ship")
     mark, headline = _headline(judgement, description, unrecorded, shown_strikes, limit)
     attested = _attestation(plan) if decided else None
-    ran = terminal.target if terminal is not None and terminal.target != terminal.nominal else ""
+    ran = terminal.answered_by if terminal is not None else ""
     rework = decided and judgement.decision == protocol.DO_NOT_SHIP
 
     def render(cap: int | None, evidence_cap: int | None = None) -> str:

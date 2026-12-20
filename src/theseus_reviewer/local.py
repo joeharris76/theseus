@@ -1041,13 +1041,14 @@ def _decided(run: Run, plan: dict[str, Any], previous: Mapping[str, Any] | None)
             f"no reviewer produced a verdict: {reasons}",
             availability=final.pending_cause == retry.UNAVAILABLE and not _holds_blocking(previous),
         )
-    if final.degraded:
-        terminal_slot = next((item for item in loaded.attempts if item.reviewer == final.reviewer), None)
-        ran = f"; reviewed by {terminal_slot.target}" if terminal_slot is not None and terminal_slot.target else ""
-        run.reporter.say(f"Review {final.degraded.removeprefix(SEP)}{ran}.")
     terminal = next(
         (item for item in loaded.attempts if item.reviewer == final.reviewer and item.outcome == step.kind), None
     )
+    if final.degraded:
+        ran = f"; reviewed by {terminal.answered_by}" if terminal and terminal.answered_by else ""
+        run.reporter.say(f"Review {final.degraded.removeprefix(SEP)}{ran}.")
+    elif terminal and terminal.answered_by and terminal.answered_by != terminal.target.partition(":")[0]:
+        run.reporter.say(f"Review completed after fallback; reviewed by {terminal.answered_by}.")
     verdict = loaded.verdicts.get(terminal.slot) if terminal is not None else None
     record = _advanced(previous, plan, final, verdict) if plan.get("history") == "local" else None
     outcome = judged_outcome(

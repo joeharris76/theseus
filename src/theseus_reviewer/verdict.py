@@ -524,27 +524,28 @@ def _stream_result(text: str) -> Any:
     return None
 
 
+def omp_answer_message(event: Any) -> dict[str, Any] | None:
+    if not isinstance(event, dict) or event.get("type") != "message_end":
+        return None
+    message = event.get("message")
+    if not isinstance(message, dict) or message.get("role") != "assistant":
+        return None
+    return message if isinstance(message.get("content"), list) else None
+
+
 def extract_omp_text(stdout: str) -> str:
-    final = ""
-    for line in stdout.splitlines():
+    for line in reversed(stdout.splitlines()):
         try:
-            event = json.loads(line)
+            message = omp_answer_message(json.loads(line))
         except ValueError:
             continue
-        if not isinstance(event, dict) or event.get("type") != "message_end":
-            continue
-        message = event.get("message")
-        if not isinstance(message, dict) or message.get("role") != "assistant":
-            continue
-        content = message.get("content")
-        if not isinstance(content, list):
-            continue
-        final = "".join(
-            block["text"]
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)
-        )
-    return final
+        if message is not None:
+            return "".join(
+                block["text"]
+                for block in message["content"]
+                if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)
+            )
+    return ""
 
 
 @dataclass(frozen=True)
