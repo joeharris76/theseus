@@ -414,7 +414,7 @@
         "omp-reusable-bump-and-watch-workflows-20261210"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "dropped",
       "title": "Release Theseus v0.3.5, align repo settings, self-adopt reusable bump/watch workflows, and land omp 19.4.8"
     },
     "retire-canaries-for-removed-discovery-20261205": {
