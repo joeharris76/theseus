@@ -68,6 +68,16 @@ def merge_base(repo: str, base: str, head: str) -> str | None:
     return sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None
 
 
+def file_at(repo: str, ref: str, path: str) -> bytes | None:
+    """The bytes of `path` at `ref`, or None when the file does not exist there."""
+    try:
+        return _gh_bytes(f"repos/{repo}/contents/{quote(path)}?ref={ref}", accept="application/vnd.github.raw")
+    except GitHubError as exc:
+        if re.search(r"\(HTTP 404\)\s*$", str(exc)):
+            return None
+        raise
+
+
 def tree_blobs(repo: str, sha: str) -> dict[str, tuple[str, str]] | None:
     try:
         data = get_json(f"repos/{repo}/git/trees/{sha}?recursive=1")
