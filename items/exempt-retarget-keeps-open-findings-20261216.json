@@ -4,7 +4,7 @@
     "A test where the retarget also removes or fixes the flagged code still passes",
     "Targeted tests and Ruff pass; the PR merges through review-gate"
   ],
-  "context": "Guardrails: reproduce first with a failing test on current main; if it does not reproduce, drop the item with the evidence. Keep ordinary review behaviour otherwise unchanged; one narrow PR from main; follow CONTRIBUTING (App SHIP, green required checks, recorded independent fresh-context review for gate-sensitive changes); never bypass a gate or edit the ruleset; commit as Joe Harris <joeharris76@gmail.com>, no agent trailers. Decision gate: a fix that changes verdict semantics for existing consumers stops for the owner. Source: adversarial review of #174 (F6), 2026-12-16; owner chose to track these as low-priority, unverified.",
+  "context": "Guardrails: reproduce first with a failing test on current main; if it does not reproduce, drop the item with the evidence. Keep ordinary review behaviour otherwise unchanged; one narrow PR from main; follow CONTRIBUTING (App SHIP, green required checks, recorded independent fresh-context review for gate-sensitive changes); never bypass a gate or edit the ruleset; commit as Joe Harris <joeharris76@gmail.com>, no agent trailers. Decision gate: a fix that changes verdict semantics for existing consumers stops for the owner. Source: adversarial review of #174 (F6), 2026-12-16; owner chose to track these as low-priority, unverified.\n\n20 Dec: reproduced on 67d296eb; correction under review in #186. Do not duplicate. Require gate, exact-head independent approval and tests before closure.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
@@ -32,6 +32,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "76c07b186be442348fed30e27fedc92f",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-20T19:19:33Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8d4380380a7146a895eeca895ef6e352",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
