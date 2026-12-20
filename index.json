@@ -446,10 +446,15 @@
       "title": "Review large passive payloads without exposing bulk bytes to models"
     },
     "review-sweep-retries-quota-failures-20261216": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-21T19:21:25Z",
+        "generation": "5bb8783299854adaaf014dac2e5283e0",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Verify the scheduled review sweep re-requests reviews that failed on provider quota, and fix it if not"
     },
     "reviewer-false-positive-invisible-character-on-ascii-files-20261210": {
