@@ -147,6 +147,15 @@
       "status": "open",
       "title": "Re-test and report upstream: omp ignores role-keyed retry.fallbackChains for a --model @role selector"
     },
+    "omp-stable-pin-20261220": {
+      "claim": null,
+      "needs": [
+        "omp-newest-qualified-20261220"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Pin newest qualified stable omp in Theseus"
+    },
     "omp19-read-range-phantom-line-20261205": {
       "claim": null,
       "needs": [],
