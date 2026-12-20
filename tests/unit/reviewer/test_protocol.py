@@ -512,31 +512,22 @@ def test_a_marker_drops_only_the_summary_when_that_is_enough(monkeypatch: pytest
     assert decoded["summary"] == "" and decoded["open_defects"][0]["title"] == title
 
 
-def test_a_marker_trims_titles_and_paths_only_as_far_as_the_limit_needs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_marker_never_clips_a_defect_path_it_trims_only_titles(monkeypatch: pytest.MonkeyPatch) -> None:
     title = _scrambled(200, "title")
     path = "pkg/" + _scrambled(196, "path")
     record = _marker_record(open_defects=[_open(title=title, file=path)], summary=_scrambled(600, "summary"))
-    trimmed = {**record, "summary": "", "open_defects": [_open(title=title[:119] + "…", file="…" + path[-119:])]}
+    trimmed = {**record, "summary": "", "open_defects": [_open(title=title[:119] + "…", file=path)]}
     monkeypatch.setattr(protocol, "MARKER_LIMIT", len(encode_marker(trimmed)))
     assert decode_marker(encode_marker(record)) == trimmed
 
 
-@pytest.mark.parametrize(
-    ("title_length", "path_length"),
-    [(120, 130), (130, 120)],
-    ids=["title-fits", "path-fits"],
-)
-def test_a_marker_trim_leaves_a_title_or_path_that_fits_its_limit_untouched(
-    monkeypatch: pytest.MonkeyPatch, title_length: int, path_length: int
-) -> None:
-    title = _scrambled(title_length, "title")
-    path = _scrambled(path_length, "path")
-    record = _marker_record(open_defects=[_open(title=title, file=path)], summary=_scrambled(600, "summary"))
-    kept_title = title if title_length == 120 else title[:119] + "…"
-    kept_path = path if path_length == 120 else "…" + path[-119:]
-    trimmed = {**record, "summary": "", "open_defects": [_open(title=kept_title, file=kept_path)]}
-    monkeypatch.setattr(protocol, "MARKER_LIMIT", len(encode_marker(trimmed)))
-    assert decode_marker(encode_marker(record)) == trimmed
+def test_a_marker_that_fits_only_by_clipping_a_path_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "pkg/" + _scrambled(300, "path")
+    record = _marker_record(open_defects=[_open(title="t", file=path)], summary="")
+    floor = len(encode_marker({**record, "open_defects": [_open(title="t", file=path)]}))
+    monkeypatch.setattr(protocol, "MARKER_LIMIT", floor - 1)
+    with pytest.raises(protocol.MarkerError):
+        encode_marker(record)
 
 
 def _review(record: dict[str, Any], submitted_at: str | None, review_id: int) -> dict[str, Any]:
