@@ -1259,7 +1259,12 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "            if mode == 'malformed-disabled' and hidden:\n"
         "                data = listing\n"
         "            body = json.dumps(data).encode()\n"
-        "            self.send_response(200)\n"
+        "            first = credentialed and not hidden and self.path == '/v1/models'\n"
+        "            if first and mode == 'redirect':\n"
+        "                self.send_response(302)\n"
+        "                self.send_header('Location', '/redirected')\n"
+        "            else:\n"
+        "                self.send_response(202 if first and mode == 'accepted' else 200)\n"
         "            self.end_headers()\n"
         "            self.wfile.write(body)\n"
         "        def log_message(self, *_): pass\n"
@@ -1298,6 +1303,14 @@ def test_first_credentialed_listing_must_match_the_configured_models(tmp_path: P
     with pytest.raises(RuntimeError, match="first model listing does not match"):
         with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
             pytest.fail("qualification continued with the wrong first model listing")
+
+
+@pytest.mark.parametrize(("mode", "status"), [("redirect", 302), ("accepted", 202)])
+def test_first_listing_requires_a_direct_200(tmp_path: Path, mode: str, status: int) -> None:
+    binary = _served_binary(tmp_path, mode)
+    with pytest.raises(RuntimeError, match=f"model listing returned HTTP {status}"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("qualification accepted a non-200 first response")
 
 
 def test_gateway_does_not_restart_when_catalog_priming_fails(tmp_path: Path) -> None:

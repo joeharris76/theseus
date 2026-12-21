@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
 import secrets
 import socket
 import subprocess
 import time
-import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -348,7 +348,6 @@ class LoopbackChain:
             model for model in providers.gateway_models(config_data) if providers.provider_of(model) == provider
         }
         review_env = {**gateway_env, "ANTHROPIC_BASE_URL": self.stub.url}
-        # Refresh the broker-backed catalog in the same home that served the empty inventory.
         _run([omp, "models", "ls", "--json", "--no-extensions"], cwd=gateway_home, env=review_env)
         gateway_process = self._spawn(
             "gateway",
@@ -391,13 +390,14 @@ class LoopbackChain:
         self.served["disabled-provider"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
 
     def _served(self, url: str = "") -> tuple[str, ...]:
-        request = urllib.request.Request(
-            f"{url or self.gateway_url}/v1/models",
-            headers={"Authorization": f"Bearer {self.client_token}", "Accept": "application/json"},
-        )
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(request, timeout=START_SECONDS) as response:
-            raw = response.read()
+        address = (url or self.gateway_url).removeprefix("http://")
+        headers = {"Authorization": f"Bearer {self.client_token}", "Accept": "application/json"}
+        with contextlib.closing(http.client.HTTPConnection(address, timeout=START_SECONDS)) as connection:
+            connection.request("GET", "/v1/models", headers=headers)
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise RuntimeError(f"candidate gateway model listing returned HTTP {response.status}")
+                raw = response.read()
         try:
             listing = json.loads(raw)
         except ValueError as exc:
