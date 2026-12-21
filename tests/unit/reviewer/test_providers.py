@@ -71,7 +71,7 @@ def test_double_quota_cannot_continue_into_another_chain() -> None:
     resolution = _resolve(OPUS, _served(*(providers.strip_effort(item) for item in OPUS)))
     effective = providers.effective_config(config, "review", resolution)
     assert providers.candidates("@review", effective) == OPUS
-    assert effective["retry"]["fallbackChains"] == {OPUS[0]: OPUS[1:]}
+    assert effective["retry"]["fallbackChains"] == {providers.strip_effort(OPUS[0]): OPUS[1:]}
     assert providers.candidates(OPUS[2], effective) == [OPUS[2]]
 
 
@@ -140,7 +140,7 @@ def test_the_effective_config_runs_the_chosen_model_and_keeps_the_other_roles() 
         key: value for key, value in CONFIG["modelRoles"].items() if key != "review"
     }
     chains = effective["retry"]["fallbackChains"]
-    assert chains[OPUS[1]] == [OPUS[2]]
+    assert chains[providers.strip_effort(OPUS[1])] == [OPUS[2]]
     assert "anthropic/claude-opus-5-5" not in chains
     assert CONFIG["modelRoles"]["review"] == OPUS[0]
 

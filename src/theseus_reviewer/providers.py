@@ -219,7 +219,6 @@ def resolve(
     if served is None:
         return Resolution(None, nominal, f"{UNAVAILABLE_PREFIX} {served_error or 'the served models are unknown'}")
     live = [item for item in options if is_available(item, served, excluded) and strip_effort(item) not in spent]
-    # Selection already checked the primary. Every possible handoff must fit the planned load.
     fitting = [
         item
         for item in live
@@ -245,10 +244,9 @@ def effective_config(config: Mapping[str, Any], role: str | None, resolution: Re
         return held
     if role is not None:
         held["modelRoles"] = {**(held.get("modelRoles") or {}), role: resolution.target}
-    # After a second quota error omp can otherwise follow the substitute's own chain.
     held["retry"] = {
         **(held.get("retry") or {}),
-        "fallbackChains": {resolution.target: list(resolution.followers)},
+        "fallbackChains": {strip_effort(resolution.target): list(resolution.followers)},
     }
     return held
 

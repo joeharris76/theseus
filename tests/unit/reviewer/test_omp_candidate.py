@@ -1382,6 +1382,13 @@ def test_quota_walk_follows_the_configured_next_candidate_instead_of_a_fixed_pro
     assert not candidate_checks.quota_checks(replace(changed, stdout=run.stdout), _good_runs()["quota-terminal"])[0].ok
 
 
+def test_quota_walk_cannot_continue_past_the_single_offered_fallback() -> None:
+    walk = _good_runs()["quota-walk"]
+    third = walk.stdout.replace("gpt-6.1-sol", "unoffered")
+    failures = candidate_checks.walk_failures(walk.stdout + third, first=walk.model_chain[0], then=walk.model_chain[1])
+    assert any("excluded model" in failure for failure in failures)
+
+
 def test_quota_walk_rejects_a_missing_configured_fallback() -> None:
     run = replace(_good_runs()["quota-walk"], model_chain=())
     check = candidate_checks.quota_checks(run, _good_runs()["quota-terminal"])[0]

@@ -735,7 +735,8 @@ def test_replay_keeps_quota_exclusions_when_a_block_expires_mid_review(monkeypat
     blocked = providers.strip_effort(OPUS[1])
     block = PoolBlock(NOW + timedelta(minutes=1), "openai-codex", NOW, False, (blocked,))
     plan = {
-        "created_at": NOW.isoformat(),
+        "created_at": (NOW - timedelta(hours=1)).isoformat(),
+        "selection_at": NOW.isoformat(),
         "chain": [],
         "brief_mode": "inline",
         "max_attempts": 5,
@@ -747,14 +748,19 @@ def test_replay_keeps_quota_exclusions_when_a_block_expires_mid_review(monkeypat
     assert step.resolution is not None and step.resolution.followers == (OPUS[2],)
 
 
-@pytest.mark.parametrize("receipt", ["effective", "legacy", "forged", "malformed"])
+@pytest.mark.parametrize("receipt", ["effective", "legacy", "forged", "malformed", "missing", "excluded"])
 def test_quota_receipt_only_spends_the_validated_effective_chain(tmp_path: Path, receipt: str) -> None:
     large = _input(load_tokens=400_000, pool_providers={"large-pool": "anthropic"})
     plan = {"pr": 7, "head_sha": "a" * 40, "max_attempts": 5, "chain": [r.to_json() for r in large.chain]}
     resolved: dict[str, Any] = {"target": OPUS[0], "nominal": OPUS[0]}
     if receipt != "legacy":
+        plan.update(selection_at=NOW.isoformat(), candidates=CANDIDATES)
+    if receipt == "excluded":
+        resolved["answered_by"] = providers.strip_effort(OPUS[1])
+    if receipt not in ("legacy", "missing"):
         resolved["effective_targets"] = {
             "effective": [OPUS[0], OPUS[2]],
+            "excluded": [OPUS[0], OPUS[2]],
             "forged": [OPUS[0], OPUS[1], OPUS[2]],
             "malformed": None,
         }[receipt]
@@ -772,7 +778,7 @@ def test_quota_receipt_only_spends_the_validated_effective_chain(tmp_path: Path,
     loaded = attempt_files.load(tmp_path, plan, "1")
     _, errors = attempt_files.decide(large, loaded)
     blocks = pool_resets(large, loaded.attempts)
-    if receipt in ("forged", "malformed"):
+    if receipt in ("forged", "malformed", "missing", "excluded"):
         assert errors == ["slot 1 records effective targets that the policy does not select"]
         assert blocks == {}
         return
@@ -845,6 +851,13 @@ def test_models_blocked_in_one_pool_are_excluded_for_a_reviewer_of_another_pool(
     )
     assert step.reviewer is not None and step.resolution is not None
     assert step.resolution.target == FABLE[1] and step.resolution.substituted
+
+
+def test_concrete_model_excludes_spent_followers() -> None:
+    block = PoolBlock(NOW + timedelta(minutes=30), "openai-codex", NOW, False, (providers.strip_effort(OPUS[1]),))
+    current = _input(chain=[_reviewer("large", model=OPUS[0])], pool_blocked_until={"other": block})
+    step = next_step(current, [])
+    assert step.resolution is not None and step.resolution.followers == (OPUS[2],)
 
 
 def test_a_reviewer_on_a_concrete_model_spent_in_another_pool_is_skipped_not_substituted() -> None:

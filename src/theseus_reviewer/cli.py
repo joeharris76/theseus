@@ -1717,8 +1717,7 @@ def _same_model(left: Reviewer, right: Reviewer) -> bool:
 
 
 def _selection(plan: Mapping[str, Any], classification: Classification | None) -> SelectionInput:
-    # A pool reset during a review must not change which fallbacks its receipt replays.
-    full = SelectionInput.from_plan(plan, github.parse_time(plan.get("created_at")) or _now())
+    full = SelectionInput.from_plan(plan, github.parse_time(plan.get("selection_at")) or _now())
     names = [reviewer.name for reviewer in full.chain]
     starts: list[int] = []
     if classification is not None:
@@ -2154,6 +2153,11 @@ def command_review(args: argparse.Namespace) -> int:
     plan_path = Path(args.plan)
     plan = _read_json(plan_path)
     reviewer = _chain_reviewer(plan, args.reviewer)
+    resolved = getattr(args, "resolved", None)
+    if plan.get("selection_at") and not resolved:
+        raise SystemExit("review-verdict: a served-model snapshot requires a resolved route")
+    if resolved and not reviewer.model.startswith("@"):
+        reviewer = replace(reviewer, model=resolved["target"])
     if reviewer.harness != args.harness:
         raise SystemExit(f"review-verdict: {reviewer.name} does not run on the {args.harness} job")
     try:
@@ -2181,10 +2185,9 @@ def command_review(args: argparse.Namespace) -> int:
             now=_now(),
             plan=plan,
         )
-    resolved = getattr(args, "resolved", None)
     if reviewer.harness == "omp" and outcome.verdict is not None:
         answering = _answering_model(outcome.capture)
-        candidates = plan.get("candidates", {}).get(reviewer.name, ())
+        candidates = (resolved or {}).get("effective_targets", plan.get("candidates", {}).get(reviewer.name, ()))
         if not answering:
             missing = Absence(ERROR, "the final assistant response did not identify the answering model")
             outcome = replace(outcome, verdict=None, missing=missing)
@@ -2930,8 +2933,7 @@ def _run_slot(
             resolved = None
             if resolution is not None:
                 resolved = resolution.to_json()
-                if reviewer.model.startswith("@"):
-                    resolved["effective_targets"] = [resolution.target, *resolution.followers]
+                resolved["effective_targets"] = [resolution.target, *resolution.followers]
             command_review(
                 argparse.Namespace(
                     plan=args.plan,
@@ -3031,7 +3033,7 @@ def _record_served(args: argparse.Namespace, plan_path: Path, plan: dict[str, An
             f"gateway probe failed: {exc}; no reviewer is selected until the served models are known",
         )
     else:
-        held = {**base, "served": served.to_json()}
+        held = {**base, "served": served.to_json(), "selection_at": _now().isoformat()}
         gone = providers.degraded_providers(plan.get("routed") or (), served, ())
         _defer_summary(
             Path(args.attempts_dir), f"gateway serves {', '.join(sorted(served.providers)) or 'no provider'}"

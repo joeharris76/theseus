@@ -276,7 +276,7 @@ def _skip_reason(
             excluded,
             selection.windows,
             selection.load_tokens,
-            spent if rewritable else (),
+            spent,
         )
         if resolution.target is None:
             return resolution.reason, resolution

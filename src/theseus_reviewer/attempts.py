@@ -117,6 +117,8 @@ def _attempt(
             for candidate in plan.get("candidates", {}).get(attempt.reviewer, ())
         ):
             attempt = replace(attempt, answered_by=answer)
+        elif answer and plan.get("selection_at"):
+            loaded.errors.append(f"slot {attempt.slot} records an unconfigured answering model")
     raw = data["recovery"]
     if raw is None:
         return attempt
@@ -229,6 +231,8 @@ def load(
         resolved = data.get("resolved")
         if isinstance(resolved, Mapping) and "effective_targets" in resolved:
             loaded.recorded_targets[data["slot"]] = resolved["effective_targets"]
+        elif plan.get("selection_at"):
+            loaded.recorded_targets[data["slot"]] = None
     loaded.attempts.sort(key=lambda attempt: attempt.slot)
     expected = list(range(1, len(loaded.attempts) + 1))
     _check([attempt.slot for attempt in loaded.attempts] == expected, loaded.errors, "attempt slots are not contiguous")
@@ -255,6 +259,13 @@ def replay(
                 and attempt.target == resolution.target
                 and attempt.nominal == resolution.nominal
                 and recorded_targets[attempt.slot] == [resolution.target, *resolution.followers]
+                and (
+                    not attempt.answered_by
+                    or any(
+                        providers.strip_effort(item) == attempt.answered_by
+                        for item in (resolution.target, *resolution.followers)
+                    )
+                )
             ):
                 attempts[index] = replace(attempt, effective_targets=(resolution.target, *resolution.followers))
             else:

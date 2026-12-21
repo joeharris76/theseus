@@ -362,6 +362,8 @@ def walk_failures(stdout: str, *, first: str, then: str) -> list[str]:
     following = next((target for target in targets if target != first), None)
     if following != then:
         failures.append(f"the fallback chain did not move to {then}; the stream visited {targets}")
+    if any(target not in (first, then) for target in targets):
+        failures.append(f"the isolated fallback chain visited an excluded model: {targets}")
     return failures
 
 

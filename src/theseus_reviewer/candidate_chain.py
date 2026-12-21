@@ -402,12 +402,16 @@ class LoopbackChain:
         home.mkdir(parents=True)
         cli.write_reviewer_home(home, self.gateway_url, self.config_text, allow_loopback_http=True)
         chosen_model = ""
-        if scenario.rewrite_role:
+        if scenario.rewrite_role or scenario.name == "quota-walk":
             config = home / ".omp" / "agent" / "config.yml"
             settings = yaml.safe_load(config.read_text(encoding="utf-8"))
-            nominal = settings["modelRoles"]["default"]
-            chosen_model = settings["modelRoles"]["review"]
-            resolution = providers.Resolution(chosen_model, nominal)
+            options = providers.candidates(ROLE_SELECTOR, settings)
+            nominal = options[0]
+            if scenario.rewrite_role:
+                chosen_model = settings["modelRoles"]["review"]
+                resolution = providers.Resolution(chosen_model, nominal)
+            else:
+                resolution = providers.Resolution(nominal, nominal, followers=tuple(options[1:2]))
             config.write_text(
                 yaml.safe_dump(providers.effective_config(settings, "default", resolution)),
                 encoding="utf-8",
