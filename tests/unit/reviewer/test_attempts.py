@@ -171,6 +171,20 @@ def _write(
     (directory / attempts.artifact_name(slot)).write_text(json.dumps(artifact), encoding="utf-8")
 
 
+@pytest.mark.parametrize("identity", [{}, {"answered_by": "vendor/model", "answered_by_unplanned": "other/model"}])
+def test_current_verdict_requires_a_verified_answering_model(policy: Policy, tmp_path: Path, identity: dict) -> None:
+    when = "2026-12-20T00:00:00Z"
+    plan = {**_plan(policy), "selection_at": when, "candidates": {"small": ["vendor/model"]}}
+    route = {
+        "target": "vendor/model",
+        "nominal": "vendor/model",
+        "selected_at": when,
+        "effective_targets": ["vendor/model"],
+    }
+    _write(tmp_path, 1, "small", verdict=_v("", []), resolved={**route, **identity})
+    assert "slot 1 lacks a valid answering model" in attempts.load(tmp_path, plan, RUN_ID).errors
+
+
 def _decide(policy: Policy, plan: dict, directory: Path):
     loaded = attempts.load(directory, plan, RUN_ID)
     step, errors = attempts.decide(SelectionInput.from_plan(plan, NOW), loaded)

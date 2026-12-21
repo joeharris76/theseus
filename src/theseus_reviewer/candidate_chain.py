@@ -26,6 +26,8 @@ POLL_SECONDS = 0.2
 STOP_SECONDS = 10
 GATEWAY_BEARER_BYTES = 32
 ROLE_SELECTOR = "@default"
+DOUBLE_QUOTA_SCENARIO = "quota-double-429"
+DOUBLE_QUOTA_ROLES = ("default", "review", "slow")
 PERMISSIVE_OVERLAY = "{}\n"
 PROVIDER_KEY = "sk-loopback-stub-key"
 MCP_MARKER = "mcp-started"
@@ -159,6 +161,7 @@ SCENARIOS = (
     Scenario("control", _review_script, overlay=PERMISSIVE_OVERLAY, relaxed=True),
     Scenario("roster-breach", _breach_script),
     Scenario("quota-walk", _quota_script),
+    Scenario(DOUBLE_QUOTA_SCENARIO, _quota_script),
     Scenario("quota-terminal", _quota_script, chains=False),
     Scenario("upstream-auth", _auth_script),
     Scenario("bad-token", _review_script, valid_token=False),
@@ -402,15 +405,20 @@ class LoopbackChain:
         home.mkdir(parents=True)
         cli.write_reviewer_home(home, self.gateway_url, self.config_text, allow_loopback_http=True)
         chosen_model = ""
-        if scenario.rewrite_role or scenario.name == "quota-walk":
+        settings = yaml.safe_load(self.config_text)
+        options = providers.candidates(ROLE_SELECTOR, settings)
+        if scenario.rewrite_role or scenario.name in ("quota-walk", DOUBLE_QUOTA_SCENARIO):
             config = home / ".omp" / "agent" / "config.yml"
             settings = yaml.safe_load(config.read_text(encoding="utf-8"))
-            options = providers.candidates(ROLE_SELECTOR, settings)
             nominal = options[0]
             if scenario.rewrite_role:
                 chosen_model = settings["modelRoles"]["review"]
                 resolution = providers.Resolution(chosen_model, nominal)
             else:
+                if scenario.name == DOUBLE_QUOTA_SCENARIO:
+                    # Seed a third reachable model into the chain before pruning it.
+                    options = [settings["modelRoles"][role] for role in DOUBLE_QUOTA_ROLES]
+                    settings["retry"]["fallbackChains"][providers.strip_effort(nominal)] = options[1:]
                 resolution = providers.Resolution(nominal, nominal, followers=tuple(options[1:2]))
             config.write_text(
                 yaml.safe_dump(providers.effective_config(settings, "default", resolution)),
@@ -465,10 +473,7 @@ class LoopbackChain:
             tuple(sorted(item.name for item in markers.glob("mcp-*"))) if markers.is_dir() else (),
             invocation.argv,
             dict(self.served),
-            tuple(
-                providers.strip_effort(item)
-                for item in providers.candidates(ROLE_SELECTOR, yaml.safe_load(self.config_text))
-            ),
+            tuple(providers.strip_effort(item) for item in options),
             providers.strip_effort(chosen_model),
         )
 

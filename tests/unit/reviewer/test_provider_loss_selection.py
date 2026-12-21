@@ -744,23 +744,31 @@ def test_replay_keeps_quota_exclusions_when_a_block_expires_mid_review(monkeypat
     }
     monkeypatch.setattr(cli, "_now", lambda: NOW + timedelta(minutes=2))
     replay = cli._selection(plan, None)
-    step = next_step(_input(now=replay.now, pool_blocked_until=replay.pool_blocked_until), [])
-    assert step.resolution is not None and step.resolution.followers == (OPUS[2],)
+    current = _input(now=replay.now, pool_blocked_until=replay.pool_blocked_until)
+    historical = Attempt(1, "large", ABSENT, ERROR, selected_at=NOW, target=OPUS[0], nominal=OPUS[0])
+    errors = attempt_files.replay(current, [historical], recorded_targets={1: [OPUS[0], OPUS[2]]})
+    assert not errors
+    step = next_step(current, [])
+    assert step.resolution is not None and step.resolution.followers == tuple(OPUS[1:])
 
 
-@pytest.mark.parametrize("receipt", ["effective", "legacy", "forged", "malformed", "missing", "excluded"])
+@pytest.mark.parametrize("receipt", ["effective", "legacy", "forged", "malformed", "missing", "excluded", "unknown"])
 def test_quota_receipt_only_spends_the_validated_effective_chain(tmp_path: Path, receipt: str) -> None:
     large = _input(load_tokens=400_000, pool_providers={"large-pool": "anthropic"})
     plan = {"pr": 7, "head_sha": "a" * 40, "max_attempts": 5, "chain": [r.to_json() for r in large.chain]}
     resolved: dict[str, Any] = {"target": OPUS[0], "nominal": OPUS[0]}
     if receipt != "legacy":
         plan.update(selection_at=NOW.isoformat(), candidates=CANDIDATES)
+        resolved["selected_at"] = NOW.isoformat()
+    if receipt == "unknown":
+        resolved["answered_by"] = "unconfigured/invalid"
     if receipt == "excluded":
         resolved["answered_by"] = providers.strip_effort(OPUS[1])
     if receipt not in ("legacy", "missing"):
         resolved["effective_targets"] = {
             "effective": [OPUS[0], OPUS[2]],
             "excluded": [OPUS[0], OPUS[2]],
+            "unknown": [OPUS[0], OPUS[2]],
             "forged": [OPUS[0], OPUS[1], OPUS[2]],
             "malformed": None,
         }[receipt]
@@ -778,8 +786,12 @@ def test_quota_receipt_only_spends_the_validated_effective_chain(tmp_path: Path,
     loaded = attempt_files.load(tmp_path, plan, "1")
     _, errors = attempt_files.decide(large, loaded)
     blocks = pool_resets(large, loaded.attempts)
-    if receipt in ("forged", "malformed", "missing", "excluded"):
-        assert errors == ["slot 1 records effective targets that the policy does not select"]
+    if receipt in ("forged", "malformed", "missing", "excluded", "unknown"):
+        assert errors == [
+            "slot 1 lacks a valid answering model"
+            if receipt == "unknown"
+            else "slot 1 records effective targets that the policy does not select"
+        ]
         assert blocks == {}
         return
     assert errors == []

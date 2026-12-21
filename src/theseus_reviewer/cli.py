@@ -1717,7 +1717,7 @@ def _same_model(left: Reviewer, right: Reviewer) -> bool:
 
 
 def _selection(plan: Mapping[str, Any], classification: Classification | None) -> SelectionInput:
-    full = SelectionInput.from_plan(plan, github.parse_time(plan.get("selection_at")) or _now())
+    full = SelectionInput.from_plan(plan, _now())
     names = [reviewer.name for reviewer in full.chain]
     starts: list[int] = []
     if classification is not None:
@@ -1842,7 +1842,8 @@ def _empty_selection(reason: str, slot: int) -> int:
 def _choose_reviewer(
     plan: Mapping[str, Any], loaded: attempt_files.LoadedAttempts, classification: Classification, slot: int
 ) -> tuple[Reviewer | None, str, providers.Resolution | None]:
-    step, errors = attempt_files.decide(_selection(plan, classification), loaded)
+    selection_input = _selection(plan, classification)
+    step, errors = attempt_files.decide(selection_input, loaded)
     chosen = (
         step.reviewer if not errors and step.kind == selection.REVIEW and len(loaded.attempts) == slot - 1 else None
     )
@@ -1855,7 +1856,10 @@ def _choose_reviewer(
         line += f" (unavailable: {'; '.join(step.reasons)})"
     elif chosen is None and step.reasons:
         line += f" ({'; '.join(step.reasons)})"
-    return chosen, line, step.resolution if chosen is not None else None
+    route = step.resolution if chosen is not None else None
+    if route is not None:
+        route = replace(route, selected_at=selection_input.now)
+    return chosen, line, route
 
 
 def command_select(args: argparse.Namespace) -> int:
@@ -2136,17 +2140,19 @@ def _choose_brief_mode(
     return "file-list", typical + priority_rows
 
 
-def _answering_model(capture: Mapping[str, Any] | None) -> str:
-    if not capture:
-        return ""
-    for event in reversed(capture.get("events", ())):
+def _answering_model(capture: Mapping[str, Any] | None, candidates: Sequence[str]) -> tuple[str, str]:
+    allowed = {providers.strip_effort(option) for option in candidates}
+    answering = ""
+    for event in (capture or {}).get("events", ()):
         message = omp_answer_message(event)
         if message is None:
             continue
         if not message.get("provider") or not message.get("model"):
-            return ""
-        return f"{message['provider']}/{message['model']}"
-    return ""
+            return "", ""
+        answering = f"{message['provider']}/{message['model']}"
+        if answering not in allowed:
+            return "", answering
+    return answering, ""
 
 
 def command_review(args: argparse.Namespace) -> int:
@@ -2186,22 +2192,16 @@ def command_review(args: argparse.Namespace) -> int:
             plan=plan,
         )
     if reviewer.harness == "omp" and outcome.verdict is not None:
-        answering = _answering_model(outcome.capture)
         candidates = (resolved or {}).get("effective_targets", plan.get("candidates", {}).get(reviewer.name, ()))
-        if not answering:
-            missing = Absence(ERROR, "the final assistant response did not identify the answering model")
-            outcome = replace(outcome, verdict=None, missing=missing)
-        elif not any(providers.strip_effort(option) == answering for option in candidates):
-            resolved = {**(resolved or {}), "answered_by_unplanned": answering}
-            missing = Absence(ERROR, "the answering model was not a configured candidate")
-            outcome = replace(outcome, verdict=None, missing=missing)
-        elif (
-            not resolved
-            or resolved["target"] != resolved["nominal"]
-            or answering != providers.strip_effort(resolved["target"])
-            or report.degraded_providers(plan, attempts)
-        ):
+        answering, excluded = _answering_model(outcome.capture, candidates)
+        if answering:
             resolved = {**(resolved or {}), "answered_by": answering}
+        else:
+            detail = "an assistant turn did not identify the answering model"
+            if excluded:
+                resolved = {**(resolved or {}), "answered_by_unplanned": excluded}
+                detail = "the answering model was not an offered candidate"
+            outcome = replace(outcome, verdict=None, missing=Absence(ERROR, detail))
     artifact = attempt_files.build_artifact(
         run_id=os.environ["GITHUB_RUN_ID"],
         pr=plan["pr"],
@@ -2231,7 +2231,14 @@ def command_review(args: argparse.Namespace) -> int:
     return 0
 
 
-def _ensure_attempt(plan: Mapping[str, Any], out_dir: Path, slot: int, reviewer: str, detail: str) -> None:
+def _ensure_attempt(
+    plan: Mapping[str, Any],
+    out_dir: Path,
+    slot: int,
+    reviewer: str,
+    detail: str,
+    resolved: Mapping[str, Any] | None = None,
+) -> None:
     path = out_dir / attempt_files.artifact_name(slot)
     if path.is_file():
         return
@@ -2243,6 +2250,7 @@ def _ensure_attempt(plan: Mapping[str, Any], out_dir: Path, slot: int, reviewer:
         reviewer=reviewer,
         verdict=None,
         missing=Absence(ERROR, detail),
+        resolved=resolved,
     )
     _write_json(path, artifact)
 
@@ -2362,7 +2370,7 @@ def command_finalize(args: argparse.Namespace) -> int:
             outcome=final.state,
             manual=bool(plan["manual"]),
             now=now,
-            pool_blocked_until=selection.pool_resets(replace(selection_input, now=now), loaded.attempts),
+            pool_blocked_until=selection.pool_resets(selection_input, loaded.attempts),
             pending_cause=final.pending_cause,
             strikes=final.strikes,
             dispatched=os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
@@ -2921,6 +2929,10 @@ def _run_slot(
     home = Path(tempfile.mkdtemp(prefix=f"review-home-{slot}-", dir=args.home_root))
     leaked = False
     detail = selection.JOB_FAILURE_DETAIL
+    resolved = None
+    if resolution is not None:
+        resolved = resolution.to_json()
+        resolved["effective_targets"] = [resolution.target, *resolution.followers]
     try:
         with _scratch_environment(home):
             write_reviewer_home(
@@ -2930,10 +2942,6 @@ def _run_slot(
                 bool(getattr(args, "allow_loopback_http", False)),
                 _slot_config(plan, reviewer, resolution),
             )
-            resolved = None
-            if resolution is not None:
-                resolved = resolution.to_json()
-                resolved["effective_targets"] = [resolution.target, *resolution.followers]
             command_review(
                 argparse.Namespace(
                     plan=args.plan,
@@ -2955,7 +2963,7 @@ def _run_slot(
         _defer_summary(out_dir, f"slot {slot}: {reviewer.name} crashed: {type(exc).__name__}: {exc}")
     finally:
         shutil.rmtree(home, ignore_errors=True)
-    _ensure_attempt(plan, out_dir, slot, reviewer.name, detail)
+    _ensure_attempt(plan, out_dir, slot, reviewer.name, detail, resolved)
     return leaked
 
 

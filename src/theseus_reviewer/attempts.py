@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import absence, protocol, providers, recovery, selection
+from . import absence, github, protocol, providers, recovery, selection
 from .selection import Attempt, SelectionInput, Step
 from .verdict import COMPLETE, SHIP, Verdict, VerdictError, validate
 
@@ -117,8 +117,19 @@ def _attempt(
             for candidate in plan.get("candidates", {}).get(attempt.reviewer, ())
         ):
             attempt = replace(attempt, answered_by=answer)
-        elif answer and plan.get("selection_at"):
-            loaded.errors.append(f"slot {attempt.slot} records an unconfigured answering model")
+        if plan.get("selection_at"):
+            selected_at = github.parse_time(resolved.get("selected_at"))
+            started = github.parse_time(plan["selection_at"])
+            if selected_at and selected_at.tzinfo and started and started.tzinfo and selected_at >= started:
+                attempt = replace(attempt, selected_at=selected_at)
+            else:
+                loaded.errors.append(f"slot {attempt.slot} lacks a valid selection time")
+            if ("answered_by" in resolved and not attempt.answered_by) or (
+                data["outcome"] == VERDICT_OUTCOME and (not attempt.answered_by or "answered_by_unplanned" in resolved)
+            ):
+                loaded.errors.append(f"slot {attempt.slot} lacks a valid answering model")
+                if attempt.absence == absence.QUOTA:
+                    attempt = replace(attempt, absence=absence.INVALID, detail="invalid quota identity")
     raw = data["recovery"]
     if raw is None:
         return attempt
@@ -244,7 +255,14 @@ def replay(
 ) -> list[str]:
     errors: list[str] = []
     for index, attempt in enumerate(attempts):
-        step = selection.next_step(selection_input, attempts[:index])
+        historical = selection_input
+        if attempt.selected_at is not None:
+            historical = replace(selection_input, now=attempt.selected_at)
+            if attempt.selected_at > selection_input.now or (
+                index and attempts[index - 1].selected_at and attempt.selected_at < attempts[index - 1].selected_at
+            ):
+                errors.append(f"slot {attempt.slot} has an inconsistent selection time")
+        step = selection.next_step(historical, attempts[:index])
         expected = step.reviewer.name if step.kind == selection.REVIEW and step.reviewer else None
         if expected != attempt.reviewer:
             errors.append(f"slot {attempt.slot} ran {attempt.reviewer}, but the policy selects {expected or step.kind}")

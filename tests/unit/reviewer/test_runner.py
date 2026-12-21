@@ -76,7 +76,8 @@ def _reads(*paths: str) -> str:
     lines = []
     for index, path in enumerate(paths):
         call = {"type": "toolCall", "id": f"r{index}", "name": "read", "arguments": {"path": path}}
-        lines.append(json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [call]}}))
+        message = {"role": "assistant", "content": [call], "provider": "anthropic", "model": "claude-sonnet-5-5"}
+        lines.append(json.dumps({"type": "message_end", "message": message}))
         shown = {"totalLines": 1, "displayContent": {"text": "x", "startLine": 1, "lineNumbers": [1]}}
         result = {
             "role": "toolResult",
@@ -670,6 +671,18 @@ def test_a_file_list_review_stages_the_whole_diff(
     assert "+whole" in staged.read_text(encoding="utf-8")
     assert artifact["outcome"] == "verdict"
     assert artifact["resolved"]["answered_by"] == "anthropic/claude-sonnet-5-5"
+
+
+@skip_on_windows
+def test_excluded_intermediate_turn_cannot_supply_reads_for_an_allowed_answer(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace, head = _workspace(tmp_path)
+    plan_path = _plan_dir(policy, tmp_path, head, "full", "file-list", "diff --git a/a.txt b/a.txt\n+whole\n", None)
+    _fake_omp(tmp_path, monkeypatch, _capture_prompt_body(tmp_path).replace("claude-sonnet-5-5", "excluded", 1))
+    artifact = _run_review(plan_path, workspace, tmp_path, monkeypatch)
+    assert artifact["verdict"] is None
+    assert artifact["resolved"]["answered_by_unplanned"] == "anthropic/excluded"
 
 
 @skip_on_windows

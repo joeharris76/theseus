@@ -132,8 +132,10 @@ class UpstreamStub(_Listener):
 
     def _next(self, request: dict[str, Any]) -> UpstreamTurn:
         with self._lock:
+            turn = self.script[min(len(self.requests), len(self.script) - 1)]
+            request["status"] = turn.status
             self.requests.append(request)
-            return self.script[min(len(self.requests), len(self.script)) - 1]
+            return turn
 
     def _handler(self) -> type[http.server.BaseHTTPRequestHandler]:
         stub = self

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import base64
 import json
 import os
@@ -12,7 +13,7 @@ from typing import Any
 import pytest
 
 from conftest import CONSUMER_ALPHA
-from theseus_reviewer import attempts, cli, credentials, disk_scan, omp_pin, processes, runner
+from theseus_reviewer import attempts, cli, credentials, disk_scan, omp_pin, processes, providers, runner
 from theseus_reviewer.absence import ERROR, INVALID, TIMEOUT
 from theseus_reviewer.commands import OMP_BASE_ENV, Invocation, omp_env
 from theseus_reviewer.policy import Policy
@@ -184,6 +185,19 @@ def test_each_attempt_gets_a_fresh_home_and_the_previous_one_is_deleted(loop: Lo
     assert loop.environ_after == {"HOME": os.environ.get("HOME"), "TMPDIR": os.environ.get("TMPDIR")}
     assert loop.ran() == "2"
     assert loop.artifact(1)["absence"]["kind"] == INVALID and loop.artifact(2)["absence"]["kind"] == INVALID
+
+
+def test_setup_crash_records_the_offered_route_for_replay(loop: Loop) -> None:
+    loop.attempts.mkdir()
+    reviewer = cli._chain_reviewer(loop.plan, "small")
+    args = argparse.Namespace(attempts_dir=loop.attempts, workspace=loop.workspace, home_root=loop.tmp_path)
+    plan = {**loop.plan, "selection_at": "2026-12-20T00:00:00Z", "omp_config": str(loop.tmp_path / "missing")}
+    route = providers.Resolution("first/model", "first/model", followers=("next/model",), selected_at=cli._now())
+    cli._run_slot(args, plan, 1, reviewer, route)
+    loaded = attempts.load(loop.attempts, plan, RUN_ID, workspace=loop.workspace)
+    assert not loaded.errors
+    assert loaded.recorded_targets[1] == ["first/model", "next/model"]
+    assert loaded.attempts[0].detail == JOB_FAILURE_DETAIL
 
 
 def test_a_reviewer_that_crashes_still_leaves_a_result_file_for_its_slot(loop: Loop) -> None:

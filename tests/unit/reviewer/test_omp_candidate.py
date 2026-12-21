@@ -30,6 +30,7 @@ from theseus_reviewer import (
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.candidate_chain import (
     AGENTS_TOKEN,
+    DOUBLE_QUOTA_SCENARIO,
     NATIVE_TOKEN,
     TRANSPORT_HEAD,
     TRANSPORT_PROMPT,
@@ -144,6 +145,35 @@ def _probe_runs() -> dict[str, ClientRun]:
     return runs
 
 
+def _double_quota_run() -> ClientRun:
+    chain = tuple(providers.strip_effort(CONFIG["modelRoles"][role]) for role in ("default", "review", "slow"))
+    events = [{"type": "session", "version": 3}]
+    requests = []
+    for selector in chain[:2]:
+        provider, _, model = selector.partition("/")
+        events.append(
+            {
+                "type": "message_end",
+                "message": {
+                    "role": "assistant",
+                    "provider": provider,
+                    "model": model,
+                    "stopReason": "error",
+                    "errorStatus": 429,
+                },
+            }
+        )
+        requests.append({"path": "/v1/messages", "body": {"model": model}, "status": 429})
+    return _run(
+        DOUBLE_QUOTA_SCENARIO,
+        "\n".join(json.dumps(event) for event in events),
+        1,
+        model_chain=chain,
+        served={"credentialed": chain},
+        upstream=tuple(requests),
+    )
+
+
 def _good_runs() -> dict[str, ClientRun]:
     return {
         "review": _run(
@@ -175,6 +205,7 @@ def _good_runs() -> dict[str, ClientRun]:
             upstream=(_request(),),
             model_chain=tuple(providers.strip_effort(item) for item in providers.candidates("@default", CONFIG)),
         ),
+        DOUBLE_QUOTA_SCENARIO: _double_quota_run(),
         "quota-terminal": _run("quota-terminal", _read("quota_terminal.jsonl"), 1, upstream=(_request(),)),
         "upstream-auth": _run("upstream-auth", _read("upstream_auth.jsonl"), 1, upstream=(_request(),)),
         "bad-token": _run("bad-token", _read("gateway_rejection.jsonl"), 1),
@@ -673,6 +704,7 @@ def test_the_upstream_stub_replays_its_script_records_requests_and_repeats_the_l
         assert first[0] == 200 and '"name": "read"' in first[1] and "input_json_delta" in first[1]
         assert second[0] == third[0] == 429 and "rate_limit_error" in second[1]
         assert [item["body"] for item in stub.requests] == [{"n": 1}, {"n": 2}, {"n": 3}]
+        assert [item["status"] for item in stub.requests] == [200, 429, 429]
         stub.load([candidate_stub.text_turn("done")])
         assert stub.requests == []
         assert post({})[1].count("text_delta") == 1
@@ -1382,11 +1414,52 @@ def test_quota_walk_follows_the_configured_next_candidate_instead_of_a_fixed_pro
     assert not candidate_checks.quota_checks(replace(changed, stdout=run.stdout), _good_runs()["quota-terminal"])[0].ok
 
 
-def test_quota_walk_cannot_continue_past_the_single_offered_fallback() -> None:
+def test_archived_quota_walk_allows_a_later_configured_fallback() -> None:
     walk = _good_runs()["quota-walk"]
-    third = walk.stdout.replace("gpt-6.1-sol", "unoffered")
-    failures = candidate_checks.walk_failures(walk.stdout + third, first=walk.model_chain[0], then=walk.model_chain[1])
-    assert any("excluded model" in failure for failure in failures)
+    follower = json.loads(
+        next(
+            line
+            for line in walk.stdout.splitlines()
+            if '"type":"message_end"' in line and '"model":"gpt-6.1-sol"' in line
+        )
+    )
+    provider, _, model = walk.model_chain[2].partition("/")
+    follower["message"].update(provider=provider, model=model)
+    stdout = walk.stdout + "\n" + json.dumps(follower)
+    assert not candidate_checks.walk_failures(stdout, first=walk.model_chain[0], then=walk.model_chain[1])
+
+
+def test_double_quota_requires_two_real_429s_and_rejects_hidden_upstream_requests() -> None:
+    run = _double_quota_run()
+    first, second = run.upstream
+    hidden_third = {**second, "body": {"model": run.model_chain[2].partition("/")[2]}}
+    for requests in (
+        (first,),
+        (second, first),
+        (first, {**second, "status": 401}),
+        (first, {**second, "path": "/unexpected"}),
+        (first, {**second, "body": ["malformed"]}),
+        (first, second, hidden_third),
+        (first, second, second),
+    ):
+        [check] = candidate_checks.double_quota_checks(replace(run, upstream=requests))
+        assert any("upstream received" in failure for failure in check.failures)
+
+
+def test_double_quota_rejects_an_unreachable_excluded_control() -> None:
+    run = _double_quota_run()
+    [check] = candidate_checks.double_quota_checks(replace(run, served={"credentialed": run.model_chain[:2]}))
+    assert any("three distinct served" in failure for failure in check.failures)
+
+
+def test_double_quota_requires_both_errors_and_no_extra_attempt_in_the_stream() -> None:
+    run = _double_quota_run()
+    prefix, last = run.stdout.rsplit("\n", 1)
+    third = json.loads(last)
+    third["message"]["model"] = run.model_chain[2].partition("/")[2]
+    for stdout in (prefix, run.stdout + "\n" + json.dumps(third)):
+        [check] = candidate_checks.double_quota_checks(replace(run, stdout=stdout))
+        assert any("exactly two 429 attempts" in failure for failure in check.failures)
 
 
 def test_quota_walk_rejects_a_missing_configured_fallback() -> None:

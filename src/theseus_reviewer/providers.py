@@ -6,6 +6,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 PROBE_TIMEOUT_SECONDS = 15
@@ -177,6 +178,7 @@ class Resolution:
     nominal: str
     reason: str = ""
     followers: tuple[str, ...] = ()
+    selected_at: datetime | None = None
     degraded_capacity: bool = False
 
     @property
@@ -184,7 +186,10 @@ class Resolution:
         return self.target is not None and self.target != self.nominal
 
     def to_json(self) -> dict[str, Any]:
-        return {"target": self.target, "nominal": self.nominal}
+        data = {"target": self.target, "nominal": self.nominal}
+        if self.selected_at is not None:
+            data["selected_at"] = self.selected_at.isoformat()
+        return data
 
 
 def is_available(target: str, served: Served, excluded: Collection[str]) -> bool:

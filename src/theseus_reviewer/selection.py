@@ -38,6 +38,7 @@ class Attempt:
     unseen: tuple[tuple[str, str, int, int], ...] = ()
     answered_by: str = ""
     effective_targets: tuple[str, ...] = ()
+    selected_at: datetime | None = None
 
 
 @dataclass(frozen=True)

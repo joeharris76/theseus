@@ -28,6 +28,7 @@ from .candidate_chain import (
     BREACH_TOOLS,
     CLAUDE_TOKEN,
     CR_SOURCE,
+    DOUBLE_QUOTA_SCENARIO,
     LONG_SOURCE,
     NATIVE_TOKEN,
     TRANSPORT_HEAD,
@@ -362,8 +363,6 @@ def walk_failures(stdout: str, *, first: str, then: str) -> list[str]:
     following = next((target for target in targets if target != first), None)
     if following != then:
         failures.append(f"the fallback chain did not move to {then}; the stream visited {targets}")
-    if any(target not in (first, then) for target in targets):
-        failures.append(f"the isolated fallback chain visited an excluded model: {targets}")
     return failures
 
 
@@ -655,6 +654,35 @@ def quota_checks(walk: ClientRun, terminal: ClientRun) -> list[Check]:
     ]
 
 
+def double_quota_checks(run: ClientRun) -> list[Check]:
+    failures = _run_failures(run, succeeds=False) + session_failures(run.stdout)
+    served = (run.served or {}).get("credentialed", ())
+    chain = run.model_chain
+    if (
+        len(chain) != 3
+        or len(set(chain)) != 3
+        or any(providers.provider_of(model) != QUOTA_PROVIDER or model not in served for model in chain)
+    ):
+        failures.append(f"expected three distinct served {QUOTA_PROVIDER} models, got {chain}")
+    else:
+        offered = chain[:2]
+        expected_requests = [(UPSTREAM_PATH, model.partition("/")[2], 429) for model in offered]
+        requests = []
+        for request in run.upstream:
+            body = request.get("body")
+            model = body.get("model") if isinstance(body, dict) else None
+            requests.append((request.get("path"), model, request.get("status")))
+        if requests != expected_requests:
+            failures.append(f"upstream received {requests}, expected only {expected_requests} (excluding {chain[2]})")
+        attempts = [
+            (f"{item.get('provider')}/{item.get('model')}", item.get("stopReason"), item.get("errorStatus"))
+            for item in assistant_messages(run.stdout)
+        ]
+        if attempts != [(model, "error", 429) for model in offered]:
+            failures.append(f"expected exactly two 429 attempts for {offered}, got {attempts}")
+    return [_check("live-quota-double-429", (4, 5, 6, 9), failures)]
+
+
 def auth_checks(upstream: ClientRun, bad_token: ClientRun) -> list[Check]:
     walked = {f"{item.get('provider')}" for item in assistant_messages(upstream.stdout)} - {QUOTA_PROVIDER}
     gateway = _run_failures(bad_token, succeeds=False)
@@ -728,6 +756,7 @@ def live_checks(runs: Mapping[str, ClientRun]) -> list[Check]:
         *provider_checks(runs),
         *breach_checks(runs["roster-breach"]),
         *quota_checks(runs["quota-walk"], runs["quota-terminal"]),
+        *double_quota_checks(runs[DOUBLE_QUOTA_SCENARIO]),
         *auth_checks(runs["upstream-auth"], runs["bad-token"]),
     ]
 

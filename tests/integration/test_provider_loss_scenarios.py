@@ -97,7 +97,7 @@ def test_unplanned_quota_fallback_cannot_approve(harness: Harness) -> None:
     first = run.attempts()[0]
     assert first["resolved"]["answered_by_unplanned"] == unexpected
     assert first["verdict"] is None
-    assert "not a configured candidate" in first["absence"]["detail"]
+    assert "not an offered candidate" in first["absence"]["detail"]
 
 
 @pytest.mark.parametrize("bucket", SOLE_BUCKETS)
