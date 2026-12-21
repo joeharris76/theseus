@@ -1249,6 +1249,9 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "                    if mode == 'extra-model': models.append('anthropic/not-in-config')\n"
         "                    if self.path == '/healthz': health_checked.touch()\n"
         "                    if mode == 'stale-first' and not health_checked.exists(): models = []\n"
+        "                    if mode == 'stale-once' and self.path == '/v1/models' and snapshot.exists():\n"
+        "                        snapshot.unlink()\n"
+        "                        models = []\n"
         "            elif credentialed and (not hidden or mode == 'ignores-disabled'):\n"
         "                models = ['anthropic/claude-sonnet-5-5']\n"
         "            if mode == 'config-loses-credentials' and disabled.exists():\n"
@@ -1297,7 +1300,7 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
         }
 
 
-@pytest.mark.parametrize("mode", ["missing-model", "extra-model", "stale-first"])
+@pytest.mark.parametrize("mode", ["missing-model", "extra-model", "stale-first", "stale-once"])
 def test_first_credentialed_listing_must_match_the_configured_models(tmp_path: Path, mode: str) -> None:
     binary = _served_binary(tmp_path, mode)
     with pytest.raises(RuntimeError, match="first model listing does not match"):

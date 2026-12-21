@@ -18,7 +18,7 @@ from .candidate_chain import PROBES, SCENARIOS, ClientRun, Scenario
 from .candidate_checks import CONTRACT_ROWS, RECORDED_REASONS, Check
 
 USAGE_ERROR = 2
-EVIDENCE_PREFIX = "Omp candidate check:"
+EVIDENCE_PREFIX = "Omp candidate check: contract=2"
 
 
 class Chain(Protocol):

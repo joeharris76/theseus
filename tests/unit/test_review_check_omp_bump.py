@@ -28,7 +28,7 @@ def _evidence(
     version: str = "18.13.2", sha: str = "c3" * 32, pin: str = NEW_DIGEST, head: str = HEAD, **fields: Any
 ) -> dict[str, Any]:
     line = (
-        f"Omp candidate check: version={version} platform=darwin-arm64 sha256={sha} pin={pin} head={head} "
+        f"Omp candidate check: contract=2 version={version} platform=darwin-arm64 sha256={sha} pin={pin} head={head} "
         "result=releasable"
     )
     return {
@@ -90,6 +90,8 @@ def test_a_pin_bump_with_no_owner_evidence_is_held(texts: dict[str, str]) -> Non
     "comment",
     [
         _evidence(pin="9" * 64),
+        _evidence(body=_evidence()["body"].replace("contract=2 ", "")),
+        _evidence(body=_evidence()["body"].replace("contract=2", "contract=1")),
         _evidence(version="18.13.1"),
         _evidence(head="b" * 40),
         _evidence(sha="e9" * 32),

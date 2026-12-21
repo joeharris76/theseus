@@ -10,7 +10,7 @@ from ._vendor import yaml
 FIXTURE_SUFFIX = ".jsonl"
 EVIDENCE_PLATFORM = "darwin-arm64"
 EVIDENCE_LINE = re.compile(
-    r"(?m)^Omp candidate check: version=(?P<version>\S+) platform=(?P<platform>\S+) "
+    r"(?m)^Omp candidate check: contract=2 version=(?P<version>\S+) platform=(?P<platform>\S+) "
     r"sha256=(?P<sha256>[0-9a-f]{64}) pin=(?P<pin>[0-9a-f]{64}) head=(?P<head>[0-9a-f]{40}) result=releasable$"
 )
 

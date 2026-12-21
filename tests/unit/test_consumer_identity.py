@@ -159,7 +159,10 @@ def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkey
 
 
 def test_bump_evidence_comes_only_from_the_consumers_attesters():
-    line = f"Omp candidate check: version=1.2.3 platform=darwin-arm64 sha256={'1' * 64} pin={'2' * 64} head={HEAD} result=releasable"
+    line = (
+        f"Omp candidate check: contract=2 version=1.2.3 platform=darwin-arm64 "
+        f"sha256={'1' * 64} pin={'2' * 64} head={HEAD} result=releasable"
+    )
     comment = {"login": "beta-owner", "user_type": "User", "body": line, "created_at": "t", "updated_at": "t"}
     assert omp_bump_gate.owner_evidence([comment], "1.2.3", "1" * 64, "2" * 64, HEAD, frozenset({"beta-owner"}))
     assert not omp_bump_gate.owner_evidence([comment], "1.2.3", "1" * 64, "2" * 64, HEAD, frozenset({"joeharris76"}))
