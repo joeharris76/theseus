@@ -407,9 +407,9 @@ class LoopbackChain:
             settings = yaml.safe_load(config.read_text(encoding="utf-8"))
             nominal = settings["modelRoles"]["default"]
             chosen_model = settings["modelRoles"]["review"]
-            resolution = providers.Resolution(chosen_model, nominal, rewrite=True)
+            resolution = providers.Resolution(chosen_model, nominal)
             config.write_text(
-                yaml.safe_dump(providers.effective_config(settings, "default", resolution, (nominal, chosen_model))),
+                yaml.safe_dump(providers.effective_config(settings, "default", resolution)),
                 encoding="utf-8",
             )
         if not scenario.chains:

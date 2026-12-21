@@ -60,12 +60,19 @@ def test_a_served_first_candidate_is_kept_and_the_chain_is_trimmed_to_served_can
     served = _served("anthropic/claude-opus-5-5", "google-antigravity/gemini-4-argon")
     resolution = _resolve(OPUS, served)
     assert resolution.target == OPUS[0] and not resolution.substituted
-    assert resolution.followers == (OPUS[2],) and resolution.rewrite
+    assert resolution.followers == (OPUS[2],)
 
 
-def test_a_fully_served_chain_needs_no_rewrite() -> None:
+def test_double_quota_cannot_continue_into_another_chain() -> None:
+    config = copy.deepcopy(CONFIG)
+    chains = config["retry"]["fallbackChains"]
+    chains[OPUS[2]] = ["other/outside"]
+    chains["*"] = ["other/wildcard"]
     resolution = _resolve(OPUS, _served(*(providers.strip_effort(item) for item in OPUS)))
-    assert resolution.target == OPUS[0] and not resolution.rewrite
+    effective = providers.effective_config(config, "review", resolution)
+    assert providers.candidates("@review", effective) == OPUS
+    assert effective["retry"]["fallbackChains"] == {OPUS[0]: OPUS[1:]}
+    assert providers.candidates(OPUS[2], effective) == [OPUS[2]]
 
 
 def test_the_first_served_substitute_runs_when_the_first_candidate_is_gone() -> None:
@@ -94,7 +101,7 @@ def test_quota_handoff_only_offers_models_that_fit(load: int, followers: tuple[i
     options = providers.candidates("@review", config)
     served = _served(*(providers.strip_effort(item) for item in options))
     resolution = _resolve(options, served, load=load)
-    effective = providers.effective_config(config, "review", resolution, options) if resolution.rewrite else config
+    effective = providers.effective_config(config, "review", resolution)
     expected = [options[0], *(options[i] for i in followers)]
     assert providers.candidates("@review", effective) == expected
 
@@ -127,13 +134,13 @@ def test_an_unknown_served_set_is_unavailable_with_the_probe_error() -> None:
 
 def test_the_effective_config_runs_the_chosen_model_and_keeps_the_other_roles() -> None:
     resolution = _resolve(OPUS, _served(*(providers.strip_effort(item) for item in OPUS[1:])))
-    effective = providers.effective_config(CONFIG, "review", resolution, OPUS)
+    effective = providers.effective_config(CONFIG, "review", resolution)
     assert effective["modelRoles"]["review"] == OPUS[1]
     assert {key: value for key, value in effective["modelRoles"].items() if key != "review"} == {
         key: value for key, value in CONFIG["modelRoles"].items() if key != "review"
     }
     chains = effective["retry"]["fallbackChains"]
-    assert chains["openai-codex/gpt-6.1-sol"] == [OPUS[2]]
+    assert chains[OPUS[1]] == [OPUS[2]]
     assert "anthropic/claude-opus-5-5" not in chains
     assert CONFIG["modelRoles"]["review"] == OPUS[0]
 

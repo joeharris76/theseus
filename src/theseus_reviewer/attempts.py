@@ -92,6 +92,7 @@ class LoadedAttempts:
     attempts: list[Attempt] = field(default_factory=list)
     verdicts: dict[int, Verdict] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    recorded_targets: dict[int, object] = field(default_factory=dict)
 
 
 def _check(condition: bool, errors: list[str], message: str) -> bool:
@@ -225,13 +226,18 @@ def load(
             continue
         seen.add(data["slot"])
         loaded.attempts.append(_attempt(data, plan, loaded, workspace=ws))
+        resolved = data.get("resolved")
+        if isinstance(resolved, Mapping) and "effective_targets" in resolved:
+            loaded.recorded_targets[data["slot"]] = resolved["effective_targets"]
     loaded.attempts.sort(key=lambda attempt: attempt.slot)
     expected = list(range(1, len(loaded.attempts) + 1))
     _check([attempt.slot for attempt in loaded.attempts] == expected, loaded.errors, "attempt slots are not contiguous")
     return loaded
 
 
-def replay(selection_input: SelectionInput, attempts: list[Attempt]) -> list[str]:
+def replay(
+    selection_input: SelectionInput, attempts: list[Attempt], *, recorded_targets: Mapping[int, object] | None = None
+) -> list[str]:
     errors: list[str] = []
     for index, attempt in enumerate(attempts):
         step = selection.next_step(selection_input, attempts[:index])
@@ -240,6 +246,26 @@ def replay(selection_input: SelectionInput, attempts: list[Attempt]) -> list[str
             errors.append(f"slot {attempt.slot} ran {attempt.reviewer}, but the policy selects {expected or step.kind}")
         elif attempt.target and step.resolution is not None and attempt.target != step.resolution.target:
             errors.append(f"slot {attempt.slot} ran {attempt.target}, but the policy selects {step.resolution.target}")
+        if recorded_targets is not None and attempt.slot in recorded_targets:
+            resolution = step.resolution
+            if (
+                expected == attempt.reviewer
+                and resolution is not None
+                and resolution.target is not None
+                and attempt.target == resolution.target
+                and attempt.nominal == resolution.nominal
+                and recorded_targets[attempt.slot] == [resolution.target, *resolution.followers]
+            ):
+                attempts[index] = replace(attempt, effective_targets=(resolution.target, *resolution.followers))
+            else:
+                errors.append(f"slot {attempt.slot} records effective targets that the policy does not select")
+                if attempt.absence == absence.QUOTA:
+                    attempts[index] = replace(
+                        attempt,
+                        absence=absence.INVALID,
+                        detail="invalid effective targets receipt",
+                        effective_targets=(),
+                    )
         held = attempt.recovery
         if held is not None and held.source == recovery.FALLBACK:
             number = 1 + sum(1 for earlier in attempts[:index] if earlier.reviewer == attempt.reviewer)
@@ -249,6 +275,6 @@ def replay(selection_input: SelectionInput, attempts: list[Attempt]) -> list[str
 
 
 def decide(selection_input: SelectionInput, loaded: LoadedAttempts) -> tuple[Step, list[str]]:
-    errors = list(loaded.errors) + replay(selection_input, loaded.attempts)
+    errors = list(loaded.errors) + replay(selection_input, loaded.attempts, recorded_targets=loaded.recorded_targets)
     step = selection.next_step(selection_input, loaded.attempts)
     return step, errors

@@ -37,6 +37,7 @@ class Attempt:
     nominal: str = ""
     unseen: tuple[tuple[str, str, int, int], ...] = ()
     answered_by: str = ""
+    effective_targets: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,7 @@ def _quota_models(selection: SelectionInput, attempt: Attempt) -> frozenset[str]
     options = selection.candidates.get(attempt.reviewer, ())
     if not selection.availability or not options:
         return frozenset()
-    return frozenset(providers.strip_effort(item) for item in (*options, attempt.target) if item)
+    return frozenset(providers.strip_effort(item) for item in (attempt.effective_targets or options) if item)
 
 
 def _spent_models(selection: SelectionInput, quota_attempts: Sequence[Attempt]) -> frozenset[str]:

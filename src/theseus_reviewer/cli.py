@@ -1717,7 +1717,8 @@ def _same_model(left: Reviewer, right: Reviewer) -> bool:
 
 
 def _selection(plan: Mapping[str, Any], classification: Classification | None) -> SelectionInput:
-    full = SelectionInput.from_plan(plan, _now())
+    # A pool reset during a review must not change which fallbacks its receipt replays.
+    full = SelectionInput.from_plan(plan, github.parse_time(plan.get("created_at")) or _now())
     names = [reviewer.name for reviewer in full.chain]
     starts: list[int] = []
     if classification is not None:
@@ -2358,7 +2359,7 @@ def command_finalize(args: argparse.Namespace) -> int:
             outcome=final.state,
             manual=bool(plan["manual"]),
             now=now,
-            pool_blocked_until=selection.pool_resets(selection_input, loaded.attempts),
+            pool_blocked_until=selection.pool_resets(replace(selection_input, now=now), loaded.attempts),
             pending_cause=final.pending_cause,
             strikes=final.strikes,
             dispatched=os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
@@ -2896,11 +2897,11 @@ def _scratch_environment(home: Path) -> Iterator[None]:
 
 def _slot_config(plan: Mapping[str, Any], reviewer: Reviewer, resolution: providers.Resolution | None) -> str:
     text = Path(plan["omp_config"]).read_text(encoding="utf-8")
-    if resolution is None or not resolution.rewrite or not reviewer.model.startswith("@"):
+    if resolution is None:
         return text
     held = yaml.safe_load(text)
-    options = plan["candidates"][reviewer.name]
-    effective = providers.effective_config(held, reviewer.model.removeprefix("@"), resolution, options)
+    role = reviewer.model[1:] if reviewer.model.startswith("@") else None
+    effective = providers.effective_config(held, role, resolution)
     return yaml.safe_dump(effective, sort_keys=False)
 
 
@@ -2926,6 +2927,11 @@ def _run_slot(
                 bool(getattr(args, "allow_loopback_http", False)),
                 _slot_config(plan, reviewer, resolution),
             )
+            resolved = None
+            if resolution is not None:
+                resolved = resolution.to_json()
+                if reviewer.model.startswith("@"):
+                    resolved["effective_targets"] = [resolution.target, *resolution.followers]
             command_review(
                 argparse.Namespace(
                     plan=args.plan,
@@ -2936,7 +2942,7 @@ def _run_slot(
                     scratch=str(home / "scratch"),
                     out_dir=str(out_dir),
                     classification=args.classification,
-                    resolved=None if resolution is None else resolution.to_json(),
+                    resolved=resolved,
                 )
             )
     except processes.HarnessLeakError as exc:

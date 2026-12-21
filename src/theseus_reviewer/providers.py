@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import json
 import urllib.error
 import urllib.parse
@@ -179,7 +178,6 @@ class Resolution:
     reason: str = ""
     followers: tuple[str, ...] = ()
     degraded_capacity: bool = False
-    rewrite: bool = False
 
     @property
     def substituted(self) -> bool:
@@ -228,7 +226,7 @@ def resolve(
         if item == nominal or not load or ((window := _window(item, windows)) is not None and window >= load)
     ]
     if fitting:
-        return Resolution(fitting[0], nominal, followers=tuple(fitting[1:]), rewrite=len(fitting) != len(options))
+        return Resolution(fitting[0], nominal, followers=tuple(fitting[1:]))
     if live:
         return Resolution(
             None,
@@ -241,23 +239,17 @@ def resolve(
     return Resolution(None, nominal, f"{UNAVAILABLE_PREFIX} {why}")
 
 
-def effective_config(
-    config: Mapping[str, Any], role: str, resolution: Resolution, options: Sequence[str]
-) -> dict[str, Any]:
-    held = copy.deepcopy(dict(config))
+def effective_config(config: Mapping[str, Any], role: str | None, resolution: Resolution) -> dict[str, Any]:
+    held = dict(config)
     if resolution.target is None:
         return held
-    roles = dict(held.get("modelRoles") or {})
-    roles[role] = resolution.target
-    held["modelRoles"] = roles
-    retry = dict(held.get("retry") or {})
-    chains = dict(retry.get("fallbackChains") or {})
-    for item in options:
-        chains.pop(item, None)
-        chains.pop(strip_effort(item), None)
-    chains[strip_effort(resolution.target)] = list(resolution.followers)
-    retry["fallbackChains"] = chains
-    held["retry"] = retry
+    if role is not None:
+        held["modelRoles"] = {**(held.get("modelRoles") or {}), role: resolution.target}
+    # After a second quota error omp can otherwise follow the substitute's own chain.
+    held["retry"] = {
+        **(held.get("retry") or {}),
+        "fallbackChains": {resolution.target: list(resolution.followers)},
+    }
     return held
 
 

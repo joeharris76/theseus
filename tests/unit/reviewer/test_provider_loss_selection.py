@@ -23,6 +23,7 @@ from theseus_reviewer.selection import (
     Attempt,
     PoolBlock,
     SelectionInput,
+    active_blocks,
     next_step,
     pool_resets,
 )
@@ -728,6 +729,63 @@ def test_a_new_pool_block_records_the_spent_models_and_a_later_run_skips_only_th
     medium_only = next_step(replace(later, chain=POOL_CHAIN[:1]), [])
     assert medium_only.kind == PENDING
     assert medium_only.reasons[0].startswith("medium: skipped: claude pool blocked until")
+
+
+def test_replay_keeps_quota_exclusions_when_a_block_expires_mid_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    blocked = providers.strip_effort(OPUS[1])
+    block = PoolBlock(NOW + timedelta(minutes=1), "openai-codex", NOW, False, (blocked,))
+    plan = {
+        "created_at": NOW.isoformat(),
+        "chain": [],
+        "brief_mode": "inline",
+        "max_attempts": 5,
+        "pool_blocked_until": {"pool": block.to_json()},
+    }
+    monkeypatch.setattr(cli, "_now", lambda: NOW + timedelta(minutes=2))
+    replay = cli._selection(plan, None)
+    step = next_step(_input(now=replay.now, pool_blocked_until=replay.pool_blocked_until), [])
+    assert step.resolution is not None and step.resolution.followers == (OPUS[2],)
+
+
+@pytest.mark.parametrize("receipt", ["effective", "legacy", "forged", "malformed"])
+def test_quota_receipt_only_spends_the_validated_effective_chain(tmp_path: Path, receipt: str) -> None:
+    large = _input(load_tokens=400_000, pool_providers={"large-pool": "anthropic"})
+    plan = {"pr": 7, "head_sha": "a" * 40, "max_attempts": 5, "chain": [r.to_json() for r in large.chain]}
+    resolved: dict[str, Any] = {"target": OPUS[0], "nominal": OPUS[0]}
+    if receipt != "legacy":
+        resolved["effective_targets"] = {
+            "effective": [OPUS[0], OPUS[2]],
+            "forged": [OPUS[0], OPUS[1], OPUS[2]],
+            "malformed": None,
+        }[receipt]
+    artifact = attempt_files.build_artifact(
+        run_id="1",
+        pr=plan["pr"],
+        head_sha=plan["head_sha"],
+        slot=1,
+        reviewer="large",
+        verdict=None,
+        missing=Absence("quota", "usage limit", provider="anthropic"),
+        resolved=resolved,
+    )
+    (tmp_path / attempt_files.artifact_name(1)).write_text(json.dumps(artifact), encoding="utf-8")
+    loaded = attempt_files.load(tmp_path, plan, "1")
+    _, errors = attempt_files.decide(large, loaded)
+    blocks = pool_resets(large, loaded.attempts)
+    if receipt in ("forged", "malformed"):
+        assert errors == ["slot 1 records effective targets that the policy does not select"]
+        assert blocks == {}
+        return
+    assert errors == []
+    carried = active_blocks(blocks, large.now, same_head=False)
+    smaller = replace(large, load_tokens=100_000, pool_blocked_until=carried)
+    step = next_step(smaller, [])
+    if receipt == "legacy":
+        assert step.kind == PENDING
+    else:
+        expected = tuple(sorted(providers.strip_effort(item) for item in (OPUS[0], OPUS[2])))
+        assert carried["large-pool"].models == expected
+        assert step.resolution is not None and step.resolution.target == OPUS[1]
 
 
 def test_a_block_does_not_let_a_reviewer_retry_a_blocked_model_through_its_own_chain() -> None:
