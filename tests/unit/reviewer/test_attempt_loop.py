@@ -187,10 +187,16 @@ def test_each_attempt_gets_a_fresh_home_and_the_previous_one_is_deleted(loop: Lo
     assert loop.artifact(1)["absence"]["kind"] == INVALID and loop.artifact(2)["absence"]["kind"] == INVALID
 
 
-def test_setup_crash_records_the_offered_route_for_replay(loop: Loop) -> None:
+@pytest.mark.parametrize("stage", ["workspace", "home", "config"])
+def test_setup_crash_records_the_offered_route_for_replay(loop: Loop, stage: str) -> None:
     loop.attempts.mkdir()
     reviewer = cli._chain_reviewer(loop.plan, "small")
-    args = argparse.Namespace(attempts_dir=loop.attempts, workspace=loop.workspace, home_root=loop.tmp_path)
+    missing = loop.tmp_path / "missing"
+    args = argparse.Namespace(
+        attempts_dir=loop.attempts,
+        workspace=missing if stage == "workspace" else loop.workspace,
+        home_root=missing if stage == "home" else loop.tmp_path,
+    )
     plan = {**loop.plan, "selection_at": "2026-12-20T00:00:00Z", "omp_config": str(loop.tmp_path / "missing")}
     route = providers.Resolution("first/model", "first/model", followers=("next/model",), selected_at=cli._now())
     cli._run_slot(args, plan, 1, reviewer, route)

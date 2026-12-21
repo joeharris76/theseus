@@ -2925,8 +2925,7 @@ def _run_slot(
 ) -> bool:
     out_dir = Path(args.attempts_dir)
     workspace = Path(args.workspace)
-    runner.reset_workspace(workspace)
-    home = Path(tempfile.mkdtemp(prefix=f"review-home-{slot}-", dir=args.home_root))
+    home = None
     leaked = False
     detail = selection.JOB_FAILURE_DETAIL
     resolved = None
@@ -2934,6 +2933,8 @@ def _run_slot(
         resolved = resolution.to_json()
         resolved["effective_targets"] = [resolution.target, *resolution.followers]
     try:
+        runner.reset_workspace(workspace)
+        home = Path(tempfile.mkdtemp(prefix=f"review-home-{slot}-", dir=args.home_root))
         with _scratch_environment(home):
             write_reviewer_home(
                 home,
@@ -2962,7 +2963,8 @@ def _run_slot(
     except (Exception, SystemExit) as exc:
         _defer_summary(out_dir, f"slot {slot}: {reviewer.name} crashed: {type(exc).__name__}: {exc}")
     finally:
-        shutil.rmtree(home, ignore_errors=True)
+        if home is not None:
+            shutil.rmtree(home, ignore_errors=True)
     _ensure_attempt(plan, out_dir, slot, reviewer.name, detail, resolved)
     return leaked
 
