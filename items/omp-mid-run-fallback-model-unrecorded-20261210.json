@@ -3,6 +3,7 @@
     "A review whose omp run fell back to another model records the model that produced the verdict, and the report shows it.",
     "A test drives a usage-limit fallback and asserts the recorded model."
   ],
+  "closing_note": "Theseus #187 merged 6414725b156f1898ff6ace4fb1aa8f38932429c7 after independent exact-head SHIP, hosted SHIP and required checks. Final verdict and answering model use a shared assistant-message selector. Evidence retries and a simulated quota fallback exercised the actual answering model, without claiming live mid-run failover. Final release candidate: 731 focused tests, 63 retry/attempt-loop tests, Ruff, and all required checks; released in verified v0.3.9.",
   "context": "Theseus #187 9abab0cf933abf6e7500e6d88821b9b45632b293: resolved target separate from final assistant identity; identified non-candidates cannot approve. 413 tests passed plus Ruff, independent MarkerCheck SHIP. Pending hosted verdict and required checks.\n\n#187 137500f5: fail closed on missing or unplanned identity even without gateway resolution. Shared final-message selection excludes malformed trailing events. 731 tests, Ruff and independent MarkerCheck SHIP. Hosted review-gate passed; awaiting required checks and final base.",
   "description": "Theseus records the model it chooses before a run (resolution.to_json(), attempts.py), and refuses a replayed attempt that ran a different model than the policy selects (attempts.py:235-236). When omp itself switches models mid-run at a usage limit (retry.fallbackOn: usage-limit with fallbackChains in .github/review-omp-config.yml), nothing parses the model that actually answered, so the receipt and the nominal-to-target report can name a model that did not write the verdict.",
   "sessions": [
@@ -55,6 +56,15 @@
       "generation": "069fc5a5e5b44c41bcbd0798ec46544b",
       "op": "take",
       "op_id": "1b0149a712ea4db7b1441102980a77fa",
+      "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
+      "at": "2026-12-21T04:46:06Z",
+      "client": "omp-coding-agent",
+      "generation": "069fc5a5e5b44c41bcbd0798ec46544b",
+      "op": "finish",
+      "op_id": "467de35ea2c641a79ed4d6a88262f491",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
     }
   ]
