@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 import pytest
@@ -22,13 +23,16 @@ POLICY = (
 OLD = POLICY.format(version="18.12.1", mac="a1" * 32, linux="b2" * 32)
 NEW = POLICY.format(version="18.13.2", mac="c3" * 32, linux="d4" * 32)
 NEW_DIGEST = omp_pin.pin_digest(omp_pin.pin_from_text(NEW))
+OVERLAY = "models: {}\n"
+OVERLAY_DIGEST = hashlib.sha256(OVERLAY.encode()).hexdigest()
 
 
 def _evidence(
     version: str = "18.13.2", sha: str = "c3" * 32, pin: str = NEW_DIGEST, head: str = HEAD, **fields: Any
 ) -> dict[str, Any]:
     line = (
-        f"Omp candidate check: contract=2 version={version} platform=darwin-arm64 sha256={sha} pin={pin} head={head} "
+        f"Omp candidate check: contract=2 version={version} platform=darwin-arm64 sha256={sha} pin={pin} "
+        f"overlay={OVERLAY_DIGEST} head={head} "
         "result=releasable"
     )
     return {
@@ -48,7 +52,15 @@ def _pull(changed: int = 1) -> dict[str, Any]:
 @pytest.fixture
 def texts(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     served = {"develop": OLD, HEAD: NEW}
-    monkeypatch.setattr(check, "fetch_text", lambda _token, _repo, _path, ref: served[ref])
+
+    def fetch(_token, _repo, path, ref):
+        if path == POLICY_PATH:
+            return served[ref]
+        assert path in {ALPHA.consumer.omp_config, BETA.consumer.omp_config}
+        assert ref in served and ref != "develop"
+        return OVERLAY
+
+    monkeypatch.setattr(check, "fetch_text", fetch)
     return served
 
 
@@ -68,6 +80,7 @@ def _refusals(
         comments,
         policy_path=POLICY_PATH,
         fixture_prefix=config.consumer.omp_fixture_prefix,
+        omp_config=config.consumer.omp_config,
         attesters=config.binding.attesters,
     )
 
@@ -90,6 +103,10 @@ def test_a_pin_bump_with_no_owner_evidence_is_held(texts: dict[str, str]) -> Non
     "comment",
     [
         _evidence(pin="9" * 64),
+        _evidence(body=_evidence()["body"].replace(OVERLAY_DIGEST, "0" * 64)),
+        _evidence(updated_at=None),
+        _evidence(created_at=None, updated_at=None),
+        _evidence(created_at="invalid", updated_at="invalid"),
         _evidence(body=_evidence()["body"].replace("contract=2 ", "")),
         _evidence(body=_evidence()["body"].replace("contract=2", "contract=1")),
         _evidence(version="18.13.1"),

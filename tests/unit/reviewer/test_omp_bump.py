@@ -353,7 +353,9 @@ def test_a_partial_or_red_report_prints_no_evidence_line(tmp_path: Path) -> None
     assert green.releasable and green.evidence_line is None
     assert (
         replace(green, head="b" * 40).evidence_line
-        == f"{omp_candidate.EVIDENCE_PREFIX} version=18.12.1 platform={HOST} sha256={digest} pin={omp_pin.pin_digest(pin)} head={'b' * 40} result=releasable"
+        == f"{omp_candidate.EVIDENCE_PREFIX} version=18.12.1 platform={HOST} sha256={digest} "
+        f"pin={omp_pin.pin_digest(pin)} overlay={hashlib.sha256(OMP_CONFIG.read_bytes()).hexdigest()} "
+        f"head={'b' * 40} result=releasable"
     )
 
 

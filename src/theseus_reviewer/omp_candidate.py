@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -52,6 +53,7 @@ class Report:
     unprobed_providers: tuple[str, ...] = ()
     host: str = ""
     pin_digest: str = ""
+    overlay_digest: str = ""
     head: str = ""
     blind_canaries: tuple[str, ...] = ()
     retired_canaries: tuple[tuple[str, str], ...] = ()
@@ -61,7 +63,10 @@ class Report:
         build = next((item for item in self.builds if item.target == self.host), None)
         if not self.releasable or build is None or not self.head:
             return None
-        return f"{EVIDENCE_PREFIX} version={self.version} platform={self.host} sha256={build.actual} pin={self.pin_digest} head={self.head} result=releasable"
+        return (
+            f"{EVIDENCE_PREFIX} version={self.version} platform={self.host} sha256={build.actual} "
+            f"pin={self.pin_digest} overlay={self.overlay_digest} head={self.head} result=releasable"
+        )
 
     @property
     def passed(self) -> bool:
@@ -185,7 +190,7 @@ def check_candidate(
     chain_factory: ChainFactory = candidate_chain.loopback_chain,
     capture: Path | None = None,
 ) -> Report:
-    config_text = omp_config.read_text(encoding="utf-8")
+    config_text = omp_config.read_bytes().decode("utf-8")
     host = omp_pin.current_platform()
     selected = tuple(targets) if targets else tuple(pin.builds)
     if host not in selected:
@@ -244,6 +249,7 @@ def check_candidate(
         candidate_checks.unprobed_providers(observed=candidate_checks.observed_providers(live_runs)),
         host,
         omp_pin.pin_digest(pin),
+        hashlib.sha256(config_text.encode()).hexdigest(),
         blind_canaries=tuple(canary.label() for canary in candidate_checks.blind_canaries(live_runs, pin.version))
         if live_runs
         else (),

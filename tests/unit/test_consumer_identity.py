@@ -154,6 +154,7 @@ def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkey
     assert seen["bump"] == {
         "policy_path": POLICY_PATH,
         "fixture_prefix": "fixtures/omp/",
+        "omp_config": config.consumer.omp_config,
         "attesters": frozenset({"beta-owner", "beta-deputy"}),
     }
 
@@ -161,11 +162,13 @@ def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkey
 def test_bump_evidence_comes_only_from_the_consumers_attesters():
     line = (
         f"Omp candidate check: contract=2 version=1.2.3 platform=darwin-arm64 "
-        f"sha256={'1' * 64} pin={'2' * 64} head={HEAD} result=releasable"
+        f"sha256={'1' * 64} pin={'2' * 64} overlay={'3' * 64} head={HEAD} result=releasable"
     )
-    comment = {"login": "beta-owner", "user_type": "User", "body": line, "created_at": "t", "updated_at": "t"}
-    assert omp_bump_gate.owner_evidence([comment], "1.2.3", "1" * 64, "2" * 64, HEAD, frozenset({"beta-owner"}))
-    assert not omp_bump_gate.owner_evidence([comment], "1.2.3", "1" * 64, "2" * 64, HEAD, frozenset({"joeharris76"}))
+    stamp = "2026-11-01T11:00:00Z"
+    comment = {"login": "beta-owner", "user_type": "User", "body": line, "created_at": stamp, "updated_at": stamp}
+    args = ([comment], "1.2.3", "1" * 64, "2" * 64, "3" * 64, HEAD)
+    assert omp_bump_gate.owner_evidence(*args, frozenset({"beta-owner"}))
+    assert not omp_bump_gate.owner_evidence(*args, frozenset({"joeharris76"}))
 
 
 def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
@@ -180,6 +183,7 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
         HEAD,
         policy_path="config/review.yml",
         fixture_prefix="fixtures/omp/",
+        read_overlay=lambda: "",
         attesters=frozenset({"beta-owner"}),
     )
     assert any("docs/unrelated.md" in reason for reason in reasons)
@@ -193,6 +197,7 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
             HEAD,
             policy_path="config/review.yml",
             fixture_prefix=None,
+            read_overlay=lambda: "",
             attesters=frozenset(),
         )
         == []

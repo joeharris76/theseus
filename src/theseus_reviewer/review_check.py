@@ -585,6 +585,7 @@ def fetch_bump_refusals(
     *,
     policy_path: str,
     fixture_prefix: str | None,
+    omp_config: str,
     attesters: frozenset[str],
 ) -> list[str]:
     from . import omp_bump_gate
@@ -604,6 +605,7 @@ def fetch_bump_refusals(
             pull["head"]["sha"],
             policy_path=policy_path,
             fixture_prefix=fixture_prefix,
+            read_overlay=lambda: fetch_text(token, head_repo, omp_config, pull["head"]["sha"]),
             attesters=attesters,
             complete=complete,
         )
