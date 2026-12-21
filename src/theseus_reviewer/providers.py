@@ -221,12 +221,14 @@ def resolve(
     if served is None:
         return Resolution(None, nominal, f"{UNAVAILABLE_PREFIX} {served_error or 'the served models are unknown'}")
     live = [item for item in options if is_available(item, served, excluded) and strip_effort(item) not in spent]
-    if live and live[0] == options[0]:
-        return Resolution(options[0], nominal, followers=tuple(live[1:]), rewrite=len(live) != len(options))
-    fitting = [item for item in live if not load or ((window := _window(item, windows)) is not None and window >= load)]
+    # Selection already checked the primary. Every possible handoff must fit the planned load.
+    fitting = [
+        item
+        for item in live
+        if item == nominal or not load or ((window := _window(item, windows)) is not None and window >= load)
+    ]
     if fitting:
-        chosen = fitting[0]
-        return Resolution(chosen, nominal, followers=tuple(live[live.index(chosen) + 1 :]), rewrite=True)
+        return Resolution(fitting[0], nominal, followers=tuple(fitting[1:]), rewrite=len(fitting) != len(options))
     if live:
         return Resolution(
             None,

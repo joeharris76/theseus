@@ -84,6 +84,29 @@ def test_a_substitute_must_hold_the_load() -> None:
     assert _resolve(OPUS, served, load=300_000).target == OPUS[1]
 
 
+@pytest.mark.parametrize(
+    ("load", "followers"),
+    [(144_000, (1, 2)), (144_001, (2,)), (372_000, (2,)), (372_001, ())],
+)
+def test_quota_handoff_only_offers_models_that_fit(load: int, followers: tuple[int, ...]) -> None:
+    config = copy.deepcopy(CONFIG)
+    config["retry"]["fallbackChains"][OPUS[0]] = ["openai-codex/gpt-6-astra:high", OPUS[1]]
+    options = providers.candidates("@review", config)
+    served = _served(*(providers.strip_effort(item) for item in options))
+    resolution = _resolve(options, served, load=load)
+    effective = providers.effective_config(config, "review", resolution, options) if resolution.rewrite else config
+    expected = [options[0], *(options[i] for i in followers)]
+    assert providers.candidates("@review", effective) == expected
+
+
+def test_substitution_drops_later_fallbacks_with_small_or_unknown_windows() -> None:
+    options = [*OPUS, "openai-codex/gpt-6-astra:high", "other/unknown"]
+    served = _served(*(providers.strip_effort(item) for item in options))
+    resolution = _resolve(options, served, {"anthropic"}, load=200_000)
+    assert resolution.target == OPUS[1]
+    assert resolution.followers == (OPUS[2],)
+
+
 def test_served_candidates_too_small_for_the_load_end_as_capacity_degraded() -> None:
     served = _served("openai-codex/gpt-6.1-sol")
     resolution = _resolve(OPUS, served, load=500_000)
