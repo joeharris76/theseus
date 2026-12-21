@@ -1216,15 +1216,40 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "    print('stub-broker-token')\n"
         "elif args[:2] == ['auth-broker', 'migrate']:\n"
         "    (Path.cwd().parent / 'credentialed').touch()\n"
+        "elif args == ['models', 'ls', '--json', '--no-extensions']:\n"
+        "    if mode == 'prime-fails': sys.exit(2)\n"
+        "    if (Path.cwd() == Path.home() and (Path.cwd() / 'empty-snapshot').exists()\n"
+        "            and (Path.cwd().parent / 'credentialed').exists()):\n"
+        "        (Path.home() / 'primed').write_text(os.environ['ANTHROPIC_BASE_URL'])\n"
+        "    print('{}')\n"
         "elif len(args) >= 4 and args[1] == 'serve' and args[2] == '--bind':\n"
         "    host, port = args[3].rsplit(':', 1)\n"
+        "    health_checked = Path.home() / 'health-checked'\n"
         "    class Handler(BaseHTTPRequestHandler):\n"
         "        def do_GET(self):\n"
+        "            if self.path == '/v1/models':\n"
+        "                token = (Path.cwd().parent / 'client-token').read_text()\n"
+        "                if self.headers.get('Authorization') != 'Bearer ' + token:\n"
+        "                    self.send_error(401)\n"
+        "                    return\n"
         "            models = []\n"
         "            disabled = Path.home() / '.omp/agent/config.yml'\n"
         "            credentialed = (Path.cwd().parent / 'credentialed').exists()\n"
         "            hidden = disabled.exists() and '- anthropic' in disabled.read_text()\n"
-        "            if credentialed and (not hidden or mode == 'ignores-disabled'):\n"
+        "            if args[0] == 'auth-gateway' and Path.cwd().name == 'gateway':\n"
+        "                snapshot = Path.home() / 'empty-snapshot'\n"
+        "                primed = Path.home() / 'primed'\n"
+        "                if not credentialed:\n"
+        "                    snapshot.touch()\n"
+        "                elif primed.exists() and primed.read_text() == os.environ['ANTHROPIC_BASE_URL']:\n"
+        "                    clients = json.loads(Path(args[4].split('=', 1)[1]).read_text())\n"
+        "                    models = [model for model in next(iter(clients.values()))['models']\n"
+        "                              if model.startswith('anthropic/')]\n"
+        "                    if mode == 'missing-model': models.pop()\n"
+        "                    if mode == 'extra-model': models.append('anthropic/not-in-config')\n"
+        "                    if self.path == '/healthz': health_checked.touch()\n"
+        "                    if mode == 'stale-first' and not health_checked.exists(): models = []\n"
+        "            elif credentialed and (not hidden or mode == 'ignores-disabled'):\n"
         "                models = ['anthropic/claude-sonnet-5-5']\n"
         "            if mode == 'config-loses-credentials' and disabled.exists():\n"
         "                models = []\n"
@@ -1257,10 +1282,31 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
         assert clients[cli.GATEWAY_CLIENT]["models"]
         assert chain.served == {
             "no-credentials": (),
-            "credentialed": (candidate_checks.QUOTA_PRIMARY,),
+            "credentialed": (
+                "anthropic/claude-fable-5-1",
+                "anthropic/claude-opus-5-5",
+                candidate_checks.QUOTA_PRIMARY,
+            ),
             "disabled-control": (candidate_checks.QUOTA_PRIMARY,),
             "disabled-provider": (),
         }
+
+
+@pytest.mark.parametrize("mode", ["missing-model", "extra-model", "stale-first"])
+def test_first_credentialed_listing_must_match_the_configured_models(tmp_path: Path, mode: str) -> None:
+    binary = _served_binary(tmp_path, mode)
+    with pytest.raises(RuntimeError, match="first model listing does not match"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("qualification continued with the wrong first model listing")
+
+
+def test_gateway_does_not_restart_when_catalog_priming_fails(tmp_path: Path) -> None:
+    binary = _served_binary(tmp_path, "prime-fails")
+    workdir = tmp_path / "chain"
+    with pytest.raises(RuntimeError, match="models ls exited with code 2"):
+        with candidate_chain.loopback_chain(binary, workdir, CONFIG_TEXT):
+            pytest.fail("qualification continued after catalog priming failed")
+    assert not (workdir / "gateway.log").exists()
 
 
 @pytest.mark.parametrize("mode", ["config-loses-credentials", "ignores-disabled"])

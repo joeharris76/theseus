@@ -341,15 +341,29 @@ class LoopbackChain:
             cwd=gateway_home,
             env={**gateway_env, "ANTHROPIC_API_KEY": PROVIDER_KEY},
         )
+        config_data = yaml.safe_load(self.config_text)
+        target = providers.candidates(ROLE_SELECTOR, config_data)[0]
+        provider = providers.provider_of(target)
+        expected = {
+            model for model in providers.gateway_models(config_data) if providers.provider_of(model) == provider
+        }
+        review_env = {**gateway_env, "ANTHROPIC_BASE_URL": self.stub.url}
+        # Refresh the broker-backed catalog in the same home that served the empty inventory.
+        _run([omp, "models", "ls", "--json", "--no-extensions"], cwd=gateway_home, env=review_env)
         gateway_process = self._spawn(
             "gateway",
             [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{gateway_port}", f"--clients={clients}"],
             gateway_home,
-            {**gateway_env, "ANTHROPIC_BASE_URL": self.stub.url},
+            review_env,
         )
         _wait_listening(gateway_port, gateway_process, "auth-gateway")
-        self.gateway_url = f"http://{LOOPBACK}:{gateway_port}"
-        self.served["credentialed"] = self._served()
+        models = self._served()
+        if not expected or set(models) != expected:
+            raise RuntimeError(
+                "the restarted gateway's first model listing does not match the configured credentialed models:"
+                f" expected {sorted(expected)}, got {list(models)}"
+            )
+        self.served["credentialed"] = models
         disabled_home = self.workdir / "disabled-gateway"
         disabled_env = {**gateway_env, **quiet_env(disabled_home)}
         agent = disabled_home / ".omp" / "agent"
@@ -366,8 +380,7 @@ class LoopbackChain:
         _wait_listening(disabled_port, control_gateway, "disabled-provider control")
         self.served["disabled-control"] = self._served(f"http://{LOOPBACK}:{disabled_port}")
         _stop(control_gateway)
-        target = providers.candidates(ROLE_SELECTOR, yaml.safe_load(self.config_text))[0]
-        config.write_text(yaml.safe_dump({"disabledProviders": [providers.provider_of(target)]}), encoding="utf-8")
+        config.write_text(yaml.safe_dump({"disabledProviders": [provider]}), encoding="utf-8")
         disabled_gateway = self._spawn(
             "disabled-gateway",
             [omp, "auth-gateway", "serve", "--bind", f"{LOOPBACK}:{disabled_port}", f"--clients={clients}"],
