@@ -101,6 +101,12 @@ def _check(condition: bool, errors: list[str], message: str) -> bool:
     return condition
 
 
+def _invalidate_quota(attempt: Attempt, detail: str) -> Attempt:
+    if attempt.absence != absence.QUOTA:
+        return attempt
+    return replace(attempt, absence=absence.INVALID, detail=detail, effective_targets=())
+
+
 def _attempt(
     data: Mapping[str, Any],
     plan: Mapping[str, Any],
@@ -124,12 +130,12 @@ def _attempt(
                 attempt = replace(attempt, selected_at=selected_at)
             else:
                 loaded.errors.append(f"slot {attempt.slot} lacks a valid selection time")
+                attempt = _invalidate_quota(attempt, "invalid selection time")
             if ("answered_by" in resolved and not attempt.answered_by) or (
                 data["outcome"] == VERDICT_OUTCOME and (not attempt.answered_by or "answered_by_unplanned" in resolved)
             ):
                 loaded.errors.append(f"slot {attempt.slot} lacks a valid answering model")
-                if attempt.absence == absence.QUOTA:
-                    attempt = replace(attempt, absence=absence.INVALID, detail="invalid quota identity")
+                attempt = _invalidate_quota(attempt, "invalid quota identity")
     raw = data["recovery"]
     if raw is None:
         return attempt
@@ -254,14 +260,18 @@ def replay(
     selection_input: SelectionInput, attempts: list[Attempt], *, recorded_targets: Mapping[int, object] | None = None
 ) -> list[str]:
     errors: list[str] = []
+    previous_time = None
     for index, attempt in enumerate(attempts):
         historical = selection_input
         if attempt.selected_at is not None:
-            historical = replace(selection_input, now=attempt.selected_at)
             if attempt.selected_at > selection_input.now or (
-                index and attempts[index - 1].selected_at and attempt.selected_at < attempts[index - 1].selected_at
+                previous_time is not None and attempt.selected_at < previous_time
             ):
                 errors.append(f"slot {attempt.slot} has an inconsistent selection time")
+                attempts[index] = _invalidate_quota(attempt, "inconsistent selection time")
+                continue
+            previous_time = attempt.selected_at
+            historical = replace(selection_input, now=attempt.selected_at)
         step = selection.next_step(historical, attempts[:index])
         expected = step.reviewer.name if step.kind == selection.REVIEW and step.reviewer else None
         if expected != attempt.reviewer:
@@ -288,13 +298,7 @@ def replay(
                 attempts[index] = replace(attempt, effective_targets=(resolution.target, *resolution.followers))
             else:
                 errors.append(f"slot {attempt.slot} records effective targets that the policy does not select")
-                if attempt.absence == absence.QUOTA:
-                    attempts[index] = replace(
-                        attempt,
-                        absence=absence.INVALID,
-                        detail="invalid effective targets receipt",
-                        effective_targets=(),
-                    )
+                attempts[index] = _invalidate_quota(attempt, "invalid effective targets receipt")
         held = attempt.recovery
         if held is not None and held.source == recovery.FALLBACK:
             number = 1 + sum(1 for earlier in attempts[:index] if earlier.reviewer == attempt.reviewer)

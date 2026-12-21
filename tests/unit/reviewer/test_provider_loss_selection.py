@@ -752,6 +752,61 @@ def test_replay_keeps_quota_exclusions_when_a_block_expires_mid_review(monkeypat
     assert step.resolution is not None and step.resolution.followers == tuple(OPUS[1:])
 
 
+@pytest.mark.parametrize(
+    ("selected_at", "error"),
+    [
+        (None, "lacks a valid selection time"),
+        ("not a timestamp", "lacks a valid selection time"),
+        ((NOW - timedelta(seconds=1)).isoformat(), "lacks a valid selection time"),
+        ((NOW + timedelta(seconds=1)).isoformat(), "has an inconsistent selection time"),
+    ],
+)
+def test_quota_with_invalid_selection_time_does_not_persist(
+    tmp_path: Path, selected_at: str | None, error: str
+) -> None:
+    current = _input(load_tokens=400_000, pool_providers={"large-pool": "anthropic"})
+    plan = {
+        "pr": 7,
+        "head_sha": "a" * 40,
+        "max_attempts": 5,
+        "chain": [r.to_json() for r in current.chain],
+        "selection_at": NOW.isoformat(),
+        "candidates": CANDIDATES,
+    }
+    resolved: dict[str, Any] = {
+        "target": OPUS[0],
+        "nominal": OPUS[0],
+        "effective_targets": [OPUS[0], OPUS[2]],
+    }
+    if selected_at is not None:
+        resolved["selected_at"] = selected_at
+    artifact = attempt_files.build_artifact(
+        run_id="1",
+        pr=plan["pr"],
+        head_sha=plan["head_sha"],
+        slot=1,
+        reviewer="large",
+        verdict=None,
+        missing=Absence("quota", "usage limit", provider="anthropic"),
+        resolved=resolved,
+    )
+    (tmp_path / attempt_files.artifact_name(1)).write_text(json.dumps(artifact), encoding="utf-8")
+    loaded = attempt_files.load(tmp_path, plan, "1")
+    _, errors = attempt_files.decide(current, loaded)
+    assert errors == [f"slot 1 {error}"]
+    assert pool_resets(current, loaded.attempts) == {}
+
+
+def test_replay_rejects_quota_from_a_slot_earlier_than_its_predecessor() -> None:
+    current = _input(now=NOW + timedelta(seconds=1))
+    history = [
+        Attempt(1, "large", ABSENT, ERROR, selected_at=current.now),
+        Attempt(2, "large", ABSENT, "quota", selected_at=NOW, provider="anthropic"),
+    ]
+    assert attempt_files.replay(current, history) == ["slot 2 has an inconsistent selection time"]
+    assert pool_resets(current, history) == {}
+
+
 @pytest.mark.parametrize("receipt", ["effective", "legacy", "forged", "malformed", "missing", "excluded", "unknown"])
 def test_quota_receipt_only_spends_the_validated_effective_chain(tmp_path: Path, receipt: str) -> None:
     large = _input(load_tokens=400_000, pool_providers={"large-pool": "anthropic"})
