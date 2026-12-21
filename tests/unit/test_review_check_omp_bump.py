@@ -57,8 +57,8 @@ def texts(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         if path == POLICY_PATH:
             return served[ref]
         assert path in {ALPHA.consumer.omp_config, BETA.consumer.omp_config}
-        assert ref in served and ref != "develop"
-        return OVERLAY
+        assert ref in served
+        return served.get(f"overlay:{ref}", OVERLAY)
 
     monkeypatch.setattr(check, "fetch_text", fetch)
     return served
@@ -166,6 +166,15 @@ def test_evidence_for_an_earlier_head_does_not_survive_a_later_push(texts: dict[
     texts[later] = NEW
     reasons = _refusals([_evidence()], [POLICY_PATH], pull)
     assert len(reasons) == 1 and "has no owner evidence" in reasons[0] and later[:9] in reasons[0]
+
+
+def test_a_base_overlay_change_invalidates_old_head_evidence(texts: dict[str, str]) -> None:
+    base = "d" * 40
+    texts[base] = OLD
+    texts[f"overlay:{base}"] = "models: {new: true}"
+    pull = {**_pull(), "base": {"ref": "develop", "sha": base}}
+    reasons = _refusals([_evidence()], [POLICY_PATH], pull)
+    assert "rebase and requalify" in " ".join(reasons)
 
 
 def test_an_unreadable_policy_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

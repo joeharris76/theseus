@@ -532,7 +532,7 @@ def fetch_statuses(token: str, repo: str, head_sha: str) -> list[dict[str, Any]]
 
 
 def fetch_text(token: str, repo: str, path: str, ref: str) -> str:
-    url = f"{API_ROOT}/repos/{repo}/contents/{path}?ref={urllib.parse.quote(ref, safe='')}"
+    url = f"{API_ROOT}/repos/{repo}/contents/{urllib.parse.quote(path)}?ref={urllib.parse.quote(ref, safe='')}"
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github.raw",
@@ -594,8 +594,16 @@ def fetch_bump_refusals(
     if policy_path not in files and complete:
         return []
     head_repo = ((pull["head"].get("repo") or {}).get("full_name")) or repo
+    base_ref = pull["base"].get("sha") or pull["base"]["ref"]
+
+    def read_overlay() -> str:
+        overlay = fetch_text(token, head_repo, omp_config, pull["head"]["sha"])
+        if overlay != fetch_text(token, repo, omp_config, base_ref):
+            raise omp_bump_gate.BumpEvidenceError("the reviewer overlay differs from base; rebase and requalify")
+        return overlay
+
     try:
-        base_text = fetch_text(token, repo, policy_path, pull["base"]["ref"])
+        base_text = fetch_text(token, repo, policy_path, base_ref)
         head_text = fetch_text(token, head_repo, policy_path, pull["head"]["sha"])
         return omp_bump_gate.refusals(
             [*files, policy_path],
@@ -605,7 +613,7 @@ def fetch_bump_refusals(
             pull["head"]["sha"],
             policy_path=policy_path,
             fixture_prefix=fixture_prefix,
-            read_overlay=lambda: fetch_text(token, head_repo, omp_config, pull["head"]["sha"]),
+            read_overlay=read_overlay,
             attesters=attesters,
             complete=complete,
         )
