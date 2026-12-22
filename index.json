@@ -64,6 +64,15 @@
       "status": "done",
       "title": "Keep open findings when a same-patch retarget makes the PR exempt"
     },
+    "finish-fallback-capacity-189-20261222": {
+      "claim": null,
+      "needs": [
+        "hosted-routes-20261220"
+      ],
+      "priority": "medium",
+      "status": "open",
+      "title": "Finish #189: fallback capacity, isolated quota chains and receipts after the 5.6 switch"
+    },
     "gate-sweep-dispatch-input-20261205": {
       "claim": null,
       "needs": [],
