@@ -1,10 +1,12 @@
 {
   "acceptance": [
-    "Match exact release and platform digests. Run candidate against local overlay and final head; only releasable unedited evidence, independent review and unchanged gates.",
-    "Record merged revision and effective pin, or blocking incompatibility. Revert via review on regression."
+    "Only the omp section changes. Version is 19.8.9 or a later qualified stable, and the build and three digests equal those in BenchBox.",
+    "The checker runs from the exact clean PR head with the tracked policy and overlay; the owner line is the whole, unedited comment and names that head.",
+    "Merged with a SHIP and green checks, and the next hosted review reports the new omp version.",
+    "Rollback: revert through review, after any 5.6 overlay is back on 5.5."
   ],
-  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.",
-  "description": "Only omp section in pin PR. Keep current if no newer stable passes. No mixing overlays. External gate: Theseus omp-newest-qualified-20261220 passed. Serialize competing changes in each repo.",
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n22 Dec 2026: needs the self-lock first because 0.3.1 cannot read contract 2 evidence. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.",
+  "description": "Pin the build qualified by omp-newest-qualified-20261220, changing only the omp section. External gate: BenchBox gateway-restart-19-8-9-20261222 is done, so the gateway and clients run the same build.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:b4e428d636828c125a7a9965",
@@ -13,6 +15,14 @@
       "op": "create",
       "op_id": "ab7966c5c3dc48539424d6d09aa62c8f",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-22T15:22:01Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "37e65fdc1cd644f38acece81147d8fd3",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
 }
