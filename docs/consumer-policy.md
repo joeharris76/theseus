@@ -120,6 +120,8 @@ Before changing an omp pin, install the gateway launcher described in [Gateway h
 
 Disarm pending pin PRs before switching gates. Rebase each onto the updated base to invalidate any green status for the old head. Run the new checker against the configured overlay, post fresh evidence and require a new passing gate on that head before rearming. Do not edit or reuse old evidence.
 
+Hold reviewer overlay changes while a pin PR is open, or disarm the pin PR first. A status belongs to a head, not to a head and base together, so a repository that does not require up-to-date branches can otherwise merge a pin against an overlay it was not qualified with before the base-push sweep reevaluates it.
+
 Tool-owned defaults are neutral: cache roots `~/.cache/theseus/omp` and `~/.cache/theseus/local-review`, with `THESEUS_OMP_CACHE`, `THESEUS_OMP_DOWNLOAD_MIRROR`, `THESEUS_LOCAL_STATE` and `THESEUS_INSTALL_CACHE` overrides. A consumer that already holds an OMP cache or local findings and dispute state keeps them by pointing the variable at the existing directory (for example `THESEUS_LOCAL_STATE=~/.cache/<consumer>/local-review`); nothing is copied or deleted, and the persisted formats (`CACHE_SCHEMA`, the member-review schema string, finding identifiers, attempt and state files) are unchanged, so existing records keep working. A directory the consumer stops pointing at is simply no longer read.
 
 The gate hands off to `theseus gate` in a subprocess (`THESEUS_GATE_COMMAND`, shlex-split; required, there is no fallback to the running interpreter) and surfaces a failed subprocess as `GitHubError`, so the hosted workflow can run the gate from a separately verified install.
