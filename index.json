@@ -596,17 +596,12 @@
       "title": "Close the fail-open gaps in the read/write classifiers used for transient retries"
     },
     "theseus-release-0-3-10-20261222": {
-      "claim": {
-        "expires_at": "2026-12-23T16:08:24Z",
-        "generation": "711adb3a3c7b45128b3e166a69ca0afd",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [
         "omp-newest-qualified-20261220"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Release Theseus 0.3.10 with contract 2 omp qualification"
     },
     "theseus-release-review-record-check-20261113": {
