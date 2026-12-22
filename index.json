@@ -156,6 +156,13 @@
       "status": "done",
       "title": "Add a daily omp pin bump workflow to Theseus that opens an issue when a candidate goes red"
     },
+    "omp-pin-gate-live-base-20261222": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Compare omp pin evidence with the live base tip and require tracked fixtures"
+    },
     "omp-reusable-bump-and-watch-workflows-20261210": {
       "claim": null,
       "needs": [
