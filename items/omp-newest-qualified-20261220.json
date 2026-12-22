@@ -11,6 +11,7 @@
     "An evidence line that is quoted, edited, from another contract, head, pin or overlay, or made from untracked inputs does not clear the gate.",
     "#190 is merged with a SHIP on its exact head and green checks. Issue #162 records the cause and the build that qualifies."
   ],
+  "closing_note": "#190 merged with a SHIP on 3b872a7 and green checks; D5 and D7 were contested once and withdrawn. From a clean commit with a tracked pin, omp 19.8.9 passed 32 of 32 checks with the current and the Claude 5.6 overlay and printed result=releasable; 19.4.8 passed as the control on the previous head. Issue #162 records the cause.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n20 Dec: official stable build list macOS arm64 digests verified. 19.8.6 full check red (Linux hashes OK): Unknown model, 404. Same-home credentialed gateway first list empty; separate home lists all three Anthropic models. 19.8.4/3/2/1/0, 19.7.1/0, 19.6.1/0, 19.5.1/0, 19.4.11/10 each failed identical restart requirement. 19.4.9 excluded. 19.4.8 baseline passes live tests. No newer compatible release or publishable evidence; retain pins. #162.\n\n22 Dec 2026: retargeted from a general search to 19.8.9, build 20261222-022134-c6884ae. Evidence so far: with #190, 32 of 32 checks pass and the line reads releasable. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.",
   "decisions": [
     {
@@ -80,6 +81,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "b9d389e8f7bc425ba08305bcb2229762",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-22T16:08:21Z",
+      "client": "omp-coding-agent",
+      "generation": "5df04c13b0f34799b235c92a38256433",
+      "op": "finish",
+      "op_id": "ebe5e9a2091e424981fab86b541dbb7e",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
