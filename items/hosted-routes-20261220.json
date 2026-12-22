@@ -5,7 +5,7 @@
     "Merged with a SHIP. The first review afterwards names a 5.6 answering model, returns valid JSON and has full read coverage.",
     "The held Astra draft #188 is closed with a note."
   ],
-  "blocked_reason": "All available post-19.4.8 stable candidates fail clean-home restart. No approved replacement after evaluation. Reopen on qualified release and new owner-approved route.",
+  "blocked_reason": "Wait for the BenchBox hosted-routes-20261220 pilot to pass.",
   "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n20 Dec baseline: isolated gateway-only omp 19.4.8 with current shared overlay and review-theseus scoped credential; exclude Anthropic for resolver, @review at 200k selected gpt-6.2-sol:high. Exact nonce 82c6bb5617ce returned by openai-codex/gpt-6.2-sol, exit 0, stop. Additional review-ci @default gpt-6.2-sol:medium control 18637c945ad1 passed. Client receipts, not independent gateway logs or midrun failover. No route winner; no new grants. Qualification failed through 19.8.6; re-prove after pin changes.\n\n22 Dec 2026: retargeted from the Astra 6.3 evaluation, which stays held, to the approved Claude 5.6 chains. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.",
   "description": "Copy the approved overlay. External gate: the BenchBox hosted-routes-20261220 pilot passed. Stop on invalid review JSON, missed required reads or an unexpected answering model. Rollback: restore the 5.5 overlay and keep the pin; 19.8.9 serves both.",
   "sessions": [
@@ -39,6 +39,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "03b54d46c1a444e8a72aa7963153736e",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-22T15:22:09Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "276436f9583240848a0b9b694c7fc30f",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
