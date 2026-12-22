@@ -133,7 +133,7 @@
       "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "blocked",
+      "status": "open",
       "title": "Qualify omp 19.8.9 for hosted reviews: land the first-inventory gate (#190)"
     },
     "omp-pin-bump-workflow-20261205": {
