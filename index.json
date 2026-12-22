@@ -647,17 +647,12 @@
       "title": "Observe a live suggestion block on a Theseus pull request and its follow-up review"
     },
     "theseus-self-lock-0-3-10-20261222": {
-      "claim": {
-        "expires_at": "2026-12-23T17:33:14Z",
-        "generation": "52e0e6da1cf44e0b8ba205d5d662cb02",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [
         "theseus-release-0-3-10-20261222"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Move Theseus's own reviewer lock from 0.3.1 to 0.3.10"
     },
     "theseus-self-lock-update-028-20261205": {
