@@ -1,0 +1,23 @@
+{
+  "acceptance": [
+    "Version PR merged with a SHIP; the full suite passes from a clean checkout of the merge commit.",
+    "Annotated tag v0.3.10 is on that commit; wheel, retained wheel, sdist and SHA256SUMS are attached.",
+    "Both wheel URLs download and hash to the recorded value.",
+    "Source and delta hashes for 0.3.8, 0.3.9 and 0.3.1 to 0.3.10 are computed with a method that reproduces the recorded 0.3.9 hash."
+  ],
+  "context": "Plan: replace Opus 5.5 and Sonnet 5.5 with 5.6 in every chain, and pin hosted reviews to omp 19.8.9 or later in Theseus, BenchBox, benchbox-datagen and benchbox-sqlglot. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.",
+  "description": "Consumers can pin omp 19.8.9 only after adopting a release whose gate reads contract 2 evidence. Follow RELEASING.md. Decision gate: release only from a merged commit whose range since 0.3.9 is fully gated. Do not include #189.",
+  "links": [
+    "https://github.com/joeharris76/theseus/blob/main/RELEASING.md"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-22T15:21:55Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "754d9739ad3f43c08a1e37856a772413",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    }
+  ]
+}
