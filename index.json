@@ -623,6 +623,15 @@
       "status": "open",
       "title": "Observe a live suggestion block on a Theseus pull request and its follow-up review"
     },
+    "theseus-self-lock-0-3-10-20261222": {
+      "claim": null,
+      "needs": [
+        "theseus-release-0-3-10-20261222"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Move Theseus's own reviewer lock from 0.3.1 to 0.3.10"
+    },
     "theseus-self-lock-update-028-20261205": {
       "claim": null,
       "needs": [],
