@@ -1,0 +1,18 @@
+{
+  "acceptance": [
+    "All four consumers confirmed to declare no data line on their default branch before removal.",
+    "data kind, omission path and their tests removed; policy load still refuses unknown kinds; validated_additions behaviour unchanged.",
+    "A model-declared incomplete review no longer reports that changed hunks were not read."
+  ],
+  "description": "After benchbox-datagen PR #112 no consumer declares a data line. Remove the data kind and its payload-omission path, the matching reader code in BenchBox _project/scripts/inert_paths.py, and give a model-declared incomplete review its own status text instead of unread-hunks (unavailable.py INCOMPLETE). Keep validated_additions. Do not cut a release for this: include it in the next release made for another reason, after PR #189 and v0.3.10. Owner decision 22 Dec 2026.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-22T18:00:33Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "a5859a7217724793a8112fbbd4632d95",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    }
+  ]
+}
