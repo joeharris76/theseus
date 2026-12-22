@@ -159,10 +159,22 @@ def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkey
 
 
 def test_bump_evidence_comes_only_from_the_consumers_attesters():
-    line = f"Omp candidate check: version=1.2.3 platform=darwin-arm64 sha256={'1' * 64} pin={'2' * 64} head={HEAD} result=releasable"
-    comment = {"login": "beta-owner", "user_type": "User", "body": line, "created_at": "t", "updated_at": "t"}
-    assert omp_bump_gate.owner_evidence([comment], "1.2.3", "1" * 64, "2" * 64, HEAD, frozenset({"beta-owner"}))
-    assert not omp_bump_gate.owner_evidence([comment], "1.2.3", "1" * 64, "2" * 64, HEAD, frozenset({"joeharris76"}))
+    line = (
+        f"Omp candidate check: contract=2 version=1.2.3 platform=darwin-arm64 "
+        f"sha256={'1' * 64} pin={'2' * 64} overlay={'3' * 64} head={HEAD} result=releasable"
+    )
+    stamp = "2026-11-01T11:00:00Z"
+    comment = {
+        "login": "beta-owner",
+        "user_type": "User",
+        "body": line,
+        "created_at": stamp,
+        "updated_at": stamp,
+        "node_id": "n1",
+    }
+    args = ([comment], "1.2.3", "1" * 64, "2" * 64, "3" * 64, HEAD)
+    assert omp_bump_gate.owner_evidence(*args, frozenset({"beta-owner"}), lambda _node: True)
+    assert not omp_bump_gate.owner_evidence(*args, frozenset({"joeharris76"}), lambda _node: True)
 
 
 def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
@@ -177,7 +189,9 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
         HEAD,
         policy_path="config/review.yml",
         fixture_prefix="fixtures/omp/",
+        read_overlay=lambda: "",
         attesters=frozenset({"beta-owner"}),
+        unedited=lambda _node: True,
     )
     assert any("docs/unrelated.md" in reason for reason in reasons)
     assert not any("fixtures/omp/a.jsonl" in reason for reason in reasons)
@@ -190,7 +204,9 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
             HEAD,
             policy_path="config/review.yml",
             fixture_prefix=None,
+            read_overlay=lambda: "",
             attesters=frozenset(),
+            unedited=lambda _node: True,
         )
         == []
     )

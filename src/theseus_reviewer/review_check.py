@@ -457,7 +457,7 @@ def path_matcher(
 _REVIEW_EDIT_QUERY = """
 query($id: ID!) {
   node(id: $id) {
-    ... on PullRequestReview {
+    ... on Comment {
       lastEditedAt
       includesCreatedEdit
     }
@@ -488,7 +488,7 @@ def fetch_review_edit(token: str, node_id: str) -> tuple[str | None, bool]:
         raise CheckError(f"GitHub GraphQL returned errors: {payload['errors']}")
     node = payload.get("data", {}).get("node")
     if not isinstance(node, dict) or "lastEditedAt" not in node or "includesCreatedEdit" not in node:
-        raise CheckError(f"GitHub GraphQL returned no PullRequestReview node for {node_id}")
+        raise CheckError(f"GitHub GraphQL returned no Comment node for {node_id}")
     return node.get("lastEditedAt"), bool(node.get("includesCreatedEdit"))
 
 
@@ -532,7 +532,7 @@ def fetch_statuses(token: str, repo: str, head_sha: str) -> list[dict[str, Any]]
 
 
 def fetch_text(token: str, repo: str, path: str, ref: str) -> str:
-    url = f"{API_ROOT}/repos/{repo}/contents/{path}?ref={urllib.parse.quote(ref, safe='')}"
+    url = f"{API_ROOT}/repos/{repo}/contents/{urllib.parse.quote(path)}?ref={urllib.parse.quote(ref, safe='')}"
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github.raw",
@@ -593,8 +593,24 @@ def fetch_bump_refusals(
     if policy_path not in files and complete:
         return []
     head_repo = ((pull["head"].get("repo") or {}).get("full_name")) or repo
+    base_ref = pull["base"].get("sha") or pull["base"]["ref"]
+
+    def read_overlay() -> str:
+        omp_config = omp_bump_gate.overlay_path(base_text)
+        overlay = fetch_text(token, head_repo, omp_config, pull["head"]["sha"])
+        if overlay != fetch_text(token, repo, omp_config, base_ref):
+            raise omp_bump_gate.BumpEvidenceError("the reviewer overlay differs from base; rebase and requalify")
+        return overlay
+
+    def unedited(node_id: str) -> bool:
+        try:
+            last_edited_at, includes_created_edit = fetch_review_edit(token, node_id)
+        except CheckError:
+            return False
+        return last_edited_at is None and not includes_created_edit
+
     try:
-        base_text = fetch_text(token, repo, policy_path, pull["base"]["ref"])
+        base_text = fetch_text(token, repo, policy_path, base_ref)
         head_text = fetch_text(token, head_repo, policy_path, pull["head"]["sha"])
         return omp_bump_gate.refusals(
             [*files, policy_path],
@@ -604,7 +620,9 @@ def fetch_bump_refusals(
             pull["head"]["sha"],
             policy_path=policy_path,
             fixture_prefix=fixture_prefix,
+            read_overlay=read_overlay,
             attesters=attesters,
+            unedited=unedited,
             complete=complete,
         )
     except omp_bump_gate.BumpEvidenceError as exc:
@@ -713,6 +731,7 @@ def fetch_comments(token: str, repo: str, pr: int) -> list[dict[str, Any]]:
             "body": item.get("body"),
             "created_at": item["created_at"],
             "updated_at": item.get("updated_at"),
+            "node_id": item.get("node_id"),
         }
         for item in _paginate(token, f"/repos/{repo}/issues/{pr}/comments")
     ]

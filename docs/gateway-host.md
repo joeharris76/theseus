@@ -42,6 +42,10 @@ The first stage is consumer-owned and uses the trusted lock, as in [bootstrap.md
 - Client identity: `review-ci` from `client.token` plus `review-<name>` for each `<name>-client.token`, the `tokenSha256` of each token, the model list from the omp config and the pinned accounts. The same inputs produce byte-identical `clients.json`. Client names changed in 0.2.0 (see "Migrating from 0.1.x" in [hosted-workflows.md](hosted-workflows.md)); register the new names with the gateway.
 - The gateway secret names are `REVIEW_GATEWAY_URL` and `REVIEW_GATEWAY_TOKEN` (renamed in 0.2.0; see "Migrating from 0.1.x" in [hosted-workflows.md](hosted-workflows.md)).
 
+## Catalog before serving
+
+On every start, before `auth-gateway serve`, the host runs `omp models ls --json --no-extensions` in the gateway's own home directory and environment, the same ones the served requests use. If that command fails, the host refuses to serve. A consumer must install this launcher before it pins an omp build qualified under contract 2: qualification requires the first authenticated `/v1/models` request after a restart to succeed, and a host that skips the command can pass it only until the first cold start (see [Consumer policy](consumer-policy.md)).
+
 ## Not done here
 
 Nothing in this repository starts or restarts a host, regenerates the shared `clients.json`, restarts an agent or contacts a live gateway. The host script's own switch to the installed commands is part of the consumer cutover; until then the BenchBox script keeps its embedded call sites.

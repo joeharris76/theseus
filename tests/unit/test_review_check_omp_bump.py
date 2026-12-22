@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 import pytest
@@ -16,25 +17,29 @@ pytestmark = [pytest.mark.unit, pytest.mark.fast]
 HEAD = "a" * 40
 POLICY_PATH = ".github/review.yml"
 POLICY = (
-    "retry: 1\nomp:\n  version: {version}\n  builds:\n    darwin-arm64:\n      url: https://b.example/mac\n"
+    "retry: 1\nconsumer:\n  omp_config: .github/review-omp-config.yml\nomp:\n  version: {version}\n  builds:\n    darwin-arm64:\n      url: https://b.example/mac\n"
     "      sha256: {mac}\n    linux-x64:\n      url: https://b.example/linux\n      sha256: {linux}\n"
 )
 OLD = POLICY.format(version="18.12.1", mac="a1" * 32, linux="b2" * 32)
 NEW = POLICY.format(version="18.13.2", mac="c3" * 32, linux="d4" * 32)
 NEW_DIGEST = omp_pin.pin_digest(omp_pin.pin_from_text(NEW))
+OVERLAY = "models: {}\n"
+OVERLAY_DIGEST = hashlib.sha256(OVERLAY.encode()).hexdigest()
 
 
 def _evidence(
     version: str = "18.13.2", sha: str = "c3" * 32, pin: str = NEW_DIGEST, head: str = HEAD, **fields: Any
 ) -> dict[str, Any]:
     line = (
-        f"Omp candidate check: version={version} platform=darwin-arm64 sha256={sha} pin={pin} head={head} "
+        f"Omp candidate check: contract=2 version={version} platform=darwin-arm64 sha256={sha} pin={pin} "
+        f"overlay={OVERLAY_DIGEST} head={head} "
         "result=releasable"
     )
     return {
         "login": "joeharris76",
         "user_type": "User",
-        "body": f"from the Mac\n{line}\n",
+        "body": f"{line}\n",
+        "node_id": "IC_1",
         "created_at": "2026-10-27T20:00:00Z",
         "updated_at": "2026-10-27T20:00:00Z",
         **fields,
@@ -48,7 +53,16 @@ def _pull(changed: int = 1) -> dict[str, Any]:
 @pytest.fixture
 def texts(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     served = {"develop": OLD, HEAD: NEW}
-    monkeypatch.setattr(check, "fetch_text", lambda _token, _repo, _path, ref: served[ref])
+    monkeypatch.setattr(check, "fetch_review_edit", lambda _token, _node: (None, False))
+
+    def fetch(_token, _repo, path, ref):
+        if path == POLICY_PATH:
+            return served[ref]
+        assert path == ".github/review-omp-config.yml"
+        assert ref in served
+        return served.get(f"overlay:{ref}", OVERLAY)
+
+    monkeypatch.setattr(check, "fetch_text", fetch)
     return served
 
 
@@ -90,12 +104,23 @@ def test_a_pin_bump_with_no_owner_evidence_is_held(texts: dict[str, str]) -> Non
     "comment",
     [
         _evidence(pin="9" * 64),
+        _evidence(body=_evidence()["body"].replace(OVERLAY_DIGEST, "0" * 64)),
+        _evidence(updated_at=None),
+        _evidence(created_at=None, updated_at=None),
+        _evidence(created_at="invalid", updated_at="invalid"),
+        _evidence(body=_evidence()["body"].replace("contract=2 ", "")),
+        _evidence(body=_evidence()["body"].replace("contract=2", "contract=1")),
         _evidence(version="18.13.1"),
         _evidence(head="b" * 40),
         _evidence(sha="e9" * 32),
         _evidence(updated_at="2026-10-27T21:00:00Z"),
         _evidence(login="someone-else"),
         _evidence(user_type="Bot"),
+        _evidence(body="> " + _evidence()["body"]),
+        _evidence(body="```\n" + _evidence()["body"] + "```\n"),
+        _evidence(body="Not approved.\n" + _evidence()["body"]),
+        _evidence(body=_evidence()["body"] + "and some prose"),
+        _evidence(node_id=None),
     ],
 )
 def test_evidence_that_is_wrong_edited_or_not_the_owners_does_not_release_the_bump(
@@ -103,6 +128,62 @@ def test_evidence_that_is_wrong_edited_or_not_the_owners_does_not_release_the_bu
 ) -> None:
     status, message = _gate([comment])
     assert status == check.WAITING and "has no owner evidence" in message
+
+
+def test_evidence_with_surrounding_whitespace_or_crlf_still_counts(texts: dict[str, str]) -> None:
+    status, _ = _gate([_evidence(body="\r\n  " + _evidence()["body"].strip() + "  \r\n")])
+    assert status == check.OUTSTANDING
+
+
+def test_a_comment_edited_within_its_creation_second_does_not_release_the_bump(
+    texts: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for state in (("2026-10-27T20:00:00Z", False), (None, True)):
+        monkeypatch.setattr(check, "fetch_review_edit", lambda _token, _node, state=state: state)
+        status, message = _gate([_evidence()])
+        assert status == check.WAITING and "has no owner evidence" in message
+
+
+def test_a_failed_edit_lookup_fails_closed_and_only_matching_comments_are_looked_up(
+    texts: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked_up: list[str] = []
+
+    def broken(_token: str, node_id: str) -> tuple[str | None, bool]:
+        looked_up.append(node_id)
+        raise check.CheckError("HTTP 502")
+
+    monkeypatch.setattr(check, "fetch_review_edit", broken)
+    other = _evidence(version="18.13.1", node_id="IC_other")
+    status, message = _gate([other, _evidence(login="someone-else", node_id="IC_x"), _evidence()])
+    assert status == check.WAITING and "has no owner evidence" in message
+    assert looked_up == ["IC_1"]
+
+
+def test_the_overlay_path_comes_from_the_base_policy_not_the_head_or_the_checkout(
+    texts: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    moved = "other/overlay.yml"
+    texts[HEAD] = NEW.replace(".github/review-omp-config.yml", moved)
+    read: list[str] = []
+    original = check.fetch_text
+
+    def fetch(token, repo, path, ref):
+        if path != POLICY_PATH:
+            read.append(path)
+            if path == moved:
+                raise AssertionError("the head's path must not be read")
+        return original(token, repo, path, ref)
+
+    monkeypatch.setattr(check, "fetch_text", fetch)
+    assert "changes other" in " ".join(_refusals([_evidence()], [POLICY_PATH]))
+    assert set(read) <= {".github/review-omp-config.yml"}
+
+
+def test_a_base_policy_without_a_valid_overlay_path_refuses_the_bump(texts: dict[str, str]) -> None:
+    for bad in ("consumer:\n  omp_config: ../x.yml\n", "consumer: {}\n", ""):
+        texts["develop"] = OLD.replace("consumer:\n  omp_config: .github/review-omp-config.yml\n", bad)
+        assert "names no valid consumer omp_config" in " ".join(_refusals([_evidence()], [POLICY_PATH]))
 
 
 def test_matching_unedited_owner_evidence_releases_the_bump(texts: dict[str, str]) -> None:
@@ -147,6 +228,15 @@ def test_evidence_for_an_earlier_head_does_not_survive_a_later_push(texts: dict[
     texts[later] = NEW
     reasons = _refusals([_evidence()], [POLICY_PATH], pull)
     assert len(reasons) == 1 and "has no owner evidence" in reasons[0] and later[:9] in reasons[0]
+
+
+def test_a_base_overlay_change_invalidates_old_head_evidence(texts: dict[str, str]) -> None:
+    base = "d" * 40
+    texts[base] = OLD
+    texts[f"overlay:{base}"] = "models: {new: true}"
+    pull = {**_pull(), "base": {"ref": "develop", "sha": base}}
+    reasons = _refusals([_evidence()], [POLICY_PATH], pull)
+    assert "rebase and requalify" in " ".join(reasons)
 
 
 def test_an_unreadable_policy_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

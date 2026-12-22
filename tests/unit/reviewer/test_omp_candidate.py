@@ -45,6 +45,7 @@ CONFIG_TEXT = OMP_CONFIG.read_text(encoding="utf-8")
 CONFIG = yaml.safe_load(CONFIG_TEXT)
 STATIC = json.loads((FIXTURES / "static_outputs.json").read_text(encoding="utf-8"))
 VERSION = "18.12.1"
+PRIMARY = "anthropic/claude-sonnet-5-5"
 OTHER = "unlisted-host-platform"
 SCRIPT = (
     "#!{python}\n"
@@ -150,10 +151,11 @@ def _good_runs() -> dict[str, ClientRun]:
             "review",
             _read("chain_review.jsonl"),
             upstream=tuple(_request() for _ in range(5)),
+            model_chain=(PRIMARY,),
             served={
                 "no-credentials": (),
-                "credentialed": (candidate_checks.QUOTA_PRIMARY,),
-                "disabled-control": (candidate_checks.QUOTA_PRIMARY,),
+                "credentialed": (PRIMARY,),
+                "disabled-control": (PRIMARY,),
                 "disabled-provider": (),
             },
         ),
@@ -189,7 +191,7 @@ def _good_runs() -> dict[str, ClientRun]:
             "",
             upstream=({"path": "/v1/messages", "body": {"model": "claude-opus-5-5"}},),
             chosen_model="anthropic/claude-opus-5-5",
-            model_chain=(candidate_checks.QUOTA_PRIMARY,),
+            model_chain=(PRIMARY,),
         ),
         **_probe_runs(),
     }
@@ -1216,15 +1218,43 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "    print('stub-broker-token')\n"
         "elif args[:2] == ['auth-broker', 'migrate']:\n"
         "    (Path.cwd().parent / 'credentialed').touch()\n"
+        "elif args == ['models', 'ls', '--json', '--no-extensions']:\n"
+        "    if mode == 'prime-fails': sys.exit(2)\n"
+        "    if (Path.cwd() == Path.home() and (Path.cwd() / 'empty-snapshot').exists()\n"
+        "            and (Path.cwd().parent / 'credentialed').exists()):\n"
+        "        (Path.home() / 'primed').write_text(os.environ['ANTHROPIC_BASE_URL'])\n"
+        "    print('{}')\n"
         "elif len(args) >= 4 and args[1] == 'serve' and args[2] == '--bind':\n"
         "    host, port = args[3].rsplit(':', 1)\n"
+        "    health_checked = Path.home() / 'health-checked'\n"
         "    class Handler(BaseHTTPRequestHandler):\n"
         "        def do_GET(self):\n"
+        "            if self.path == '/v1/models':\n"
+        "                token = (Path.cwd().parent / 'client-token').read_text()\n"
+        "                if self.headers.get('Authorization') != 'Bearer ' + token:\n"
+        "                    self.send_error(401)\n"
+        "                    return\n"
         "            models = []\n"
         "            disabled = Path.home() / '.omp/agent/config.yml'\n"
         "            credentialed = (Path.cwd().parent / 'credentialed').exists()\n"
         "            hidden = disabled.exists() and '- anthropic' in disabled.read_text()\n"
-        "            if credentialed and (not hidden or mode == 'ignores-disabled'):\n"
+        "            if args[0] == 'auth-gateway' and Path.cwd().name == 'gateway':\n"
+        "                snapshot = Path.home() / 'empty-snapshot'\n"
+        "                primed = Path.home() / 'primed'\n"
+        "                if not credentialed:\n"
+        "                    snapshot.touch()\n"
+        "                elif primed.exists() and primed.read_text() == os.environ['ANTHROPIC_BASE_URL']:\n"
+        "                    clients = json.loads(Path(args[4].split('=', 1)[1]).read_text())\n"
+        "                    models = [model for model in next(iter(clients.values()))['models']\n"
+        "                              if model.startswith('anthropic/')]\n"
+        "                    if mode == 'missing-model': models.pop()\n"
+        "                    if mode == 'extra-model': models.append('anthropic/not-in-config')\n"
+        "                    if self.path == '/healthz': health_checked.touch()\n"
+        "                    if mode == 'stale-first' and not health_checked.exists(): models = []\n"
+        "                    if mode == 'stale-once' and self.path == '/v1/models' and snapshot.exists():\n"
+        "                        snapshot.unlink()\n"
+        "                        models = []\n"
+        "            elif credentialed and (not hidden or mode == 'ignores-disabled'):\n"
         "                models = ['anthropic/claude-sonnet-5-5']\n"
         "            if mode == 'config-loses-credentials' and disabled.exists():\n"
         "                models = []\n"
@@ -1234,7 +1264,12 @@ def _served_binary(tmp_path: Path, mode: str = "", listing: Any = None) -> Path:
         "            if mode == 'malformed-disabled' and hidden:\n"
         "                data = listing\n"
         "            body = json.dumps(data).encode()\n"
-        "            self.send_response(200)\n"
+        "            first = credentialed and not hidden and self.path == '/v1/models'\n"
+        "            if first and mode == 'redirect':\n"
+        "                self.send_response(302)\n"
+        "                self.send_header('Location', '/redirected')\n"
+        "            else:\n"
+        "                self.send_response(202 if first and mode == 'accepted' else 200)\n"
         "            self.end_headers()\n"
         "            self.wfile.write(body)\n"
         "        def log_message(self, *_): pass\n"
@@ -1257,10 +1292,39 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
         assert clients[cli.GATEWAY_CLIENT]["models"]
         assert chain.served == {
             "no-credentials": (),
-            "credentialed": (candidate_checks.QUOTA_PRIMARY,),
-            "disabled-control": (candidate_checks.QUOTA_PRIMARY,),
+            "credentialed": (
+                "anthropic/claude-fable-5-1",
+                "anthropic/claude-opus-5-5",
+                PRIMARY,
+            ),
+            "disabled-control": (PRIMARY,),
             "disabled-provider": (),
         }
+
+
+@pytest.mark.parametrize("mode", ["missing-model", "extra-model", "stale-first", "stale-once"])
+def test_first_credentialed_listing_must_match_the_configured_models(tmp_path: Path, mode: str) -> None:
+    binary = _served_binary(tmp_path, mode)
+    with pytest.raises(RuntimeError, match="first model listing does not match"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("qualification continued with the wrong first model listing")
+
+
+@pytest.mark.parametrize(("mode", "status"), [("redirect", 302), ("accepted", 202)])
+def test_first_listing_requires_a_direct_200(tmp_path: Path, mode: str, status: int) -> None:
+    binary = _served_binary(tmp_path, mode)
+    with pytest.raises(RuntimeError, match=f"model listing returned HTTP {status}"):
+        with candidate_chain.loopback_chain(binary, tmp_path / "chain", CONFIG_TEXT):
+            pytest.fail("qualification accepted a non-200 first response")
+
+
+def test_gateway_does_not_restart_when_catalog_priming_fails(tmp_path: Path) -> None:
+    binary = _served_binary(tmp_path, "prime-fails")
+    workdir = tmp_path / "chain"
+    with pytest.raises(RuntimeError, match="models ls exited with code 2"):
+        with candidate_chain.loopback_chain(binary, workdir, CONFIG_TEXT):
+            pytest.fail("qualification continued after catalog priming failed")
+    assert not (workdir / "gateway.log").exists()
 
 
 @pytest.mark.parametrize("mode", ["config-loses-credentials", "ignores-disabled"])
@@ -1335,15 +1399,15 @@ def test_the_prompt_transport_check_is_red_when_the_prompt_does_not_arrive_on_st
             "control",
         ),
         (
-            {"no-credentials": (), "credentialed": (candidate_checks.QUOTA_PRIMARY,)},
+            {"no-credentials": (), "credentialed": (PRIMARY,)},
             "live-served-disabled-provider",
             "not observed",
         ),
         (
             {
                 "no-credentials": (),
-                "credentialed": (candidate_checks.QUOTA_PRIMARY,),
-                "disabled-provider": (candidate_checks.QUOTA_PRIMARY,),
+                "credentialed": (PRIMARY,),
+                "disabled-provider": (PRIMARY,),
             },
             "live-served-disabled-provider",
             "despite disabledProviders",
@@ -1365,7 +1429,7 @@ def test_served_contracts_fail_closed_on_missing_controls_or_leaked_models(serve
         {"timed_out": True},
         {"survivors": (123,)},
         {"chosen_model": ""},
-        {"chosen_model": candidate_checks.QUOTA_PRIMARY},
+        {"chosen_model": PRIMARY},
     ],
 )
 def test_rewritten_role_contract_requires_the_chosen_model_at_the_upstream(fields) -> None:
@@ -1377,7 +1441,7 @@ def test_quota_walk_follows_the_configured_next_candidate_instead_of_a_fixed_pro
     run = _good_runs()["quota-walk"]
     chosen = "google-antigravity/claude-sonnet-5-5"
     stdout = run.stdout.replace("openai-codex", "google-antigravity").replace("gpt-6.1-sol", "claude-sonnet-5-5")
-    changed = replace(run, stdout=stdout, model_chain=(candidate_checks.QUOTA_PRIMARY, chosen))
+    changed = replace(run, stdout=stdout, model_chain=(PRIMARY, chosen))
     assert candidate_checks.quota_checks(changed, _good_runs()["quota-terminal"])[0].ok
     assert not candidate_checks.quota_checks(replace(changed, stdout=run.stdout), _good_runs()["quota-terminal"])[0].ok
 
@@ -1392,4 +1456,23 @@ def test_quota_walk_rejects_skipping_the_next_configured_candidate() -> None:
     run = _good_runs()["quota-walk"]
     first_walk = run.stdout.replace("openai-codex", "google-antigravity").replace("gpt-6.1-sol", "claude-sonnet-5-5")
     stdout = first_walk + run.stdout
-    assert candidate_checks.walk_failures(stdout, first=candidate_checks.QUOTA_PRIMARY, then=run.model_chain[1])
+    assert candidate_checks.walk_failures(stdout, first=PRIMARY, then=run.model_chain[1])
+
+
+def test_a_review_overlay_whose_default_role_names_another_model_qualifies_on_that_model() -> None:
+    other = "anthropic/claude-sonnet-5-6"
+    review = _good_runs()["review"]
+    upstream = tuple({**item, "body": {**item["body"], "model": "claude-sonnet-5-6"}} for item in review.upstream)
+    served = {"no-credentials": (), "credentialed": (other,), "disabled-control": (other,), "disabled-provider": ()}
+    moved = replace(review, upstream=upstream, model_chain=(other,), served=served)
+    failed = _failed([*candidate_checks.review_checks(moved), *candidate_checks.served_checks(moved)])
+    assert "live-gateway-route" not in failed
+    assert "live-served-disabled-provider" not in failed
+    assert "live-gateway-route" in _failed(candidate_checks.review_checks(replace(moved, model_chain=(PRIMARY,))))
+
+
+def test_a_review_run_with_no_resolved_role_model_fails_the_route_and_served_checks() -> None:
+    bare = replace(_good_runs()["review"], model_chain=())
+    failed = _failed([*candidate_checks.review_checks(bare), *candidate_checks.served_checks(bare)])
+    assert "names no model" in " ".join(failed["live-gateway-route"])
+    assert "names no model" in " ".join(failed["live-served-disabled-provider"])

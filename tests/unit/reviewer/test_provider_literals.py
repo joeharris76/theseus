@@ -21,8 +21,7 @@ KNOWN_OMP_PROVIDERS = frozenset(
     {"anthropic", "openai-codex", "google-antigravity", "muse-code", "xai", "github-copilot", "zeta-ai"}
 )
 ALLOWED = {
-    ("candidate_checks.py", "anthropic/"),
-    ("candidate_checks.py", "anthropic/{}"),
+    ("candidate_checks.py", "anthropic"),
 }
 
 

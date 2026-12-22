@@ -46,9 +46,7 @@ EXPECTED_SESSION_VERSION = 3
 COMMAND_SECONDS = 60
 ROSTER = frozenset(commands.OMP_READ_TOOLS.split(","))
 UPSTREAM_PATH = "/v1/messages"
-UPSTREAM_MODEL = "claude-sonnet-5-5"
-QUOTA_PRIMARY = f"anthropic/{UPSTREAM_MODEL}"
-QUOTA_PROVIDER = QUOTA_PRIMARY.partition("/")[0]
+QUOTA_PROVIDER = "anthropic"
 REVIEW_REQUESTS = 5
 ARGV_PROMPT_LIMIT = 128 * 1024
 ELISION_FOOTER = "elided; re-read needed ranges"
@@ -481,7 +479,13 @@ def _run_failures(run: ClientRun, *, succeeds: bool) -> list[str]:
     return failures
 
 
+def primary_model(run: ClientRun) -> str:
+    """The first candidate the run's reviewer role resolves to, as the gateway names it (provider/model)."""
+    return providers.strip_effort(run.model_chain[0]) if run.model_chain else ""
+
+
 def review_checks(run: ClientRun) -> list[Check]:
+    primary = primary_model(run)
     traced = evidence.trace("omp", run.stdout)
     requests = run.upstream
     roster = [
@@ -492,7 +496,7 @@ def review_checks(run: ClientRun) -> list[Check]:
     served = [
         item
         for item in requests
-        if item.get("path") != UPSTREAM_PATH or item.get("body", {}).get("model") != UPSTREAM_MODEL
+        if item.get("path") != UPSTREAM_PATH or item.get("body", {}).get("model") != primary.partition("/")[2]
     ]
     unread = [read for read in traced.reads if read.startswith("http")]
     overlay = []
@@ -518,7 +522,12 @@ def review_checks(run: ClientRun) -> list[Check]:
             "live-gateway-route",
             (4, 5, 12),
             [f"request reached {item.get('path')} for model {item.get('body', {}).get('model')}" for item in served]
-            + ([] if requests else ["no request reached the stub upstream through the gateway"]),
+            + ([] if requests else ["no request reached the stub upstream through the gateway"])
+            + (
+                []
+                if primary
+                else ["the configured reviewer role names no model, so the served model cannot be checked"]
+            ),
         ),
         _check("live-overlay-behaviour", (3, 7), overlay),
         _check(
@@ -685,11 +694,13 @@ def served_checks(run: ClientRun) -> list[Check]:
     elif served["no-credentials"]:
         empty.append(f"the gateway serves models without credentials: {list(served['no-credentials'])}")
     disabled = []
-    credentialed = served.get("credentialed", ())
-    if QUOTA_PRIMARY not in credentialed:
-        disabled.append(f"the credentialed control does not serve {QUOTA_PRIMARY}")
-    if QUOTA_PRIMARY not in served.get("disabled-control", ()):
-        disabled.append(f"the equivalent disabled-provider control does not serve {QUOTA_PRIMARY}")
+    primary = primary_model(run)
+    if not primary:
+        disabled.append("the configured reviewer role names no model, so the served controls cannot be checked")
+    elif primary not in served.get("credentialed", ()):
+        disabled.append(f"the credentialed control does not serve {primary}")
+    if primary and primary not in served.get("disabled-control", ()):
+        disabled.append(f"the equivalent disabled-provider control does not serve {primary}")
     if "disabled-provider" not in served:
         disabled.append("the disabled-provider served set was not observed")
     elif served["disabled-provider"]:
