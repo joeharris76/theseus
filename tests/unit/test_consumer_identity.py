@@ -164,7 +164,14 @@ def test_bump_evidence_comes_only_from_the_consumers_attesters():
         f"sha256={'1' * 64} pin={'2' * 64} overlay={'3' * 64} head={HEAD} result=releasable"
     )
     stamp = "2026-11-01T11:00:00Z"
-    comment = {"login": "beta-owner", "user_type": "User", "body": line, "created_at": stamp, "updated_at": stamp}
+    comment = {
+        "login": "beta-owner",
+        "user_type": "User",
+        "body": line,
+        "created_at": stamp,
+        "updated_at": stamp,
+        "node_id": "n1",
+    }
     args = ([comment], "1.2.3", "1" * 64, "2" * 64, "3" * 64, HEAD)
     assert omp_bump_gate.owner_evidence(*args, frozenset({"beta-owner"}), lambda _node: True)
     assert not omp_bump_gate.owner_evidence(*args, frozenset({"joeharris76"}), lambda _node: True)

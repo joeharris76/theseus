@@ -522,7 +522,12 @@ def review_checks(run: ClientRun) -> list[Check]:
             "live-gateway-route",
             (4, 5, 12),
             [f"request reached {item.get('path')} for model {item.get('body', {}).get('model')}" for item in served]
-            + ([] if requests else ["no request reached the stub upstream through the gateway"]),
+            + ([] if requests else ["no request reached the stub upstream through the gateway"])
+            + (
+                []
+                if primary
+                else ["the configured reviewer role names no model, so the served model cannot be checked"]
+            ),
         ),
         _check("live-overlay-behaviour", (3, 7), overlay),
         _check(

@@ -536,7 +536,14 @@ def test_fetch_comments_maps_author_type_and_edit_time(monkeypatch: pytest.Monke
     }
     monkeypatch.setattr(review_check, "_paginate", lambda _token, _path: [item])
     assert review_check.fetch_comments("t", "o/r", 1) == [
-        {"login": "joeharris76", "user_type": "User", "body": "x", "created_at": AFTER_HEAD, "updated_at": AFTER_HEAD}
+        {
+            "login": "joeharris76",
+            "user_type": "User",
+            "body": "x",
+            "created_at": AFTER_HEAD,
+            "updated_at": AFTER_HEAD,
+            "node_id": None,
+        }
     ]
 
 
