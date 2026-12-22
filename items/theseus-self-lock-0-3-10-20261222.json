@@ -4,7 +4,7 @@
     "The policy loads under 0.3.10 and the first review and gate after the merge run on it.",
     "Rollback: revert the lock PR through review."
   ],
-  "context": "Plan: replace Opus 5.5 and Sonnet 5.5 with 5.6 in every chain, and pin hosted reviews to omp 19.8.9 or later in Theseus, BenchBox, benchbox-datagen and benchbox-sqlglot. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.",
+  "context": "Plan: replace Opus 5.5 and Sonnet 5.5 with 5.6 in every chain, and pin hosted reviews to omp 19.8.9 or later in Theseus, BenchBox, benchbox-datagen and benchbox-sqlglot. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.\n\n22 Dec 2026: PR #191, head d81848eb. The 0.3.1 provenance check allows a direct jump, so no intermediate releases are needed. Merge waits for the independent exact-head review that CONTRIBUTING.md requires.",
   "description": "Theseus's own gate runs 0.3.1 and cannot read contract 2 evidence, so its omp pin cannot clear until this lands. Decision gate: check the lock range rules for a direct jump first; step through intermediate releases only if a gate requires it.",
   "sessions": [
     {
@@ -22,6 +22,14 @@
       "generation": "52e0e6da1cf44e0b8ba205d5d662cb02",
       "op": "take",
       "op_id": "0c0b9c1994f744f8849954d8b96b97fd",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-22T17:33:22Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "939e2413958e4d678f762d1ed3449fc3",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
