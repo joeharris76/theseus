@@ -139,10 +139,15 @@
       "title": "Record the model that actually ran when omp switches to a fallback model during a review"
     },
     "omp-newest-qualified-20261220": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-23T15:26:21Z",
+        "generation": "5df04c13b0f34799b235c92a38256433",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Qualify omp 19.8.9 for hosted reviews: land the first-inventory gate (#190)"
     },
     "omp-pin-bump-workflow-20261205": {
