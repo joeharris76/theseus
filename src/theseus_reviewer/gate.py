@@ -231,7 +231,6 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             comments,
             policy_path=config.policy_path,
             fixture_prefix=config.consumer.omp_fixture_prefix,
-            omp_config=config.consumer.omp_config,
             attesters=config.binding.attesters,
         )
         from . import promotion

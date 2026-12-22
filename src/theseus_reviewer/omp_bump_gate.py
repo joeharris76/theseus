@@ -5,15 +5,15 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from . import github, omp_pin
+from . import github, omp_pin, policy
 from ._vendor import yaml
 
 FIXTURE_SUFFIX = ".jsonl"
 EVIDENCE_PLATFORM = "darwin-arm64"
 EVIDENCE_LINE = re.compile(
-    r"(?m)^Omp candidate check: contract=2 version=(?P<version>\S+) platform=(?P<platform>\S+) "
+    r"Omp candidate check: contract=2 version=(?P<version>\S+) platform=(?P<platform>\S+) "
     r"sha256=(?P<sha256>[0-9a-f]{64}) pin=(?P<pin>[0-9a-f]{64}) overlay=(?P<overlay>[0-9a-f]{64}) "
-    r"head=(?P<head>[0-9a-f]{40}) result=releasable$"
+    r"head=(?P<head>[0-9a-f]{40}) result=releasable"
 )
 
 
@@ -30,6 +30,15 @@ def pin_section(text: str) -> Mapping[str, Any]:
     return section if isinstance(section, dict) else {}
 
 
+def overlay_path(base_text: str) -> str:
+    try:
+        data = yaml.safe_load(base_text)
+        consumer = data.get("consumer") if isinstance(data, dict) else None
+        return policy.relative_path(consumer.get("omp_config") if isinstance(consumer, dict) else None, "omp_config")
+    except (yaml.YAMLError, policy.PolicyError) as exc:
+        raise BumpEvidenceError(f"the base reviewer policy names no valid consumer omp_config path: {exc}") from exc
+
+
 def without_pin(text: str) -> object:
     data = yaml.safe_load(text)
     return {key: value for key, value in data.items() if key != "omp"} if isinstance(data, dict) else data
@@ -43,6 +52,7 @@ def owner_evidence(
     overlay: str,
     head: str,
     attesters: frozenset[str],
+    unedited: Callable[[str], bool],
 ) -> bool:
     for comment in comments:
         if comment.get("login") not in attesters or comment.get("user_type") != "User":
@@ -50,8 +60,10 @@ def owner_evidence(
         created = github.parse_time(comment.get("created_at"))
         if created is None or created.tzinfo is None or comment.get("updated_at") != comment.get("created_at"):
             continue
-        for match in EVIDENCE_LINE.finditer(str(comment.get("body") or "").replace("\r\n", "\n")):
-            if match.groups() == (version, EVIDENCE_PLATFORM, sha256, pin, overlay, head):
+        match = EVIDENCE_LINE.fullmatch(str(comment.get("body") or "").replace("\r\n", "\n").strip())
+        if match and match.groups() == (version, EVIDENCE_PLATFORM, sha256, pin, overlay, head):
+            node_id = comment.get("node_id")
+            if isinstance(node_id, str) and unedited(node_id):
                 return True
     return False
 
@@ -67,6 +79,7 @@ def refusals(
     fixture_prefix: str | None,
     read_overlay: Callable[[], str],
     attesters: frozenset[str],
+    unedited: Callable[[str], bool],
     complete: bool = True,
 ) -> list[str]:
     if policy_path not in files:
@@ -100,10 +113,11 @@ def refusals(
         reasons.append(f"the bumped omp pin is not a valid pin: {exc}")
         return reasons
     overlay = hashlib.sha256(read_overlay().encode()).hexdigest()
-    if not owner_evidence(comments, version, digest, pin_digest, overlay, head_sha, attesters):
+    if not owner_evidence(comments, version, digest, pin_digest, overlay, head_sha, attesters, unedited):
         reasons.append(
             f"omp pin bump to {version} has no owner evidence: run `theseus omp-candidate-check --version {version}` on "
-            f"the owner's {EVIDENCE_PLATFORM} Mac and post its `Omp candidate check:` line as an unedited comment "
+            f"the owner's {EVIDENCE_PLATFORM} Mac and post its `Omp candidate check:` line, and nothing else, as "
+            f"the entire body of an unedited comment "
             f"from the owner naming version {version}, the pinned {EVIDENCE_PLATFORM} sha256, the digests of the "
             f"whole omp pin and reviewer overlay, and the pull request's current head {head_sha[:9]}"
         )

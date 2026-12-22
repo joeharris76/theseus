@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -322,6 +323,97 @@ def test_the_check_binds_the_line_to_a_clean_head_only(tmp_path: Path, monkeypat
     )
     (tmp_path / "f").write_text("y", encoding="utf-8")
     assert omp_candidate.clean_head() == ""
+
+
+def _checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str | None) -> tuple[Path, Path, Path]:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    shutil.copytree(FIXTURES.parent, repo / "fixtures/reviewers")
+    (repo / "elsewhere").mkdir()
+    policy = repo / "review.yml"
+    consumer = f"consumer:\n  omp_fixture_prefix: {prefix}\n" if prefix else ""
+    policy.write_text(consumer + "omp:\n  version: 18.12.1\n", encoding="utf-8")
+    overlay = repo / "overlay.yml"
+    overlay.write_text(OMP_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+    for args in (("init", "-q"), ("add", "."), ("commit", "-q", "-m", "c")):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e", *args], cwd=repo, check=True)
+    monkeypatch.chdir(repo)
+    return repo, policy, overlay
+
+
+def _inputs(policy: Path, overlay: Path, fixtures: Path) -> Any:
+    import argparse
+
+    return argparse.Namespace(pin=str(policy), omp_config=str(overlay), fixtures=str(fixtures))
+
+
+def test_inputs_inside_the_checkout_at_the_declared_fixture_prefix_are_attested(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, policy, overlay = _checkout(tmp_path, monkeypatch, "fixtures/reviewers/omp_candidate/")
+    assert omp_candidate.unattested_inputs(_inputs(policy, overlay, repo / "fixtures/reviewers/omp_candidate")) is None
+
+
+def test_fixtures_outside_the_declared_prefix_are_not_attested(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, policy, overlay = _checkout(tmp_path, monkeypatch, "fixtures/reviewers/omp_candidate/")
+    assert "omp_fixture_prefix" in str(omp_candidate.unattested_inputs(_inputs(policy, overlay, repo / "elsewhere")))
+    assert "omp_fixture_prefix" in str(omp_candidate.unattested_inputs(_inputs(policy, overlay, FIXTURES)))
+
+
+def test_a_consumer_without_a_prefix_may_use_external_fixtures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, policy, overlay = _checkout(tmp_path, monkeypatch, None)
+    assert omp_candidate.unattested_inputs(_inputs(policy, overlay, FIXTURES)) is None
+
+
+def test_an_untracked_pin_or_overlay_is_not_attested(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, policy, overlay = _checkout(tmp_path, monkeypatch, None)
+    outside = tmp_path / "pin.yml"
+    outside.write_text(policy.read_text(encoding="utf-8"), encoding="utf-8")
+    fresh = repo / "fresh.yml"
+    fresh.write_text(policy.read_text(encoding="utf-8"), encoding="utf-8")
+    assert "--pin" in str(omp_candidate.unattested_inputs(_inputs(outside, overlay, FIXTURES)))
+    assert "--pin" in str(omp_candidate.unattested_inputs(_inputs(fresh, overlay, FIXTURES)))
+    assert "--omp-config" in str(omp_candidate.unattested_inputs(_inputs(policy, fresh, FIXTURES)))
+
+
+@pytest.mark.parametrize(("inside", "stamped"), [(True, True), (False, False)])
+def test_the_command_stamps_an_evidence_line_only_for_attested_inputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    inside: bool,
+    stamped: bool,
+) -> None:
+    repo, policy, overlay = _checkout(tmp_path, monkeypatch, "fixtures/reviewers/omp_candidate/")
+    binary, _ = _fake(tmp_path)
+    digest = omp_pin.sha256_of(binary)
+    policy.write_text(
+        f"consumer:\n  omp_fixture_prefix: fixtures/reviewers/omp_candidate/\nomp:\n  version: 18.12.1\n  builds:\n    {HOST}:\n"
+        f"      url: https://downloads.example.invalid/omp\n      sha256: {digest}\n",
+        encoding="utf-8",
+    )
+    import subprocess
+
+    for args in (("add", "."), ("commit", "-q", "-m", "pin")):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e", *args], cwd=repo, check=True)
+    real = omp_candidate.check_candidate
+    monkeypatch.setattr(
+        omp_candidate,
+        "check_candidate",
+        lambda pin, **kw: real(
+            pin,
+            **kw,
+            fetch=lambda url, destination: destination.write_bytes(binary.read_bytes()),
+            chain_factory=lambda *_: _chain_from(_good_runs()),
+        ),
+    )
+    args = ["check", "--version", "18.12.1", "--pin", str(policy), "--omp-config", str(overlay)]
+    args += ["--fixtures", str(repo / "fixtures/reviewers/omp_candidate" if inside else FIXTURES), "--platform", HOST]
+    omp_candidate.main(args)
+    captured = capsys.readouterr()
+    assert (omp_candidate.EVIDENCE_PREFIX in captured.out) is stamped
+    assert ("no evidence line" in captured.err) is (not stamped)
 
 
 def test_a_partial_or_red_report_prints_no_evidence_line(tmp_path: Path) -> None:

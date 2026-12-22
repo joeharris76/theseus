@@ -430,7 +430,7 @@ def test_fetch_statuses_comments_and_timeline_read_this_pull_request(net: Networ
     net.rest["/repos/o/r/issues/7/timeline"] = {"pages": {1: [{"event": "base_ref_changed", "created_at": RETARGETED}]}}
     assert review_check.fetch_statuses("tok", "o/r", HEAD) == []
     assert review_check.fetch_comments("tok", "o/r", 7) == [
-        {"login": None, "user_type": None, "body": "x", "created_at": AFTER_HEAD, "updated_at": None}
+        {"login": None, "user_type": None, "body": "x", "created_at": AFTER_HEAD, "updated_at": None, "node_id": None}
     ]
     assert review_check.fetch_base_change_date("tok", "o/r", 7) == RETARGETED
     _authorized(net)
@@ -485,7 +485,7 @@ def test_a_review_edit_lookup_sends_the_node_and_returns_both_flags(net: Network
     request = net.requests[0]
     assert request["url"] == f"{API}/graphql"
     assert request["body"]["variables"] == {"id": "N9"}
-    assert "PullRequestReview" in request["body"]["query"]
+    assert "Comment" in request["body"]["query"]
     _authorized(net)
 
 

@@ -339,7 +339,7 @@ def _reviewer(name: str, data: Mapping[str, Any], pools: tuple[str, ...]) -> Rev
     return reviewer
 
 
-def _relative_path(value: Any, label: str) -> str:
+def relative_path(value: Any, label: str) -> str:
     _require(isinstance(value, str) and bool(value.strip()), f"{label} is required")
     parts = value.split("/")
     _require(
@@ -397,14 +397,14 @@ def _consumer(data: Any) -> Consumer:
     return Consumer(
         gated_bases=gated_bases,
         attesters=attesters,
-        soundness_manifest=_relative_path(data.get("soundness_manifest"), "consumer soundness_manifest"),
-        omp_config=_relative_path(data.get("omp_config"), "consumer omp_config"),
-        inert_manifest=None if inert is None else _relative_path(inert, "consumer inert_manifest"),
+        soundness_manifest=relative_path(data.get("soundness_manifest"), "consumer soundness_manifest"),
+        omp_config=relative_path(data.get("omp_config"), "consumer omp_config"),
+        inert_manifest=None if inert is None else relative_path(inert, "consumer inert_manifest"),
         omp_fixture_prefix=None
         if fixtures is None
-        else _relative_path(fixtures.rstrip("/"), "consumer omp_fixture_prefix") + "/",
-        review_guidance=None if guidance is None else _relative_path(guidance, "consumer review_guidance"),
-        decision_records=tuple(_relative_path(item, "consumer decision_records") for item in records),
+        else relative_path(fixtures.rstrip("/"), "consumer omp_fixture_prefix") + "/",
+        review_guidance=None if guidance is None else relative_path(guidance, "consumer review_guidance"),
+        decision_records=tuple(relative_path(item, "consumer decision_records") for item in records),
         verify_invisible_claims=verify,
     )
 

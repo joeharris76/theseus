@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from . import candidate_chain, candidate_checks, omp_pin
+from ._vendor import yaml
 from .candidate_chain import PROBES, SCENARIOS, ClientRun, Scenario
 from .candidate_checks import CONTRACT_ROWS, RECORDED_REASONS, Check
 
@@ -296,6 +297,33 @@ def clean_head() -> str:
     return value if clean and re.fullmatch(r"[0-9a-f]{40}", value) else ""
 
 
+def _git(*args: str) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return subprocess.run(
+            ["git", *args], capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=60
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def unattested_inputs(args: argparse.Namespace) -> str | None:
+    """Why the checked inputs do not belong to the commit the evidence line would attest, or None."""
+    top = _git("rev-parse", "--show-toplevel")
+    if top is None or top.returncode != 0 or not top.stdout.strip():
+        return "the working directory is not a git checkout"
+    root = Path(top.stdout.strip()).resolve()
+    for flag, name in (("--pin", args.pin), ("--omp-config", args.omp_config)):
+        path = Path(name).resolve()
+        listed = _git("ls-files", "--error-unmatch", "--", str(path)) if path.is_relative_to(root) else None
+        if listed is None or listed.returncode != 0:
+            return f"{flag} {name} is not a file tracked in the checkout at {root}"
+    consumer = yaml.safe_load(Path(args.pin).read_text(encoding="utf-8")).get("consumer")
+    prefix = consumer.get("omp_fixture_prefix") if isinstance(consumer, dict) else None
+    if isinstance(prefix, str) and Path(args.fixtures).resolve() != (root / prefix.rstrip("/")).resolve():
+        return f"--fixtures {args.fixtures} is not the policy's omp_fixture_prefix {prefix} in the checkout"
+    return None
+
+
 def command_check(args: argparse.Namespace) -> int:
     try:
         pin = _load_pin(args)
@@ -310,7 +338,12 @@ def command_check(args: argparse.Namespace) -> int:
     except (OSError, omp_pin.PinError) as exc:
         print(f"omp-candidate-check: error: {exc}", file=sys.stderr)
         return USAGE_ERROR
-    report = replace(report, head=clean_head())
+    head = clean_head()
+    reason = unattested_inputs(args) if head else None
+    if reason is not None:
+        print(f"omp-candidate-check: no evidence line: {reason}", file=sys.stderr)
+        head = ""
+    report = replace(report, head=head)
     print(json.dumps(report.to_json(), indent=2) if args.json else report.render())
     return 0 if report.ok else 1
 

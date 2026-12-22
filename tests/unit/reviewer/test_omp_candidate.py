@@ -45,6 +45,7 @@ CONFIG_TEXT = OMP_CONFIG.read_text(encoding="utf-8")
 CONFIG = yaml.safe_load(CONFIG_TEXT)
 STATIC = json.loads((FIXTURES / "static_outputs.json").read_text(encoding="utf-8"))
 VERSION = "18.12.1"
+PRIMARY = "anthropic/claude-sonnet-5-5"
 OTHER = "unlisted-host-platform"
 SCRIPT = (
     "#!{python}\n"
@@ -150,10 +151,11 @@ def _good_runs() -> dict[str, ClientRun]:
             "review",
             _read("chain_review.jsonl"),
             upstream=tuple(_request() for _ in range(5)),
+            model_chain=(PRIMARY,),
             served={
                 "no-credentials": (),
-                "credentialed": (candidate_checks.QUOTA_PRIMARY,),
-                "disabled-control": (candidate_checks.QUOTA_PRIMARY,),
+                "credentialed": (PRIMARY,),
+                "disabled-control": (PRIMARY,),
                 "disabled-provider": (),
             },
         ),
@@ -189,7 +191,7 @@ def _good_runs() -> dict[str, ClientRun]:
             "",
             upstream=({"path": "/v1/messages", "body": {"model": "claude-opus-5-5"}},),
             chosen_model="anthropic/claude-opus-5-5",
-            model_chain=(candidate_checks.QUOTA_PRIMARY,),
+            model_chain=(PRIMARY,),
         ),
         **_probe_runs(),
     }
@@ -1293,9 +1295,9 @@ def test_loopback_chain_builds_gateway_clients_from_the_cli_parser_and_starts_se
             "credentialed": (
                 "anthropic/claude-fable-5-1",
                 "anthropic/claude-opus-5-5",
-                candidate_checks.QUOTA_PRIMARY,
+                PRIMARY,
             ),
-            "disabled-control": (candidate_checks.QUOTA_PRIMARY,),
+            "disabled-control": (PRIMARY,),
             "disabled-provider": (),
         }
 
@@ -1397,15 +1399,15 @@ def test_the_prompt_transport_check_is_red_when_the_prompt_does_not_arrive_on_st
             "control",
         ),
         (
-            {"no-credentials": (), "credentialed": (candidate_checks.QUOTA_PRIMARY,)},
+            {"no-credentials": (), "credentialed": (PRIMARY,)},
             "live-served-disabled-provider",
             "not observed",
         ),
         (
             {
                 "no-credentials": (),
-                "credentialed": (candidate_checks.QUOTA_PRIMARY,),
-                "disabled-provider": (candidate_checks.QUOTA_PRIMARY,),
+                "credentialed": (PRIMARY,),
+                "disabled-provider": (PRIMARY,),
             },
             "live-served-disabled-provider",
             "despite disabledProviders",
@@ -1427,7 +1429,7 @@ def test_served_contracts_fail_closed_on_missing_controls_or_leaked_models(serve
         {"timed_out": True},
         {"survivors": (123,)},
         {"chosen_model": ""},
-        {"chosen_model": candidate_checks.QUOTA_PRIMARY},
+        {"chosen_model": PRIMARY},
     ],
 )
 def test_rewritten_role_contract_requires_the_chosen_model_at_the_upstream(fields) -> None:
@@ -1439,7 +1441,7 @@ def test_quota_walk_follows_the_configured_next_candidate_instead_of_a_fixed_pro
     run = _good_runs()["quota-walk"]
     chosen = "google-antigravity/claude-sonnet-5-5"
     stdout = run.stdout.replace("openai-codex", "google-antigravity").replace("gpt-6.1-sol", "claude-sonnet-5-5")
-    changed = replace(run, stdout=stdout, model_chain=(candidate_checks.QUOTA_PRIMARY, chosen))
+    changed = replace(run, stdout=stdout, model_chain=(PRIMARY, chosen))
     assert candidate_checks.quota_checks(changed, _good_runs()["quota-terminal"])[0].ok
     assert not candidate_checks.quota_checks(replace(changed, stdout=run.stdout), _good_runs()["quota-terminal"])[0].ok
 
@@ -1454,4 +1456,23 @@ def test_quota_walk_rejects_skipping_the_next_configured_candidate() -> None:
     run = _good_runs()["quota-walk"]
     first_walk = run.stdout.replace("openai-codex", "google-antigravity").replace("gpt-6.1-sol", "claude-sonnet-5-5")
     stdout = first_walk + run.stdout
-    assert candidate_checks.walk_failures(stdout, first=candidate_checks.QUOTA_PRIMARY, then=run.model_chain[1])
+    assert candidate_checks.walk_failures(stdout, first=PRIMARY, then=run.model_chain[1])
+
+
+def test_a_review_overlay_whose_default_role_names_another_model_qualifies_on_that_model() -> None:
+    other = "anthropic/claude-sonnet-5-6"
+    review = _good_runs()["review"]
+    upstream = tuple({**item, "body": {**item["body"], "model": "claude-sonnet-5-6"}} for item in review.upstream)
+    served = {"no-credentials": (), "credentialed": (other,), "disabled-control": (other,), "disabled-provider": ()}
+    moved = replace(review, upstream=upstream, model_chain=(other,), served=served)
+    failed = _failed([*candidate_checks.review_checks(moved), *candidate_checks.served_checks(moved)])
+    assert "live-gateway-route" not in failed
+    assert "live-served-disabled-provider" not in failed
+    assert "live-gateway-route" in _failed(candidate_checks.review_checks(replace(moved, model_chain=(PRIMARY,))))
+
+
+def test_a_review_run_with_no_resolved_role_model_fails_the_route_and_served_checks() -> None:
+    bare = replace(_good_runs()["review"], model_chain=())
+    failed = _failed([*candidate_checks.review_checks(bare), *candidate_checks.served_checks(bare)])
+    assert "names no model" in " ".join(failed["live-gateway-route"])
+    assert "names no model" in " ".join(failed["live-served-disabled-provider"])

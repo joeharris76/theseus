@@ -154,7 +154,6 @@ def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkey
     assert seen["bump"] == {
         "policy_path": POLICY_PATH,
         "fixture_prefix": "fixtures/omp/",
-        "omp_config": config.consumer.omp_config,
         "attesters": frozenset({"beta-owner", "beta-deputy"}),
     }
 
@@ -167,8 +166,8 @@ def test_bump_evidence_comes_only_from_the_consumers_attesters():
     stamp = "2026-11-01T11:00:00Z"
     comment = {"login": "beta-owner", "user_type": "User", "body": line, "created_at": stamp, "updated_at": stamp}
     args = ([comment], "1.2.3", "1" * 64, "2" * 64, "3" * 64, HEAD)
-    assert omp_bump_gate.owner_evidence(*args, frozenset({"beta-owner"}))
-    assert not omp_bump_gate.owner_evidence(*args, frozenset({"joeharris76"}))
+    assert omp_bump_gate.owner_evidence(*args, frozenset({"beta-owner"}), lambda _node: True)
+    assert not omp_bump_gate.owner_evidence(*args, frozenset({"joeharris76"}), lambda _node: True)
 
 
 def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
@@ -185,6 +184,7 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
         fixture_prefix="fixtures/omp/",
         read_overlay=lambda: "",
         attesters=frozenset({"beta-owner"}),
+        unedited=lambda _node: True,
     )
     assert any("docs/unrelated.md" in reason for reason in reasons)
     assert not any("fixtures/omp/a.jsonl" in reason for reason in reasons)
@@ -199,6 +199,7 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
             fixture_prefix=None,
             read_overlay=lambda: "",
             attesters=frozenset(),
+            unedited=lambda _node: True,
         )
         == []
     )

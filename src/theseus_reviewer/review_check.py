@@ -457,7 +457,7 @@ def path_matcher(
 _REVIEW_EDIT_QUERY = """
 query($id: ID!) {
   node(id: $id) {
-    ... on PullRequestReview {
+    ... on Comment {
       lastEditedAt
       includesCreatedEdit
     }
@@ -488,7 +488,7 @@ def fetch_review_edit(token: str, node_id: str) -> tuple[str | None, bool]:
         raise CheckError(f"GitHub GraphQL returned errors: {payload['errors']}")
     node = payload.get("data", {}).get("node")
     if not isinstance(node, dict) or "lastEditedAt" not in node or "includesCreatedEdit" not in node:
-        raise CheckError(f"GitHub GraphQL returned no PullRequestReview node for {node_id}")
+        raise CheckError(f"GitHub GraphQL returned no Comment node for {node_id}")
     return node.get("lastEditedAt"), bool(node.get("includesCreatedEdit"))
 
 
@@ -585,7 +585,6 @@ def fetch_bump_refusals(
     *,
     policy_path: str,
     fixture_prefix: str | None,
-    omp_config: str,
     attesters: frozenset[str],
 ) -> list[str]:
     from . import omp_bump_gate
@@ -597,10 +596,18 @@ def fetch_bump_refusals(
     base_ref = pull["base"].get("sha") or pull["base"]["ref"]
 
     def read_overlay() -> str:
+        omp_config = omp_bump_gate.overlay_path(base_text)
         overlay = fetch_text(token, head_repo, omp_config, pull["head"]["sha"])
         if overlay != fetch_text(token, repo, omp_config, base_ref):
             raise omp_bump_gate.BumpEvidenceError("the reviewer overlay differs from base; rebase and requalify")
         return overlay
+
+    def unedited(node_id: str) -> bool:
+        try:
+            last_edited_at, includes_created_edit = fetch_review_edit(token, node_id)
+        except CheckError:
+            return False
+        return last_edited_at is None and not includes_created_edit
 
     try:
         base_text = fetch_text(token, repo, policy_path, base_ref)
@@ -615,6 +622,7 @@ def fetch_bump_refusals(
             fixture_prefix=fixture_prefix,
             read_overlay=read_overlay,
             attesters=attesters,
+            unedited=unedited,
             complete=complete,
         )
     except omp_bump_gate.BumpEvidenceError as exc:
@@ -723,6 +731,7 @@ def fetch_comments(token: str, repo: str, pr: int) -> list[dict[str, Any]]:
             "body": item.get("body"),
             "created_at": item["created_at"],
             "updated_at": item.get("updated_at"),
+            "node_id": item.get("node_id"),
         }
         for item in _paginate(token, f"/repos/{repo}/issues/{pr}/comments")
     ]

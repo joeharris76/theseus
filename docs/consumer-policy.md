@@ -116,7 +116,7 @@ Protocol identities are not consumer settings and do not change: the `review-ver
 
 After migrating the test credential, qualification runs `omp models ls --json --no-extensions` in the same isolated directory and environment that the gateway uses. The first authenticated `/v1/models` request after restart, before any HTTP health probe, must return HTTP 200 and exactly the configured models for the credentialed reviewer provider. No retry or redirect can satisfy this check.
 
-Before changing an omp pin, install the gateway launcher that runs this catalog command before serving, then update the consumer's Theseus lock and its qualification launcher together. The new gate accepts only the owner's unedited `Omp candidate check: contract=2` line for the exact head, pin and reviewer overlay. A previous checker cannot attest the new inventory requirement.
+Before changing an omp pin, install the gateway launcher described in [Gateway host](gateway-host.md#catalog-before-serving), then update the consumer's Theseus lock and its qualification launcher together. The new gate accepts only a comment from an owner in `consumer.attesters` whose entire body is one `Omp candidate check: contract=2` line for the exact head, pin and reviewer overlay, and that GitHub reports as never edited. A quoted line, a line in a code block or a line with other text around it does not count. A previous checker cannot attest the new inventory requirement.
 
 Disarm pending pin PRs before switching gates. Rebase each onto the updated base to invalidate any green status for the old head. Run the new checker against the configured overlay, post fresh evidence and require a new passing gate on that head before rearming. Do not edit or reuse old evidence.
 
