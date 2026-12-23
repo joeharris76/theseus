@@ -1,6 +1,16 @@
 {
   "batches": {},
   "items": {
+    "adopt-shared-review-config-20261223": {
+      "claim": null,
+      "needs": [
+        "release-review-fixes-20261223",
+        "hosted-routes-20261220"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Move Theseus to the new Theseus release and the shared review setting"
+    },
     "agent-leftover-branches-and-clone-drift-20261109": {
       "claim": null,
       "needs": [],
