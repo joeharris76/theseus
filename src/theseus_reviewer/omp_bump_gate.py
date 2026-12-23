@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import functools
 import hashlib
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from . import github, omp_pin, policy
+from . import github, omp_pin, omp_source, policy
 from ._vendor import yaml
 
 FIXTURE_SUFFIX = ".jsonl"
@@ -30,18 +31,68 @@ def pin_section(text: str) -> Mapping[str, Any]:
     return section if isinstance(section, dict) else {}
 
 
-def overlay_path(base_text: str) -> str:
+def overlay_path(text: str, side: str = "base") -> str:
     try:
-        data = yaml.safe_load(base_text)
+        data = yaml.safe_load(text)
         consumer = data.get("consumer") if isinstance(data, dict) else None
         return policy.relative_path(consumer.get("omp_config") if isinstance(consumer, dict) else None, "omp_config")
     except (yaml.YAMLError, policy.PolicyError) as exc:
-        raise BumpEvidenceError(f"the base reviewer policy names no valid consumer omp_config path: {exc}") from exc
+        raise BumpEvidenceError(f"the {side} reviewer policy names no valid consumer omp_config path: {exc}") from exc
 
 
 def without_pin(text: str) -> object:
     data = yaml.safe_load(text)
     return {key: value for key, value in data.items() if key != "omp"} if isinstance(data, dict) else data
+
+
+def _declared_source(text: str) -> Mapping[str, Any]:
+    data = yaml.safe_load(text)
+    consumer = data.get("consumer") if isinstance(data, dict) else None
+    return {"omp_source": consumer["omp_source"]} if isinstance(consumer, dict) and "omp_source" in consumer else {}
+
+
+def _effective(
+    text: str,
+    side: str,
+    read_file: Callable[[str], str],
+    read_source: Callable[[policy.OmpSource], omp_source.Resolved],
+) -> tuple[str, str]:
+    """The digests of the omp pin and reviewer overlay a review under this policy would use."""
+    data = yaml.safe_load(text)
+    declared = _declared_source(text)
+    if declared:
+        if "omp" in data or "omp_config" in data["consumer"]:
+            raise policy.PolicyError("omp_source is set together with a local omp section or omp_config")
+        resolved = read_source(policy.parse_omp_source(declared["omp_source"]))
+        pin, overlay = resolved.pin, resolved.overlay
+    else:
+        pin, overlay = omp_pin.parse_pin(data), read_file(overlay_path(text, side))
+    return omp_pin.pin_digest(pin), hashlib.sha256(overlay.encode()).hexdigest()
+
+
+def _source_refusals(
+    base_text: str,
+    head_text: str,
+    read_side: Callable[[str, str], str],
+    read_source: Callable[[policy.OmpSource], omp_source.Resolved],
+) -> list[str]:
+    found = []
+    for side, text in (("base", base_text), ("head", head_text)):
+        try:
+            found.append(_effective(text, side, functools.partial(read_side, side), read_source))
+        except (policy.PolicyError, omp_pin.PinError) as exc:
+            return [
+                "this PR changes where the omp pin and reviewer overlay come from, and those in effect at its "
+                f"{side} cannot be established: {exc}"
+            ]
+    differing = [name for name, base, head in zip(("omp pin", "reviewer overlay"), *found, strict=True) if base != head]
+    if not differing:
+        return []
+    return [
+        f"this PR changes omp_source so that the {' and '.join(differing)} in effect differ between its base and "
+        "head; adopting, leaving or changing a source is accepted only when both are identical. Change the pin or "
+        "overlay where it lives now, in its own PR"
+    ]
 
 
 def owner_evidence(
@@ -78,6 +129,8 @@ def refusals(
     policy_path: str,
     fixture_prefix: str | None,
     read_overlay: Callable[[], str],
+    read_side: Callable[[str, str], str],
+    read_source: Callable[[policy.OmpSource], omp_source.Resolved],
     attesters: frozenset[str],
     unedited: Callable[[str], bool],
     complete: bool = True,
@@ -85,6 +138,11 @@ def refusals(
     if policy_path not in files:
         return []
     base_pin, head_pin = pin_section(base_text), pin_section(head_text)
+    base_source, head_source = _declared_source(base_text), _declared_source(head_text)
+    if base_source or head_source:
+        if base_source == head_source and base_pin == head_pin:
+            return []
+        return _source_refusals(base_text, head_text, read_side, read_source)
     if base_pin == head_pin:
         return []
     reasons = []

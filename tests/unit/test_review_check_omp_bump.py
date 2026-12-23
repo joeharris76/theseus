@@ -270,3 +270,100 @@ def test_captured_fixtures_under_the_consumer_prefix_ride_along_with_a_bump(text
     assert "also changes" in " ".join(_refusals([_evidence()], [POLICY_PATH, fixture], config=BETA))
     beta_fixture = f"{BETA.consumer.omp_fixture_prefix}capture.jsonl"
     assert _refusals([_evidence(login="beta-owner")], [POLICY_PATH, beta_fixture], config=BETA) == []
+
+
+SOURCE_REPO = "acme/review-config"
+
+
+def _sourced(repository: str = SOURCE_REPO) -> str:
+    return f"retry: 1\nconsumer:\n  omp_source:\n    repository: {repository}\n    branch: main\n    policy: .github/review.yml\n"
+
+
+@pytest.fixture
+def sources(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str, str], str]:
+    """Files by (repository, ref, path); every source branch points at one commit."""
+    tip = "c" * 40
+    files = {
+        ("o/r", "develop", POLICY_PATH): OLD,
+        ("o/r", "develop", ".github/review-omp-config.yml"): OVERLAY,
+        ("o/r", HEAD, POLICY_PATH): _sourced(),
+        (SOURCE_REPO, tip, ".github/review.yml"): OLD,
+        (SOURCE_REPO, tip, ".github/review-omp-config.yml"): OVERLAY,
+        ("acme/other", tip, ".github/review.yml"): OLD,
+        ("acme/other", tip, ".github/review-omp-config.yml"): OVERLAY,
+    }
+
+    def fetch(_token, repo, path, ref):
+        if (repo, ref, path) not in files:
+            raise check.CheckError(f"GitHub returned HTTP 404 for {repo}/{path}")
+        return files[(repo, ref, path)]
+
+    monkeypatch.setattr(check, "fetch_text", fetch)
+    monkeypatch.setattr(check, "_request", lambda _token, _url: {"commit": {"sha": tip}})
+    return files
+
+
+def test_adopting_an_identical_source_needs_no_owner_evidence(sources: dict[tuple[str, str, str], str]) -> None:
+    assert _refusals([], [POLICY_PATH, ".github/review-omp-config.yml"]) == []
+
+
+def test_leaving_an_identical_source_needs_no_owner_evidence(sources: dict[tuple[str, str, str], str]) -> None:
+    sources[("o/r", "develop", POLICY_PATH)] = _sourced()
+    sources[("o/r", HEAD, POLICY_PATH)] = OLD
+    sources[("o/r", HEAD, ".github/review-omp-config.yml")] = OVERLAY
+    assert _refusals([], [POLICY_PATH]) == []
+
+
+def test_moving_to_an_identical_source_needs_no_owner_evidence(sources: dict[tuple[str, str, str], str]) -> None:
+    sources[("o/r", "develop", POLICY_PATH)] = _sourced()
+    sources[("o/r", HEAD, POLICY_PATH)] = _sourced("acme/other")
+    assert _refusals([], [POLICY_PATH]) == []
+
+
+@pytest.mark.parametrize("direction", ["adopt", "leave", "move"])
+@pytest.mark.parametrize("differs", ["pin", "overlay"])
+def test_a_source_change_that_changes_what_is_in_effect_is_refused_even_with_evidence(
+    sources: dict[tuple[str, str, str], str], direction: str, differs: str
+) -> None:
+    tip = "c" * 40
+    changed_repo = "acme/other" if direction == "move" else SOURCE_REPO
+    if direction != "adopt":
+        sources[("o/r", "develop", POLICY_PATH)] = _sourced()
+    if direction == "leave":
+        sources[("o/r", HEAD, POLICY_PATH)] = NEW if differs == "pin" else OLD
+        sources[("o/r", HEAD, ".github/review-omp-config.yml")] = OVERLAY if differs == "pin" else "models: {a: 1}\n"
+    else:
+        sources[("o/r", HEAD, POLICY_PATH)] = _sourced(changed_repo)
+        if differs == "pin":
+            sources[(changed_repo, tip, ".github/review.yml")] = NEW
+        else:
+            sources[(changed_repo, tip, ".github/review-omp-config.yml")] = "models: {a: 1}\n"
+    refusals = _refusals([_evidence()], [POLICY_PATH])
+    assert len(refusals) == 1
+    name = "omp pin" if differs == "pin" else "reviewer overlay"
+    assert f"the {name} in effect differ" in refusals[0]
+
+
+@pytest.mark.parametrize(
+    ("head", "missing", "message"),
+    [
+        (_sourced(), (SOURCE_REPO, "c" * 40, ".github/review.yml"), "cannot be read"),
+        (_sourced() + OLD[OLD.index("omp:\n") :], None, "together with a local omp section"),
+        (_sourced("not-a-repository"), None, "owner/name"),
+    ],
+)
+def test_a_source_that_cannot_be_compared_is_refused(
+    sources: dict[tuple[str, str, str], str], head: str, missing: tuple[str, str, str] | None, message: str
+) -> None:
+    sources[("o/r", HEAD, POLICY_PATH)] = head
+    if missing:
+        del sources[missing]
+    refusals = _refusals([_evidence()], [POLICY_PATH])
+    assert len(refusals) == 1 and message in refusals[0]
+
+
+def test_a_change_that_leaves_the_source_alone_is_not_compared(sources: dict[tuple[str, str, str], str]) -> None:
+    sources[("o/r", "develop", POLICY_PATH)] = _sourced()
+    sources[("o/r", HEAD, POLICY_PATH)] = _sourced().replace("retry: 1", "retry: 2")
+    del sources[(SOURCE_REPO, "c" * 40, ".github/review.yml")]
+    assert _refusals([], [POLICY_PATH]) == []

@@ -26,8 +26,7 @@ def blocked_paths(paths: Iterable[str], policy: Policy, matchers: Matchers) -> l
     consumer = policy.consumer
     named = {
         consumer.soundness_manifest,
-        consumer.omp_config,
-        *(item for item in (consumer.inert_manifest, consumer.review_guidance) if item),
+        *(item for item in (consumer.omp_config, consumer.inert_manifest, consumer.review_guidance) if item),
     }
     return sorted(
         {

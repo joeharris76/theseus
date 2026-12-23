@@ -190,6 +190,8 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
         policy_path="config/review.yml",
         fixture_prefix="fixtures/omp/",
         read_overlay=lambda: "",
+        read_side=lambda _side, _path: "",
+        read_source=lambda _source: pytest.fail("no policy here names a source"),
         attesters=frozenset({"beta-owner"}),
         unedited=lambda _node: True,
     )
