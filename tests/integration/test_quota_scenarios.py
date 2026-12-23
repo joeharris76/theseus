@@ -74,6 +74,7 @@ def test_a_primary_providers_quota_leaves_the_review_to_another_provider(harness
         ("large", "quota"),
         ("huge", None),
     ]
+    assert run.attempts()[-1]["resolved"]["target"] == "openai-codex/gpt-6.1-sol:high"
     assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
     assert all(model.startswith("anthropic/") for model in _recorded_block(harness, 96)["models"])
 
