@@ -485,6 +485,13 @@
       "status": "open",
       "title": "Keep fallbacks from other providers available after a quota failure"
     },
+    "review-shared-config-20261223": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Let a repository read its model overlay and omp pin from one shared source"
+    },
     "review-single-rebuttal-20261223": {
       "claim": null,
       "needs": [],
