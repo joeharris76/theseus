@@ -5,14 +5,16 @@ from datetime import datetime, timedelta
 import pytest
 
 from theseus_reviewer import status_text
+from theseus_reviewer._vendor import yaml
 
-from .harness import CHECKER, Harness
+from .harness import ALPHA_ROOT, CHECKER, Harness
 
 pytestmark = [pytest.mark.integration, pytest.mark.medium]
 
 FIRST = "def checker(a, b):\n    return bool(a == b)\n"
 SECOND = "def checker(a, b):\n    return bool(a == b) or a is b\n"
 CLAUDE_REVIEWERS = 3
+OVERLAY = ".github/review-omp-config.yml"
 SHIP = {"decision": "SHIP", "summary": "The change keeps checker semantics; no defects.", "files_examined": [CHECKER]}
 
 
@@ -23,6 +25,12 @@ def _quota(provider: str) -> dict:
         "provider": provider,
         "message": "rate_limit_error: 429 Too Many Requests. Resets in 5d.",
     }
+
+
+def _without_other_providers(harness: Harness) -> None:
+    config = yaml.safe_load((ALPHA_ROOT / OVERLAY).read_text(encoding="utf-8"))
+    del config["retry"]["fallbackChains"]
+    harness.edit_trusted(OVERLAY, yaml.safe_dump(config), "route reviews to one provider per role")
 
 
 def _blocked_claude(harness: Harness, pr: int, provider: str) -> str:
@@ -54,7 +62,24 @@ def test_a_fallback_providers_quota_reset_does_not_block_the_next_head(harness: 
     assert datetime.fromisoformat(block["until"]) - datetime.fromisoformat(block["recorded_at"]) <= timedelta(hours=1)
 
 
+def test_a_primary_providers_quota_leaves_the_review_to_another_provider(harness: Harness) -> None:
+    head = harness.branch("feat/quota", {CHECKER: FIRST}, "wrap in bool")
+    harness.github.open_pull(96, "feat/quota")
+    harness.script_omp([_quota("anthropic"), _quota("anthropic"), SHIP])
+
+    run = harness.review(96)
+
+    assert [(item["reviewer"], (item["absence"] or {}).get("kind")) for item in run.attempts()] == [
+        ("medium", "quota"),
+        ("large", "quota"),
+        ("huge", None),
+    ]
+    assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
+    assert all(model.startswith("anthropic/") for model in _recorded_block(harness, 96)["models"])
+
+
 def test_a_primary_providers_quota_reset_blocks_the_pool_for_at_most_the_backoff(harness: Harness) -> None:
+    _without_other_providers(harness)
     _blocked_claude(harness, 92, "anthropic")
     block = _recorded_block(harness, 92)
     head = harness.push("feat/quota", {CHECKER: SECOND}, "short-circuit on identity")
@@ -74,6 +99,7 @@ def test_a_primary_providers_quota_reset_blocks_the_pool_for_at_most_the_backoff
 def test_a_primary_providers_block_is_cleared_once_the_backoff_passes_and_the_provider_answers(
     harness: Harness,
 ) -> None:
+    _without_other_providers(harness)
     _blocked_claude(harness, 93, "anthropic")
     harness.github.age(harness.github.runs[-1], 61)
     head = harness.push("feat/quota", {CHECKER: SECOND}, "short-circuit on identity")
@@ -87,6 +113,7 @@ def test_a_primary_providers_block_is_cleared_once_the_backoff_passes_and_the_pr
 
 
 def test_a_manual_dispatch_during_the_backoff_leaves_the_recorded_block_unchanged(harness: Harness) -> None:
+    _without_other_providers(harness)
     _blocked_claude(harness, 94, "anthropic")
     before = _recorded_block(harness, 94)
 
