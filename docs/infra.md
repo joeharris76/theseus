@@ -35,6 +35,7 @@ infra:
     client: review-ci                             # review-ci reads client.token; review-<n> reads <n>-client.token
     dir: ~/.omp/review-gateway                    # optional; where the script keeps token files
   secrets:
+    REVIEW_CLIENT_ID: {source: store, rotator: owner}
     REVIEW_APP_ID: {source: literal, value: "123456"}
     REVIEW_APP_PRIVATE_KEY: {source: app_key, app_slug: example-app, pem_dir: ~/Downloads, max_age_days: 180}
     REVIEW_GATEWAY_TOKEN: {source: gateway_token}
@@ -55,6 +56,8 @@ Unknown keys are refused. Sources:
 | `tailscale_oauth` | Creates one OAuth client with the configured scopes and tag, and keeps its id and secret. The client is created only after the policy has the tag. |
 | `openai_service_account` | Creates the service account in the project (or mints another key if one was recorded), checks the key with `GET /v1/models`, and keeps it. A key OpenAI rejects is revoked and not stored. |
 | `store` | The owner supplies the value with `seed`. `max_age_days` makes `status` report its age. `rotator` is required and is `owner` (`rotate` only reports its age and never sends it anywhere) or `typesafe` (the secret is a Typesafe API key, which `rotate` may adopt and check against Typesafe). A `store` secret with no `rotator`, or with the earlier `rotator: manual`, is refused: an earlier version treated both as a Typesafe key, so neither is guessed. `setup` checks a secret against Typesafe only when it is `rotator: typesafe`, whatever its name. |
+
+`REVIEW_CLIENT_ID` is the review App's client ID, from the App's settings page; seed it once. The hosted workflows mint their tokens with it. `REVIEW_APP_ID` stays in the configuration because `setup` and `rotate` use the numeric id to check a private key.
 
 `mirror_keychain` applies only to `rotator: typesafe`; it names the legacy Keychain service the same key is also kept under; setup parses it and does not read that item.
 

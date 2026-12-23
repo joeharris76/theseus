@@ -181,7 +181,7 @@ class WorkflowRunner:
             "secrets.REVIEW_GATEWAY_TOKEN": GATEWAY_TOKEN,
             "secrets.REVIEW_GATEWAY_URL": self.harness.gateway.url,
             "github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr": str(self.pr),
-            "secrets.REVIEW_APP_ID != ''": "true" if self.options.app else "false",
+            "secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != ''": "true" if self.options.app else "false",
             "secrets.TS_OAUTH_CI_CLIENT_ID != '' && secrets.TS_OAUTH_CI_SECRET != ''": "true",
         }
         if expression == "github.sha":

@@ -41,9 +41,12 @@ on:
         type: string
         default: review-request
     secrets:
+      REVIEW_CLIENT_ID:
+        description: Client ID of the GitHub App that posts the gate status
+        required: false
       REVIEW_APP_ID:
-        description: Id of the GitHub App that posts the gate status
-        required: true
+        description: Deprecated; numeric id of that GitHub App, used only when REVIEW_CLIENT_ID is empty
+        required: false
       REVIEW_APP_PRIVATE_KEY:
         description: Private key of that GitHub App
         required: true
@@ -162,7 +165,7 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      HAS_APP: ${{ secrets.REVIEW_APP_ID != '' && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
+      HAS_APP: ${{ (secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != '') && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
       REPO: ${{ github.repository }}
       POLICY_PATH: ${{ inputs.policy_path }}
     steps:
@@ -171,7 +174,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          echo "::error::REVIEW_APP_ID or REVIEW_APP_PRIVATE_KEY is empty for environment $ENVIRONMENT; the caller job must map each secret by name in its secrets: block (REVIEW_APP_ID, REVIEW_APP_PRIVATE_KEY) and the environment must hold non-empty values for them"
+          echo "::error::REVIEW_CLIENT_ID or REVIEW_APP_PRIVATE_KEY is empty for environment $ENVIRONMENT; the caller job must map each secret by name in its secrets: block (REVIEW_CLIENT_ID, REVIEW_APP_PRIVATE_KEY) and the environment must hold non-empty values for them"
           exit 1
 
       - name: Check out the trusted gated-branch copy
@@ -256,7 +259,7 @@ jobs:
         if: steps.resolve.outputs.pr != ''
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-statuses: write
           permission-pull-requests: read
@@ -370,7 +373,7 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      HAS_APP: ${{ secrets.REVIEW_APP_ID != '' && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
+      HAS_APP: ${{ (secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != '') && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
       REPO: ${{ github.repository }}
       POLICY_PATH: ${{ inputs.policy_path }}
     steps:
@@ -379,7 +382,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          echo "::error::REVIEW_APP_ID or REVIEW_APP_PRIVATE_KEY is empty for environment $ENVIRONMENT; the caller job must map each secret by name in its secrets: block (REVIEW_APP_ID, REVIEW_APP_PRIVATE_KEY) and the environment must hold non-empty values for them"
+          echo "::error::REVIEW_CLIENT_ID or REVIEW_APP_PRIVATE_KEY is empty for environment $ENVIRONMENT; the caller job must map each secret by name in its secrets: block (REVIEW_CLIENT_ID, REVIEW_APP_PRIVATE_KEY) and the environment must hold non-empty values for them"
           exit 1
 
       - name: Check out the trusted gated-branch copy
@@ -417,7 +420,7 @@ jobs:
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-statuses: write
           permission-pull-requests: read
