@@ -1071,6 +1071,23 @@ def bound_disputes(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _names_a_reply(entry: PriorDefect, known: Sequence[str], plan: Mapping[str, Any]) -> bool:
+    """A lone reply may be left out or cut short when evidence answers it; other text could be a planted rebuttal."""
+    if entry.claim.strip() and claim_hash(entry.claim) in known:
+        return True
+    if len(known) > 1 or not (entry.evidence or "").strip():
+        return False
+    replies = (
+        canonical_claim(str(reply.get("body") or ""))
+        for item in plan.get("disputes") or ()
+        if isinstance(item, Mapping) and item.get("id") == entry.id
+        for reply in item.get("replies") or ()
+        if isinstance(reply, Mapping)
+    )
+    claim = normalize_claim(entry.claim)
+    return any(claim_hash(reply) in known and normalize_claim(reply).startswith(claim) for reply in replies)
+
+
 def dispute_problems(verdict: Verdict, plan: Mapping[str, Any]) -> dict[str, str]:
     claims = disputed_claims(plan)
     if verdict.status != COMPLETE or not claims:
@@ -1097,8 +1114,7 @@ def dispute_problems(verdict: Verdict, plan: Mapping[str, Any]) -> dict[str, str
         elif (
             entry.status in (NOT_FIXED, WITHDRAWN)
             and not demoted
-            and (len(claims[defect_id]) > 1 or not (entry.evidence or "").strip())
-            and (not entry.claim.strip() or all(claim_hash(entry.claim) != known for known in claims[defect_id]))
+            and not _names_a_reply(entry, claims[defect_id], plan)
         ):
             problems[defect_id] = (
                 f"disputed finding {defect_id} does not restate one of its rebuttal replies, so the verdict is invalid"
