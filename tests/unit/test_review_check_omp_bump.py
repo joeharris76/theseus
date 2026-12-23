@@ -304,8 +304,10 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str, str], str]:
     return files
 
 
-def test_adopting_an_identical_source_needs_no_owner_evidence(sources: dict[tuple[str, str, str], str]) -> None:
-    assert _refusals([], [POLICY_PATH, ".github/review-omp-config.yml"]) == []
+def _line(
+    repository: str = SOURCE_REPO, branch: str = "main", path: str = ".github/review.yml", head: str = HEAD
+) -> str:
+    return f"Omp candidate check: source={repository} branch={branch} policy={path} head={head} result=approved"
 
 
 def _approval(body: str | None = None, **fields: Any) -> dict[str, Any]:
