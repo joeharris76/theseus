@@ -1,5 +1,6 @@
 {
   "acceptance": [
+    "Decision gate: the regression test must fail on current main first. If it does not, stop and correct the diagnosis instead of changing code.",
     "Verify: a regression test fails before the change and passes after it: with the approved chains, one Anthropic quota failure and no omp fallback selects gpt-6.3-astra for large, huge and max.",
     "Verify: when every provider in the chain is out of quota, the review still waits, and a quota failure whose provider is unknown or differs from the target keeps today's behaviour.",
     "Verify: the selection tests and the project static checks pass on the final commit.",
@@ -17,6 +18,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "ff84aa68c3de4f1fba638cf0fcf927a0",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:27:04Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "5da00ef33a05471ca2948330b9e2950f",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
