@@ -715,8 +715,61 @@ def test_a_quota_on_a_reviewer_without_candidates_blocks_its_whole_pool() -> Non
     assert all("pool blocked in this run" in reason for reason in step.reasons[1:])
 
 
+def _shared_primary_input(first: str, **overrides: Any) -> SelectionInput:
+    chains = {
+        name: [f"anthropic/claude-opus-5-6:{effort}", f"openai-codex/gpt-6.3-astra:{effort}", f"openai-codex/{backup}"]
+        for name, effort, backup in (
+            ("large", "medium", "gpt-6.2-sol:high"),
+            ("huge", "xhigh", "gpt-6.2-sol:max"),
+            ("max", "max", "gpt-6.2-sol:max"),
+        )
+    }
+    names = list(chains)[list(chains).index(first) :]
+    windows = {providers.strip_effort(item): 872_000 for chain in chains.values() for item in chain}
+    return _input(
+        **{
+            "chain": [_reviewer(name, pool="claude", model=f"@{name}") for name in names],
+            "candidates": {name: chains[name] for name in names},
+            "served": _served(*windows),
+            "capacities": dict.fromkeys(names, 872_000),
+            "windows": windows,
+            "pool_providers": {"claude": "anthropic"},
+            **overrides,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "following"), [("large", "openai-codex/gpt-6.3-astra:xhigh"), ("huge", "openai-codex/gpt-6.3-astra:max")]
+)
+def test_a_quota_with_no_fallback_moves_the_next_reviewer_to_another_provider(first: str, following: str) -> None:
+    selection = _shared_primary_input(first)
+    failed = Attempt(1, first, ABSENT, "quota", provider="anthropic", target=selection.candidates[first][0])
+    step = next_step(selection, [failed])
+    assert step.kind == REVIEW and step.resolution is not None
+    assert step.resolution.target == following
+
+
+def test_a_quota_on_the_last_reviewer_leaves_its_other_provider_to_the_next_run() -> None:
+    selection = _shared_primary_input("max")
+    failed = Attempt(1, "max", ABSENT, "quota", provider="anthropic", target=selection.candidates["max"][0])
+    later = replace(selection, pool_blocked_until=pool_resets(selection, [failed]))
+    step = next_step(later, [])
+    assert step.kind == REVIEW and step.resolution is not None
+    assert step.resolution.target == "openai-codex/gpt-6.3-astra:max"
+
+
+def test_a_quota_on_every_provider_still_waits() -> None:
+    selection = _shared_primary_input("large")
+    attempts = [
+        Attempt(1, "large", ABSENT, "quota", provider="anthropic", target=selection.candidates["large"][0]),
+        Attempt(2, "huge", ABSENT, "quota", provider="openai-codex", target=selection.candidates["huge"][1]),
+    ]
+    assert next_step(selection, attempts).kind == PENDING
+
+
 def test_a_new_pool_block_records_the_spent_models_and_a_later_run_skips_only_those() -> None:
-    attempts = [Attempt(1, "medium", ABSENT, "quota", provider="anthropic", target=SONNET[0])]
+    attempts = [Attempt(1, "medium", ABSENT, "quota", provider="openai-codex", target=SONNET[0])]
     selection = _pool_input()
     block = pool_resets(selection, attempts)["claude"]
     assert block.models == tuple(sorted(providers.strip_effort(item) for item in SONNET))
