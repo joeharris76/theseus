@@ -7,7 +7,7 @@
     "Guardrail: adopt one repository first (Theseus) and confirm its review before merging the next. On failure stop and ask the owner."
   ],
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.",
-  "description": "In one PR, or two if the gate requires the lock first, update the Theseus lock, name BenchBox develop as the shared source, and delete the local overlay and omp section.",
+  "description": "Update the Theseus lock, name BenchBox develop as the shared source, and delete the local overlay, the omp section and the Theseus omp-pin-bump workflow, which would otherwise keep proposing a separate version. Use two PRs only if the gate needs the lock first.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
@@ -15,6 +15,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "89249d156e0d4f9e9cdb3b0703e514d0",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:26:36Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "e3bf0b96893545c388213bd62c38a89a",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
