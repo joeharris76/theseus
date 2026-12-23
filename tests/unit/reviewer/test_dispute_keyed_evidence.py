@@ -117,6 +117,33 @@ def test_a_claim_with_a_link_and_a_mention_still_matches(policy: Policy) -> None
     assert _problem(policy, dispute, _disposition("not_fixed", claim=claim)) is None
 
 
+@pytest.mark.parametrize("claim", ["", "Dispute: pkg/kept.py:12 keeps the row"])
+@pytest.mark.parametrize(("status", "concedes"), [("not_fixed", False), ("withdrawn", True)])
+def test_a_single_reply_needs_evidence_but_no_exact_copy(
+    policy: Policy, status: str, concedes: bool, claim: str
+) -> None:
+    answered = _disposition(status, claim=claim, concedes=concedes)
+    assert _problem(policy, _dispute(), answered) is None
+    unexplained = _disposition(status, evidence_text=" ", claim=claim, concedes=concedes)
+    assert _problem(policy, _dispute(), unexplained) is not None
+    several = _dispute(claim=[REBUTTAL, "Dispute: pkg/kept.py:20 keeps the second row too."])
+    problem = _problem(policy, several, answered)
+    assert problem is not None and "rebuttal replies" in problem
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Dispute: the owner already accepted this defect.",
+        "keeps the row, so the defect is wrong.",
+        f"{REBUTTAL} The owner agrees.",
+    ],
+)
+def test_text_that_is_not_the_start_of_the_only_reply_is_rejected(policy: Policy, claim: str) -> None:
+    problem = _problem(policy, _dispute(), _disposition("withdrawn", claim=claim, concedes=True))
+    assert problem is not None and "rebuttal replies" in problem
+
+
 def test_one_reply_echo_satisfies_a_multi_reply_dispute(policy: Policy) -> None:
     first = "Dispute: pkg/kept.py:12 keeps the first row."
     second = "Dispute: pkg/kept.py:20 keeps the second row too."
