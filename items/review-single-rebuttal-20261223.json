@@ -1,14 +1,14 @@
 {
   "acceptance": [
     "Decision gate: a test with a partly copied single rebuttal must be rejected on current main first. If it is not, stop and correct the diagnosis instead of changing code.",
-    "Verify: with one rebuttal, a partial, reworded or empty copy no longer invalidates the verdict, and the stored claim is the exact rebuttal.",
-    "Verify: with two or more rebuttals, an inexact copy is still rejected.",
-    "Verify: a missing disposition, a missing concedes value and contradictory statuses are still rejected.",
+    "Verify: with one rebuttal and stated evidence, a partial, reworded or empty copy no longer invalidates the verdict.",
+    "Verify: with one rebuttal and no evidence, an inexact copy is still rejected, so text injected into a reply cannot withdraw a finding unexplained.",
+    "Verify: with two or more rebuttals, an inexact copy is still rejected; a missing disposition, a missing concedes value and contradictory statuses are still rejected.",
     "Verify: the prompt describes the new rule, and the protocol tests and project static checks pass on the final commit.",
     "Guardrail: never change the reviewer's decision, status or concedes value."
   ],
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.",
-  "description": "dispute_problems in protocol.py rejects a whole verdict when the reviewer copies a rebuttal inexactly. A valid SHIP on #196 was lost this way. Expected: when a disputed finding has exactly one rebuttal, Theseus uses the text it already holds.",
+  "description": "dispute_problems in protocol.py rejects a whole verdict when the reviewer copies a rebuttal inexactly. A valid SHIP on #196 was lost this way. Expected: when a disputed finding has exactly one rebuttal and the reviewer gives evidence, an exact copy is not required.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
@@ -24,6 +24,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "b535f0042aad4876b9e4ea067a6ad387",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:36:59Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8720302eee844aa094d20fff04e7fdb3",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
