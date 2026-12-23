@@ -299,12 +299,56 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str, str], str]:
         return files[(repo, ref, path)]
 
     monkeypatch.setattr(check, "fetch_text", fetch)
-    monkeypatch.setattr(check, "_request", lambda _token, _url: {"commit": {"sha": tip}})
+    monkeypatch.setattr(check, "_request", lambda _token, _url: {"commit": {"sha": tip}, "protected": True})
+    monkeypatch.setattr(check, "fetch_review_edit", lambda _token, _node: (None, False))
     return files
 
 
 def test_adopting_an_identical_source_needs_no_owner_evidence(sources: dict[tuple[str, str, str], str]) -> None:
     assert _refusals([], [POLICY_PATH, ".github/review-omp-config.yml"]) == []
+
+
+def _approval(body: str | None = None, **fields: Any) -> dict[str, Any]:
+    return _evidence(body=f"{_line()}\n" if body is None else body, **fields)
+
+
+def test_adopting_an_identical_source_needs_the_owners_approval(sources: dict[tuple[str, str, str], str]) -> None:
+    files = [POLICY_PATH, ".github/review-omp-config.yml"]
+    assert _refusals([_approval()], files) == []
+    refused = _refusals([], files)
+    assert len(refused) == 1 and refused[0].endswith(_line())
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        _approval(updated_at="2026-10-27T21:00:00Z"),
+        _approval(login="someone-else"),
+        _approval(user_type="Bot"),
+        _approval(_line(head="b" * 40)),
+        _approval(_line(repository="acme/other")),
+        _approval(_line(branch="next")),
+        _approval(_line(path=".github/other.yml")),
+        _approval(f"Approved.\n{_line()}"),
+        _evidence(),
+    ],
+)
+def test_only_the_exact_unedited_approval_of_an_owner_adopts_a_source(
+    sources: dict[tuple[str, str, str], str], comment: dict[str, Any]
+) -> None:
+    refused = _refusals([comment], [POLICY_PATH])
+    assert len(refused) == 1 and "without the owner's approval" in refused[0]
+
+
+def test_an_approval_edited_in_place_is_refused(
+    sources: dict[tuple[str, str, str], str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(check, "fetch_review_edit", lambda _token, _node: ("2026-10-27T21:00:00Z", False))
+    assert "without the owner's approval" in " ".join(_refusals([_approval()], [POLICY_PATH]))
+
+
+def test_a_source_approval_is_no_pin_bump_evidence(texts: dict[str, str]) -> None:
+    assert "no owner evidence" in " ".join(_refusals([_approval()], [POLICY_PATH]))
 
 
 def test_leaving_an_identical_source_needs_no_owner_evidence(sources: dict[tuple[str, str, str], str]) -> None:
@@ -314,15 +358,18 @@ def test_leaving_an_identical_source_needs_no_owner_evidence(sources: dict[tuple
     assert _refusals([], [POLICY_PATH]) == []
 
 
-def test_moving_to_an_identical_source_needs_no_owner_evidence(sources: dict[tuple[str, str, str], str]) -> None:
+def test_moving_to_an_identical_source_needs_approval_of_the_new_one(
+    sources: dict[tuple[str, str, str], str],
+) -> None:
     sources[("o/r", "develop", POLICY_PATH)] = _sourced()
     sources[("o/r", HEAD, POLICY_PATH)] = _sourced("acme/other")
-    assert _refusals([], [POLICY_PATH]) == []
+    assert "without the owner's approval" in " ".join(_refusals([_approval()], [POLICY_PATH]))
+    assert _refusals([_approval(_line("acme/other"))], [POLICY_PATH]) == []
 
 
 @pytest.mark.parametrize("direction", ["adopt", "leave", "move"])
 @pytest.mark.parametrize("differs", ["pin", "overlay"])
-def test_a_source_change_that_changes_what_is_in_effect_is_refused_even_with_evidence(
+def test_a_source_change_that_changes_what_is_in_effect_is_refused_even_with_approval(
     sources: dict[tuple[str, str, str], str], direction: str, differs: str
 ) -> None:
     tip = "c" * 40
@@ -338,7 +385,7 @@ def test_a_source_change_that_changes_what_is_in_effect_is_refused_even_with_evi
             sources[(changed_repo, tip, ".github/review.yml")] = NEW
         else:
             sources[(changed_repo, tip, ".github/review-omp-config.yml")] = "models: {a: 1}\n"
-    refusals = _refusals([_evidence()], [POLICY_PATH])
+    refusals = _refusals([_evidence(), _approval(_line(changed_repo))], [POLICY_PATH])
     assert len(refusals) == 1
     name = "omp pin" if differs == "pin" else "reviewer overlay"
     assert f"the {name} in effect differ" in refusals[0]
@@ -360,6 +407,15 @@ def test_a_source_that_cannot_be_compared_is_refused(
         del sources[missing]
     refusals = _refusals([_evidence()], [POLICY_PATH])
     assert len(refusals) == 1 and message in refusals[0]
+
+
+@pytest.mark.parametrize("protection", [{"protected": False}, {}])
+def test_an_unprotected_source_branch_is_refused(
+    sources: dict[tuple[str, str, str], str], monkeypatch: pytest.MonkeyPatch, protection: dict[str, Any]
+) -> None:
+    monkeypatch.setattr(check, "_request", lambda _token, _url: {"commit": {"sha": "c" * 40}, **protection})
+    refused = _refusals([_approval()], [POLICY_PATH])
+    assert len(refused) == 1 and f"{SOURCE_REPO}: branch main is not protected" in refused[0]
 
 
 def test_a_change_that_leaves_the_source_alone_is_not_compared(sources: dict[tuple[str, str, str], str]) -> None:

@@ -616,15 +616,11 @@ def fetch_bump_refusals(
         return fetch_text(token, head_repo, path, pull["head"]["sha"])
 
     @functools.cache
-    def branch_tip(repository: str, branch: str) -> str:
-        url = f"{API_ROOT}/repos/{repository}/branches/{urllib.parse.quote(branch, safe='')}"
+    def branch_info(repository: str, branch: str) -> Any:
         try:
-            sha = (_request(token, url).get("commit") or {}).get("sha")
+            return _request(token, f"{API_ROOT}/repos/{repository}/branches/{urllib.parse.quote(branch, safe='')}")
         except CheckError as exc:
             raise github.GitHubError(str(exc)) from exc
-        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
-            raise github.GitHubError(f"branch {branch} has no readable tip")
-        return sha
 
     def file_at(repository: str, commit: str, path: str) -> bytes:
         try:
@@ -645,7 +641,7 @@ def fetch_bump_refusals(
             fixture_prefix=fixture_prefix,
             read_overlay=read_overlay,
             read_side=read_side,
-            read_source=functools.partial(omp_source.resolve, branch_tip=branch_tip, file_at=file_at),
+            read_source=functools.partial(omp_source.resolve, branch_info=branch_info, file_at=file_at),
             attesters=attesters,
             unedited=unedited,
             complete=complete,

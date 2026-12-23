@@ -68,12 +68,20 @@ def merge_base(repo: str, base: str, head: str) -> str | None:
     return sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None
 
 
-def branch_tip(repo: str, branch: str) -> str:
-    """The commit the branch points at now, as opposed to the base a pull request last recorded."""
-    sha = (get_json(f"repos/{repo}/branches/{quote(branch, safe='')}").get("commit") or {}).get("sha")
+def branch_info(repo: str, branch: str) -> Any:
+    return get_json(f"repos/{repo}/branches/{quote(branch, safe='')}")
+
+
+def tip_of(info: Any, branch: str) -> str:
+    sha = (info.get("commit") or {}).get("sha")
     if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise GitHubError(f"branch {branch} has no readable tip")
     return sha
+
+
+def branch_tip(repo: str, branch: str) -> str:
+    """The commit the branch points at now, as opposed to the base a pull request last recorded."""
+    return tip_of(branch_info(repo, branch), branch)
 
 
 def file_at(repo: str, ref: str, path: str) -> bytes | None:

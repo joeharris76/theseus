@@ -16,7 +16,7 @@ POLICY_FILE = "omp-source-policy.yml"
 OVERLAY_FILE = "omp-source-overlay.yml"
 PIN_KEY = "omp_pin_file"
 
-BranchTip = Callable[[str, str], str]
+BranchInfo = Callable[[str, str], Any]
 FileAt = Callable[[str, str, str], bytes | None]
 
 
@@ -38,13 +38,16 @@ def _mapping(text: str, where: str) -> Mapping[str, Any]:
     return data
 
 
-def resolve(source: OmpSource, branch_tip: BranchTip | None = None, file_at: FileAt | None = None) -> Resolved:
-    """Read the source policy and its overlay at the one commit the branch points at now."""
+def resolve(source: OmpSource, branch_info: BranchInfo | None = None, file_at: FileAt | None = None) -> Resolved:
+    """Read the source policy and its overlay at the one commit the protected branch points at now."""
     repository = f"omp source {source.repository}"
     try:
-        commit = (branch_tip or github.branch_tip)(source.repository, source.branch)
+        info = (branch_info or github.branch_info)(source.repository, source.branch)
+        commit = github.tip_of(info, source.branch)
     except (github.GitHubError, ValueError) as exc:
         raise PolicyError(f"{repository}: branch {source.branch} cannot be resolved: {exc}") from exc
+    if info.get("protected") is not True:
+        raise PolicyError(f"{repository}: branch {source.branch} is not protected; a source branch must be protected")
 
     def read(path: str) -> tuple[str, str]:
         where = f"{repository}: {path} at commit {commit}"

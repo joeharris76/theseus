@@ -46,12 +46,13 @@ class Source:
         self.files = _source_files() if files is None else files
         self.tips = [FIRST, SECOND]
         self.reads: list[tuple[str, str, str]] = []
-        monkeypatch.setattr(github, "branch_tip", self.branch_tip)
+        self.protection: dict[str, Any] = {"protected": True}
+        monkeypatch.setattr(github, "branch_info", self.branch_info)
         monkeypatch.setattr(github, "file_at", self.file_at)
 
-    def branch_tip(self, repository: str, branch: str) -> str:
+    def branch_info(self, repository: str, branch: str) -> dict[str, Any]:
         assert (repository, branch) == (SOURCE["repository"], SOURCE["branch"])
-        return self.tips.pop(0)
+        return {"commit": {"sha": self.tips.pop(0)}, **self.protection}
 
     def file_at(self, repository: str, commit: str, path: str) -> bytes | None:
         self.reads.append((repository, commit, path))
@@ -222,7 +223,7 @@ def test_an_unusable_source_stops_the_plan_naming_the_file_and_commit(
     assert message in error
 
 
-@pytest.mark.parametrize("failing", ["branch_tip", "file_at"])
+@pytest.mark.parametrize("failing", ["branch_info", "file_at"])
 def test_a_github_error_stops_the_plan(
     failing: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -236,7 +237,20 @@ def test_a_github_error_stops_the_plan(
     assert code == 2
     error = capsys.readouterr().err
     assert SOURCE["repository"] in error and "HTTP 502" in error
-    assert ("branch main" if failing == "branch_tip" else SOURCE_POLICY_PATH) in error
+    assert ("branch main" if failing == "branch_info" else SOURCE_POLICY_PATH) in error
+
+
+@pytest.mark.parametrize("protection", [{"protected": False}, {}, {"protected": "true"}])
+def test_an_unprotected_source_branch_stops_the_plan(
+    protection: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = Source(monkeypatch)
+    source.protection = protection
+    code, out = _plan(tmp_path, monkeypatch)
+    assert code == 2
+    assert not (out / cli.PLAN_FILE).exists()
+    assert source.reads == []
+    assert f"{SOURCE['repository']}: branch main is not protected" in capsys.readouterr().err
 
 
 def test_the_local_review_takes_the_source_from_the_base_not_the_head(tmp_path: Path) -> None:

@@ -73,6 +73,10 @@ def _effective(
 def _source_refusals(
     base_text: str,
     head_text: str,
+    comments: Sequence[Mapping[str, Any]],
+    head_sha: str,
+    attesters: frozenset[str],
+    unedited: Callable[[str], bool],
     read_side: Callable[[str, str], str],
     read_source: Callable[[policy.OmpSource], omp_source.Resolved],
 ) -> list[str]:
@@ -85,14 +89,48 @@ def _source_refusals(
                 "this PR changes where the omp pin and reviewer overlay come from, and those in effect at its "
                 f"{side} cannot be established: {exc}"
             ]
+    reasons = []
     differing = [name for name, base, head in zip(("omp pin", "reviewer overlay"), *found, strict=True) if base != head]
-    if not differing:
-        return []
-    return [
-        f"this PR changes omp_source so that the {' and '.join(differing)} in effect differ between its base and "
-        "head; adopting, leaving or changing a source is accepted only when both are identical. Change the pin or "
-        "overlay where it lives now, in its own PR"
-    ]
+    if differing:
+        reasons.append(
+            f"this PR changes omp_source so that the {' and '.join(differing)} in effect differ between its base and "
+            "head; adopting, leaving or changing a source is accepted only when both are identical. Change the pin or "
+            "overlay where it lives now, in its own PR"
+        )
+    declared = _declared_source(head_text)
+    if declared and declared != _declared_source(base_text):
+        source = policy.parse_omp_source(declared["omp_source"])
+        line = (
+            f"Omp candidate check: source={source.repository} branch={source.branch} policy={source.policy} "
+            f"head={head_sha} result=approved"
+        )
+        if not _attested(comments, attesters, unedited, line.__eq__):
+            reasons.append(
+                f"this PR points the omp pin and reviewer overlay at {source.repository} without the owner's approval: "
+                "an owner must post this line, and nothing else, as the entire body of an unedited comment: "
+                f"{line}"
+            )
+    return reasons
+
+
+def _attested(
+    comments: Sequence[Mapping[str, Any]],
+    attesters: frozenset[str],
+    unedited: Callable[[str], bool],
+    accepts: Callable[[str], bool],
+) -> bool:
+    """Whether an attester's own unedited comment has a whole body that `accepts`."""
+    for comment in comments:
+        if comment.get("login") not in attesters or comment.get("user_type") != "User":
+            continue
+        created = github.parse_time(comment.get("created_at"))
+        if created is None or created.tzinfo is None or comment.get("updated_at") != comment.get("created_at"):
+            continue
+        if accepts(str(comment.get("body") or "").replace("\r\n", "\n").strip()):
+            node_id = comment.get("node_id")
+            if isinstance(node_id, str) and unedited(node_id):
+                return True
+    return False
 
 
 def owner_evidence(
@@ -105,18 +143,13 @@ def owner_evidence(
     attesters: frozenset[str],
     unedited: Callable[[str], bool],
 ) -> bool:
-    for comment in comments:
-        if comment.get("login") not in attesters or comment.get("user_type") != "User":
-            continue
-        created = github.parse_time(comment.get("created_at"))
-        if created is None or created.tzinfo is None or comment.get("updated_at") != comment.get("created_at"):
-            continue
-        match = EVIDENCE_LINE.fullmatch(str(comment.get("body") or "").replace("\r\n", "\n").strip())
-        if match and match.groups() == (version, EVIDENCE_PLATFORM, sha256, pin, overlay, head):
-            node_id = comment.get("node_id")
-            if isinstance(node_id, str) and unedited(node_id):
-                return True
-    return False
+    expected = (version, EVIDENCE_PLATFORM, sha256, pin, overlay, head)
+
+    def matches(body: str) -> bool:
+        match = EVIDENCE_LINE.fullmatch(body)
+        return match is not None and match.groups() == expected
+
+    return _attested(comments, attesters, unedited, matches)
 
 
 def refusals(
