@@ -492,6 +492,13 @@
       "status": "open",
       "title": "Stop the reviewer reporting invisible characters in ASCII-only files"
     },
+    "reviewer-invisible-character-guard-misses-high-findings-20261223": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Invisible-character false positives still block merges when raised as High"
+    },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
       "claim": null,
       "needs": [],
