@@ -496,9 +496,9 @@
     },
     "review-quota-own-provider-20261223": {
       "claim": {
-        "expires_at": "2026-12-24T21:17:17Z",
-        "generation": "ecdee804eebf4ab8849a9baecc714788",
-        "renewals": 0,
+        "expires_at": "2026-12-24T21:56:41Z",
+        "generation": "0590d84cc2fe4520a36e240ea40f1706",
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
       },
       "needs": [],
