@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import capacity, cli, local, omp_pin, selection
+from . import capacity, cli, local, omp_pin, omp_source, selection
 from .policy import PolicyError, Reviewer
 
 SCHEMA = 1
@@ -89,8 +89,14 @@ def _catalog(trusted: local.Trusted, reader: CatalogReader, plan: Mapping[str, A
 
     configured = omp_pin.configured_binary()
     try:
-        binary = configured or omp_pin.install(omp_pin.pin_from_text(trusted.policy))
-        config_text = dict(trusted.files)[plan["omp_config"]]
+        pin_file = plan.get(omp_source.PIN_KEY)
+        pin_text = Path(pin_file).read_text(encoding="utf-8") if pin_file else trusted.policy
+        binary = configured or omp_pin.install(omp_pin.pin_from_text(pin_text))
+        config_text = (
+            Path(plan["omp_config"]).read_text(encoding="utf-8")
+            if pin_file
+            else dict(trusted.files)[plan["omp_config"]]
+        )
         return capacity.measure(plan, config_text, lambda: reader(binary, config_text))
     except (
         omp_pin.PinError,

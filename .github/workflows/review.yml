@@ -310,6 +310,7 @@ jobs:
         timeout-minutes: 5
         working-directory: trusted
         env:
+          GH_TOKEN: ${{ github.token }}
           OMP_GATEWAY_TOKEN: ${{ secrets.REVIEW_GATEWAY_TOKEN }}
           REVIEW_GATEWAY_URL: ${{ secrets.REVIEW_GATEWAY_URL }}
         run: theseus drive --policy "$POLICY_PATH" health

@@ -41,6 +41,44 @@ promotion:                    # optional; when present, repository is required
 
 Enable `promotion.verify_first_parent_range` on the base branch after its locked reviewer supports the setting. Keep any previous range check until that policy has landed. Each first-parent commit back to (but excluding) the old lock must match exactly one default-branch PR merge with the same tree as its reviewed head. The named App's last gate status at merge must be successful. Only the release tip additionally requires a reviewer verdict. Missing history, ambiguous merges or unavailable evidence hold the promotion. The initial bootstrap has no prior range.
 
+## Shared omp source
+
+Several repositories can read the reviewer overlay and the omp pin from one public repository, so that a model or omp change takes one pull request there:
+
+```yaml
+consumer:
+  omp_source:
+    repository: acme/review-config   # owner/name
+    branch: main
+    policy: .github/review.yml       # the source repository's review policy
+```
+
+With `omp_source`, both `consumer.omp_config` and the top-level `omp` section must be absent. The source policy supplies its `omp` section and its `consumer.omp_config` overlay; nothing else is shared. It must hold both itself and cannot name another `omp_source`.
+
+Each run resolves `branch` to one commit while building the plan, reads the source policy and overlay at that commit, and uses those copies for the rest of the run. The plan records the repository, branch and commit, and the omp install step's summary shows the short commit. The gateway health check, which has no plan, reads the branch itself. The job's read token is enough. An unresolvable branch, a missing or invalid file, or a GitHub error stops the plan; nothing falls back to another copy. The setting comes from the trusted base-branch policy, so a pull request cannot change the source used for its own review.
+
+Theseus follows the branch by design: it reads whatever the branch holds. **One bad change to the source branch affects every repository that reads it, from its next run, without a pull request in any of them.** Nothing in a consumer asks for owner evidence when the source changes, so the source repository's own review gate and pin evidence rule are what protect every repository reading it.
+
+The source branch must be protected, by a branch protection rule or a ruleset. Planning, the gateway health check and the review gate refuse a branch that GitHub does not report as protected. That report does not say which rules apply, so require review and pin evidence on the branch yourself.
+
+Pin commands (`omp-bump`, `omp-watch`, `omp-candidate-check`, `install-omp`) run in the source repository.
+
+To adopt it:
+
+1. Move the repository's lock to a Theseus version that supports `omp_source`, and merge that.
+2. In a second pull request, add `omp_source` and delete the `omp` section, `consumer.omp_config` and the overlay file.
+3. An owner (a login in `consumer.attesters`) posts this line on that pull request as the entire body of a comment, and does not edit it, with the values from the head's `omp_source` and the pull request's current head:
+
+   ```text
+   Omp candidate check: source=<repository> branch=<branch> policy=<policy path> head=<40-hex head> result=approved
+   ```
+
+   A new push needs a new comment. The gate's refusal prints the exact line.
+
+The review gate accepts a pull request that adds, removes or changes `omp_source` only when the parsed omp pin and the overlay text in effect at its head are identical to those in effect at its base; no owner comment overrides this. Adding or changing a source also needs the approval line; removing one does not. The approval never stands in for pin bump evidence, nor the reverse. Make the source match the local pin and overlay before switching, and change either one in its own pull request.
+
+To undo it, remove `omp_source` and restore the `omp` section, `consumer.omp_config` and the overlay file with exactly what the source branch holds now. If the source is broken, fix or revert it there first: the gate cannot compare against a source it cannot read.
+
 ## Lock changes
 
 A consumer's review never reads Theseus source. A pull request that changes the lock is planned and reviewed as an ordinary pull request: the lock file is a changed file, the verdict carries across heads by the ordinary rules, and the brief and the reviewed paths hold nothing from the Theseus repository. Theseus code is reviewed in the Theseus repository under its own gate.

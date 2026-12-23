@@ -39,6 +39,7 @@ from . import (
     github,
     intent,
     omp_pin,
+    omp_source,
     processes,
     promotion,
     protocol,
@@ -851,6 +852,12 @@ def command_plan(args: argparse.Namespace) -> int:
     pr = _pr_number(args.pr)
     out_dir = Path(args.out)
     plan = _base_plan(policy, repo, pr, run_id)
+    if policy.consumer.omp_source is not None:
+        try:
+            omp_source.apply(plan, policy.consumer.omp_source, out_dir)
+        except PolicyError as exc:
+            print(f"review-verdict: error: {exc}", file=sys.stderr)
+            return 2
     pull = github.get_json(f"repos/{repo}/pulls/{pr}")
     plan["base_sha"] = pull["base"]["sha"]
     plan["base_ref"] = pull["base"]["ref"]
