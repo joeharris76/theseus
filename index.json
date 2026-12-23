@@ -195,17 +195,12 @@
       "title": "Re-test and report upstream: omp ignores role-keyed retry.fallbackChains for a --model @role selector"
     },
     "omp-stable-pin-20261220": {
-      "claim": {
-        "expires_at": "2026-12-24T20:27:27Z",
-        "generation": "e86c5f66f446484b8074b4382b2faa76",
-        "renewals": 1,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [
         "theseus-self-lock-0-3-10-20261222"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Pin omp 19.8.9 or later in Theseus"
     },
     "omp19-read-range-phantom-line-20261205": {
