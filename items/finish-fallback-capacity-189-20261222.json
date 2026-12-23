@@ -6,6 +6,7 @@
   ],
   "context": "Plan: replace Opus 5.5 and Sonnet 5.5 with 5.6 in every chain, and pin hosted reviews to omp 19.8.9 or later in Theseus, BenchBox, benchbox-datagen and benchbox-sqlglot. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.\n\n22 Dec 2026: merged main with 0.3.10 into the branch locally (head 4d56c225fc, not pushed). Repaired one merge conflict git did not report: a removed model constant. 685 focused tests pass, 3 Linux-only skips. Still held until the hosted 5.6 switch is done, as the owner decided.",
   "description": "Owner decision 22 December: do this after the Claude 5.6 switch. Local commits on fix/fit-usage-limit-fallbacks are ahead of the pushed head and must be rebased onto main after 0.3.10. Decision gate: do not push or request review before hosted-routes-20261220 is done.",
+  "drop_reason": "Owner decision 23 December 2026: close #189. omp 19.8.9 already skips a fallback that cannot hold the session, and #189 does not fix the waiting-review fault. Successor: review-quota-own-provider-20261223.",
   "links": [
     "https://github.com/joeharris76/theseus/pull/189"
   ],
@@ -24,6 +25,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "c5089bd9dbfb446d8f117114e9bf4b94",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:25:20Z",
+      "client": "omp-coding-agent",
+      "op": "drop",
+      "op_id": "25eb20a5a0644a7b969a969d91c4281d",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]

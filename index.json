@@ -70,7 +70,7 @@
         "hosted-routes-20261220"
       ],
       "priority": "medium",
-      "status": "open",
+      "status": "dropped",
       "title": "Finish #189: fallback capacity, isolated quota chains and receipts after the 5.6 switch"
     },
     "gate-sweep-dispatch-input-20261205": {
