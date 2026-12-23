@@ -509,10 +509,15 @@
       "title": "Let a repository read its model overlay and omp pin from one shared source"
     },
     "review-single-rebuttal-20261223": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-24T21:17:12Z",
+        "generation": "990553c3e7b2454490d59f4e27fd6bb2",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Attach a finding's only rebuttal instead of requiring the reviewer to copy it"
     },
     "review-sweep-retries-quota-failures-20261216": {
