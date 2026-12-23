@@ -117,6 +117,20 @@ def test_a_claim_with_a_link_and_a_mention_still_matches(policy: Policy) -> None
     assert _problem(policy, dispute, _disposition("not_fixed", claim=claim)) is None
 
 
+@pytest.mark.parametrize("claim", ["", "Dispute: pkg/kept.py:12 keeps the row", "a paraphrase"])
+@pytest.mark.parametrize(("status", "concedes"), [("not_fixed", False), ("withdrawn", True)])
+def test_a_single_reply_needs_evidence_but_no_exact_copy(
+    policy: Policy, status: str, concedes: bool, claim: str
+) -> None:
+    answered = _disposition(status, claim=claim, concedes=concedes)
+    assert _problem(policy, _dispute(), answered) is None
+    unexplained = _disposition(status, evidence_text=" ", claim=claim, concedes=concedes)
+    assert _problem(policy, _dispute(), unexplained) is not None
+    several = _dispute(claim=[REBUTTAL, "Dispute: pkg/kept.py:20 keeps the second row too."])
+    problem = _problem(policy, several, answered)
+    assert problem is not None and "rebuttal replies" in problem
+
+
 def test_one_reply_echo_satisfies_a_multi_reply_dispute(policy: Policy) -> None:
     first = "Dispute: pkg/kept.py:12 keeps the first row."
     second = "Dispute: pkg/kept.py:20 keeps the second row too."
@@ -516,7 +530,7 @@ def test_replay_fixtures_produce_published_dispositions(policy: Policy, tmp_path
 @pytest.mark.parametrize(
     "prior",
     [
-        _disposition("not_fixed", claim="Dispute: a paraphrase of the rebuttal."),
+        _disposition("not_fixed", evidence_text="", claim="Dispute: a paraphrase of the rebuttal."),
         _disposition("not_fixed", evidence_text="pkg/kept.py:2 still drops the row.", concedes=True),
         _disposition("not_fixed", concedes=None),
         _disposition("withdrawn", evidence_text="", claim="not the rebuttal", concedes=False),

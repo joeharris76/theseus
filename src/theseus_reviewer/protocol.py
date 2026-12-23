@@ -1097,6 +1097,7 @@ def dispute_problems(verdict: Verdict, plan: Mapping[str, Any]) -> dict[str, str
         elif (
             entry.status in (NOT_FIXED, WITHDRAWN)
             and not demoted
+            and (len(claims[defect_id]) > 1 or not (entry.evidence or "").strip())
             and (not entry.claim.strip() or all(claim_hash(entry.claim) != known for known in claims[defect_id]))
         ):
             problems[defect_id] = (
