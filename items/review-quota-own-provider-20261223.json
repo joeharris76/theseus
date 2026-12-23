@@ -6,6 +6,7 @@
     "Verify: the selection tests and the project static checks pass on the final commit.",
     "Guardrail: change only the quota model calculation and its tests. Do not raise attempt limits or approve anything that was previously held."
   ],
+  "closing_note": "Merged as #198 (66024e4603) with a hosted SHIP and green checks. The new cases failed on main first. After an Anthropic quota failure with no omp fallback, large and huge move to the next reviewer on GPT-6.3 Astra, and max continues on Astra in the next run. A full-review scenario ships on GPT after two Claude quota failures and checks the model. The review still waits when every provider is out. No live quota event has been seen.",
   "context": "Reproduced in simulation with real Theseus code; omp missed the fallback in 1 of 18 local runs. No live quota event has been seen. Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.",
   "description": "When a provider reports a quota limit and omp did not fall back, _quota_models in selection.py marks every model in the chain as spent, including fallbacks from other providers that were never tried. Large, huge and max reviews then wait. Expected: only the failing provider's models are spent and the next eligible fallback runs.",
   "links": [
@@ -71,6 +72,15 @@
       "generation": "0590d84cc2fe4520a36e240ea40f1706",
       "op": "take",
       "op_id": "914d4df71ed84daf800cf9e2218f15a6",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T21:56:44Z",
+      "client": "omp-coding-agent",
+      "generation": "0590d84cc2fe4520a36e240ea40f1706",
+      "op": "finish",
+      "op_id": "8b48ab3530c14969bd49ef41d4f04d7d",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
