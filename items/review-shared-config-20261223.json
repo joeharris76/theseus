@@ -8,6 +8,17 @@
     "Guardrail: read the public source without new secrets or broader permissions, and keep the Theseus lock in each repository."
   ],
   "context": "Tradeoff accepted by the owner: one bad shared change affects all four repositories. Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-23T20:25:38Z",
+      "session": "4f6ad4d31eed4e3587fe37299bef7a61",
+      "source": "Owner decision form, answered and confirmed by the owner on 23 December 2026",
+      "text": "All four repositories read one shared model and omp setting kept in BenchBox, shipped in the same release as the two fixes."
+    }
+  ],
   "description": "Four repositories hold the same overlay and omp pin, so one change needs four PRs. Add one optional policy setting naming a source repository and protected branch. Theseus then reads the overlay and the omp section from that source. The setting lives in the trusted base-branch policy, never in the PR under review. BenchBox is the intended source and keeps its files where the gateway already reads them.",
   "sessions": [
     {
@@ -16,6 +27,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "bfc96e51ab1a4a6c9f6fd5ac79e7d3af",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:25:38Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "95f699bad3e5421ba85cfc9923c6842e",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
