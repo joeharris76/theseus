@@ -5,7 +5,11 @@
     "Merged with a SHIP and green checks, and the next hosted review reports the new omp version.",
     "Rollback: revert through review, after any 5.6 overlay is back on 5.5."
   ],
-  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n22 Dec 2026: needs the self-lock first because 0.3.1 cannot read contract 2 evidence. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.",
+  "acceptance_met": [
+    "Only the omp section changes. Version is 19.8.9 or a later qualified stable, and the build and three digests equal those in BenchBox.",
+    "The checker runs from the exact clean PR head with the tracked policy and overlay; the owner line is the whole, unedited comment and names that head."
+  ],
+  "context": "Owner choices, 20 Dec 2026: full A–D; latest stable compatible omp, never 19.4.9. Normal independent review, exact-head checks, no bypass or owner impersonation. Record checks and revision; stop on missing authority or evidence. No secrets or raw logs.\n\n22 Dec 2026: needs the self-lock first because 0.3.1 cannot read contract 2 evidence. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.\n\n2026-12-23: gateway restarted on 19.8.9. joeharris76/theseus#194 opened from the clean qualified head; 32/32 checks on darwin-arm64, and on Linux x64 and arm64 in Theseus run 51235696305.",
   "description": "Pin the build qualified by omp-newest-qualified-20261220, changing only the omp section. External gate: BenchBox gateway-restart-19-8-9-20261222 is done, so the gateway and clients run the same build.",
   "sessions": [
     {
@@ -47,6 +51,14 @@
       "generation": "ae25fa51a74941119f76147c36e37751",
       "op": "take",
       "op_id": "dd97d5ff121f4519b926ccece9f13e4f",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T07:07:11Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "6ae4848efb1f4c54abc5720f5b71b778",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
