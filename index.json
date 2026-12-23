@@ -478,6 +478,13 @@
       "status": "dropped",
       "title": "Review large passive payloads without exposing bulk bytes to models"
     },
+    "review-quota-own-provider-20261223": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Keep fallbacks from other providers available after a quota failure"
+    },
     "review-sweep-retries-quota-failures-20261216": {
       "claim": null,
       "needs": [],
