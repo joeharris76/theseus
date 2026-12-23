@@ -1,5 +1,6 @@
 {
   "acceptance": [
+    "Decision gate: a test with a partly copied single rebuttal must be rejected on current main first. If it is not, stop and correct the diagnosis instead of changing code.",
     "Verify: with one rebuttal, a partial, reworded or empty copy no longer invalidates the verdict, and the stored claim is the exact rebuttal.",
     "Verify: with two or more rebuttals, an inexact copy is still rejected.",
     "Verify: a missing disposition, a missing concedes value and contradictory statuses are still rejected.",
@@ -15,6 +16,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "090429be5ae847999b0577a004147429",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:27:06Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "b535f0042aad4876b9e4ea067a6ad387",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
