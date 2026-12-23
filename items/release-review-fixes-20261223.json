@@ -1,10 +1,10 @@
 {
   "acceptance": [
     "Decision gate: all three needed items are done and hosted-routes-20261220 is done in all four trackers. The owner has authorized publishing once this holds and the full test suite passes.",
-    "Verify: the full suite and static checks pass on the exact release commit, and the version is unused.",
+    "Verify: the full suite and static checks pass on the exact release commit, and the version is unused (0.3.11 was published by other work on 23 December).",
     "Verify: the published wheel and its vendored copy have matching hashes, and an install from the published artifact reports the new version.",
-    "Verify: release notes name every merged change since 0.3.10, including #197.",
-    "Guardrail: never move or replace a published tag or artifact; fix a bad release with a newer version."
+    "Verify: release notes name every merged change since the previous release.",
+    "Guardrail: check for another release in progress immediately before publishing. Never move or replace a published tag or artifact; fix a bad release with a newer version."
   ],
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.",
   "decisions": [
@@ -34,6 +34,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "575b387653de48379cb4fb6831255c56",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:26:34Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "23b2d7d1af134f94ae14a0f078b02d2f",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
