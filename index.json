@@ -503,9 +503,9 @@
     },
     "review-shared-config-20261223": {
       "claim": {
-        "expires_at": "2026-12-24T21:56:46Z",
-        "generation": "03cd70f1758f47a39a11cf83377014d9",
-        "renewals": 0,
+        "expires_at": "2026-12-24T22:27:03Z",
+        "generation": "42d10b40cbf6443caf966babb9014239",
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
       },
       "needs": [],
