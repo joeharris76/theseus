@@ -700,10 +700,8 @@ def test_a_secret_bearing_job_fails_loudly_first_when_the_app_secrets_are_empty(
 def test_the_app_check_accepts_either_identifier_and_refuses_neither(name: str, job: str) -> None:
     expression = load(WORKFLOWS / name)["jobs"][job]["env"]["HAS_APP"]
     accepted = "secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != ''"
-    assert expression in {
-        f"${{{{ {accepted} }}}}",
-        f"${{{{ ({accepted}) && secrets.REVIEW_APP_PRIVATE_KEY != '' }}}}",
-    }
+    expected = {"review.yml": accepted, "gate.yml": f"({accepted}) && secrets.REVIEW_APP_PRIVATE_KEY != ''"}[name]
+    assert expression == f"${{{{ {expected} }}}}"
 
 
 @pytest.mark.parametrize("name", CALLEES)

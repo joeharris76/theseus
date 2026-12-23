@@ -177,7 +177,7 @@ Both workflow files declare `permissions: {}` at the top. No job requests `id-to
 
 The secret-bearing jobs (`review`, `sweep`, `gate`) name the caller's environment through the `environment` input and read their secrets from it. Each callee declares the secrets it uses under `on.workflow_call.secrets`, all `required: true` except the optional ones named below, and every example caller passes each one by name: `secrets: { NAME: ${{ secrets.NAME }} }`. That works even when the secret exists only in the caller's environment (GitHub documentation, "Reuse workflows", updated 2026-10-07).
 
-Do not use `secrets: inherit`. It does not carry secrets to a callee owned by a different account than the caller's organization or enterprise, and it would also expose every repository and organization secret of the caller to the callee. A probe with an organization caller, a user-owned callee and a secret that exists only in the caller's environment showed: passing nothing, or `inherit` to a callee that declares no secrets, leaves the secret empty and the job green; `inherit` to a callee that declares the secret `required: true` fails at startup with `Secret NAME is required, but not provided while calling`; passing the secret by name to a declared callee delivers it. Because the callees declare their secrets as required, both `inherit` and a caller that omits a mapping fail when the workflow starts, and a caller that passes an empty value makes the jobs fail with an `::error::` annotation instead of passing quietly. A test requires every `secrets.NAME` the callees reference to be declared, and every declared secret to be referenced, so an undeclared reference (which would resolve empty) cannot be added.
+Do not use `secrets: inherit`. It does not carry secrets to a callee owned by a different account than the caller's organization or enterprise, and it would also expose every repository and organization secret of the caller to the callee. A probe with an organization caller, a user-owned callee and a secret that exists only in the caller's environment showed: passing nothing, or `inherit` to a callee that declares no secrets, leaves the secret empty and the job green; `inherit` to a callee that declares the secret `required: true` fails at startup with `Secret NAME is required, but not provided while calling`; passing the secret by name to a declared callee delivers it. Because the callees declare their secrets as required, both `inherit` and a caller that omits a required mapping fail when the workflow starts. The two App identifiers are optional (see below): a caller that maps neither fails at the first step of each job that uses the App. Likewise, a caller that passes an empty value makes the jobs fail with an `::error::` annotation instead of passing quietly. A test requires every `secrets.NAME` the callees reference to be declared, and every declared secret to be referenced, so an undeclared reference (which would resolve empty) cannot be added.
 
 An environment's branch policy is checked against the default branch for `pull_request_target` runs, so it does not keep pull request runs away from the secrets. What does is the structure above: the callee runs only the trusted base copy, and candidate code is never executed. `review.yml` needs the seven secrets below; `gate.yml` needs only `REVIEW_CLIENT_ID` and `REVIEW_APP_PRIVATE_KEY`.
 
@@ -211,7 +211,7 @@ Hosted workflows do not change the local flow: `theseus local-review --policy PA
 
 `tests/integration/runs.py` executes `jobs.review.steps` of the shipped `review.yml` against the fake GitHub, fake OMP and fake gateway: every phase step runs the command text from the workflow, with exactly the environment the step names. `tests/integration/test_hosted_pins.py` installs two synthetic locked artifacts (reviewer pin A built from this source, gate pin B with a different gate) through the shipped installer and the shipped install steps, advances the gated branch between the review start and the publish step, and asserts that the posted gate decision comes from pin B in a separate process, that a failing pin B records `gate_failed` and posts no gate status, and that an unresolvable pin B does the same. `tests/unit/test_hosted_workflows.py` pins the structure: SHA-pinned actions, permissions, secret scoping, the guard conditions and the bridge name match.
 
-Not provable offline: environment-secret resolution inside a called workflow, the organisation allow-list, `GITHUB_TOKEN` ceiling enforcement by GitHub, the `workflow_run` delivery itself, the tailnet and gateway, and the App token mint. The offline suite pins the by-name secret mapping (each example caller's `secrets:` equals the callee's declared names, and `inherit` is forbidden) and covers the empty-App refusal step (`test_hosted_workflows.py` runs its script, and `runs.py` executes it as the first step of the review job); the rest is verified at the first live run of each consumer.
+Not provable offline: environment-secret resolution inside a called workflow, the organisation allow-list, `GITHUB_TOKEN` ceiling enforcement by GitHub, the `workflow_run` delivery itself, the tailnet and gateway, and the App token mint. The offline suite pins the by-name secret mapping (each example caller's `secrets:` equals the callee's declared names except the deprecated `REVIEW_APP_ID`, and `inherit` is forbidden) and covers the empty-App refusal step (`test_hosted_workflows.py` runs its script, and `runs.py` executes it as the first step of the review job); the rest is verified at the first live run of each consumer.
 
 ## Migrating from 0.1.x
 
@@ -222,7 +222,7 @@ Not provable offline: environment-secret resolution inside a called workflow, th
 | status context `oracle-verdict` | `review-verdict` (`oracle-verdict` is no longer posted) |
 | policy `status_context: oracle-verdict` | consumers must set `status_context: review-verdict`; a policy left at `oracle-verdict` posts under that name, and the gate, which reads only `review-verdict`, never sees it |
 | status context `oracle-gate` | `review-gate` (`oracle-gate` is no longer posted) |
-| callee secret `ORACLE_APP_ID` | `REVIEW_APP_ID` |
+| callee secret `ORACLE_APP_ID` | `REVIEW_CLIENT_ID`, which holds the App's client ID, not its numeric id |
 | callee secret `ORACLE_APP_PRIVATE_KEY` | `REVIEW_APP_PRIVATE_KEY` |
 | callee secret `ORACLE_GATEWAY_TOKEN` | `REVIEW_GATEWAY_TOKEN` |
 | callee secret `ORACLE_GATEWAY_URL` | `REVIEW_GATEWAY_URL` |
@@ -242,11 +242,11 @@ Not provable offline: environment-secret resolution inside a called workflow, th
 | `Oracle backoff reset: <sha>` | `Review backoff reset: <sha>` (the old form is still read, never written) |
 | owner command `/oracle-review` | `/review` (the old command does nothing) |
 
-The caller's secrets block must map the new names onto the secrets it already holds, by name:
+The caller's secrets block must map the new names onto the secrets it already holds, by name. The client ID is a new value, so store it in the environment first:
 
 ```yaml
 secrets:
-  REVIEW_APP_ID: ${{ secrets.ORACLE_APP_ID }}
+  REVIEW_CLIENT_ID: ${{ secrets.REVIEW_CLIENT_ID }}
   REVIEW_APP_PRIVATE_KEY: ${{ secrets.ORACLE_APP_PRIVATE_KEY }}
   REVIEW_GATEWAY_TOKEN: ${{ secrets.ORACLE_GATEWAY_TOKEN }}
   REVIEW_GATEWAY_URL: ${{ secrets.ORACLE_GATEWAY_URL }}
