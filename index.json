@@ -502,15 +502,10 @@
       "title": "Keep fallbacks from other providers available after a quota failure"
     },
     "review-shared-config-20261223": {
-      "claim": {
-        "expires_at": "2026-12-24T22:27:03Z",
-        "generation": "42d10b40cbf6443caf966babb9014239",
-        "renewals": 1,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Let a repository read its model overlay and omp pin from one shared source"
     },
     "review-single-rebuttal-20261223": {

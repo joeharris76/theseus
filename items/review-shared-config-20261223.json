@@ -7,6 +7,7 @@
     "Verify: repositories without the setting behave exactly as before; policy, driver, pin-check and workflow tests and static checks pass.",
     "Guardrail: read the public source without new secrets or broader permissions, and keep the Theseus lock in each repository."
   ],
+  "closing_note": "Merged as #200 (f7a6e18f42) with a hosted SHIP and green checks. consumer.omp_source names a repository, branch and policy. Planning resolves one commit and stores the pin and overlay; later steps use that copy, and any failure stops the plan. The source branch must be protected. Adopting or changing a source needs identical content and an attester's unedited line: Omp candidate check: source=<repo> branch=<branch> policy=<path> head=<sha> result=approved. The resolver was tried on BenchBox develop. Not yet run in a hosted review; the first adoption will show that.",
   "context": "Tradeoff accepted by the owner: one bad shared change affects all four repositories. Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.\n\nDesign, 23 Dec 2026: optional consumer.omp_source {repository, branch, policy}, exclusive with omp_config and the omp section. command_plan resolves the branch to one commit, stores the overlay and pin with the plan, and later steps use only that copy. The pin gate allows switching to, from or between sources without owner evidence only when the pin and overlay in effect stay identical. No new credential and no weaker check, so no owner question. Each repository needs its lock PR before its switch PR.",
   "decisions": [
     {
@@ -61,6 +62,15 @@
       "generation": "42d10b40cbf6443caf966babb9014239",
       "op": "take",
       "op_id": "45a47144f4534d6dab3ae1dbbde3dabe",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T22:27:06Z",
+      "client": "omp-coding-agent",
+      "generation": "42d10b40cbf6443caf966babb9014239",
+      "op": "finish",
+      "op_id": "912d3eba685643a58a2e773da929d204",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
