@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "Verify: with one rebuttal, a partial, reworded or empty copy no longer invalidates the verdict, and the stored claim is the exact rebuttal.",
+    "Verify: with two or more rebuttals, an inexact copy is still rejected.",
+    "Verify: a missing disposition, a missing concedes value and contradictory statuses are still rejected.",
+    "Verify: the prompt describes the new rule, and the protocol tests and project static checks pass on the final commit.",
+    "Guardrail: never change the reviewer's decision, status or concedes value."
+  ],
+  "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.",
+  "description": "dispute_problems in protocol.py rejects a whole verdict when the reviewer copies a rebuttal inexactly. A valid SHIP on #196 was lost this way. Expected: when a disputed finding has exactly one rebuttal, Theseus uses the text it already holds.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:25:29Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "090429be5ae847999b0577a004147429",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    }
+  ]
+}

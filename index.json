@@ -485,6 +485,13 @@
       "status": "open",
       "title": "Keep fallbacks from other providers available after a quota failure"
     },
+    "review-single-rebuttal-20261223": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Attach a finding's only rebuttal instead of requiring the reviewer to copy it"
+    },
     "review-sweep-retries-quota-failures-20261216": {
       "claim": null,
       "needs": [],
