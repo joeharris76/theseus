@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "Decision gate: all three needed items are done and hosted-routes-20261220 is done in all four trackers. The owner has authorized publishing once this holds and the full test suite passes.",
+    "Verify: the full suite and static checks pass on the exact release commit, and the version is unused.",
+    "Verify: the published wheel and its vendored copy have matching hashes, and an install from the published artifact reports the new version.",
+    "Verify: release notes name every merged change since 0.3.10, including #197.",
+    "Guardrail: never move or replace a published tag or artifact; fix a bad release with a newer version."
+  ],
+  "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.",
+  "description": "Publish one release so the four consumer locks move once.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-23T20:25:34Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "36f0bb14236c471e90f523df73d229e0",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    }
+  ]
+}

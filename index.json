@@ -434,6 +434,17 @@
       "status": "dropped",
       "title": "Publish the reviewed Theseus release with bounded passive-data review"
     },
+    "release-review-fixes-20261223": {
+      "claim": null,
+      "needs": [
+        "review-quota-own-provider-20261223",
+        "review-single-rebuttal-20261223",
+        "review-shared-config-20261223"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Release Theseus with the quota, rebuttal and shared-setting changes"
+    },
     "release-theseus-0-3-5-and-self-adopt-20261210": {
       "claim": null,
       "needs": [
