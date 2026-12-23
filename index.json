@@ -495,10 +495,15 @@
       "title": "Review large passive payloads without exposing bulk bytes to models"
     },
     "review-quota-own-provider-20261223": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-24T20:27:48Z",
+        "generation": "868cb4e062384053a30cca55ea6fcb10",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Keep fallbacks from other providers available after a quota failure"
     },
     "review-shared-config-20261223": {
