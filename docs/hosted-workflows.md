@@ -175,11 +175,11 @@ Both workflow files declare `permissions: {}` at the top. No job requests `id-to
 
 ## Environment secrets
 
-The secret-bearing jobs (`review`, `sweep`, `gate`) name the caller's environment through the `environment` input and read their secrets from it. Each callee declares the secrets it uses under `on.workflow_call.secrets`, all `required: true`, and every example caller passes each one by name: `secrets: { NAME: ${{ secrets.NAME }} }`. That works even when the secret exists only in the caller's environment (GitHub documentation, "Reuse workflows", updated 2026-10-07).
+The secret-bearing jobs (`review`, `sweep`, `gate`) name the caller's environment through the `environment` input and read their secrets from it. Each callee declares the secrets it uses under `on.workflow_call.secrets`, all `required: true` except the optional ones named below, and every example caller passes each one by name: `secrets: { NAME: ${{ secrets.NAME }} }`. That works even when the secret exists only in the caller's environment (GitHub documentation, "Reuse workflows", updated 2026-10-07).
 
 Do not use `secrets: inherit`. It does not carry secrets to a callee owned by a different account than the caller's organization or enterprise, and it would also expose every repository and organization secret of the caller to the callee. A probe with an organization caller, a user-owned callee and a secret that exists only in the caller's environment showed: passing nothing, or `inherit` to a callee that declares no secrets, leaves the secret empty and the job green; `inherit` to a callee that declares the secret `required: true` fails at startup with `Secret NAME is required, but not provided while calling`; passing the secret by name to a declared callee delivers it. Because the callees declare their secrets as required, both `inherit` and a caller that omits a mapping fail when the workflow starts, and a caller that passes an empty value makes the jobs fail with an `::error::` annotation instead of passing quietly. A test requires every `secrets.NAME` the callees reference to be declared, and every declared secret to be referenced, so an undeclared reference (which would resolve empty) cannot be added.
 
-An environment's branch policy is checked against the default branch for `pull_request_target` runs, so it does not keep pull request runs away from the secrets. What does is the structure above: the callee runs only the trusted base copy, and candidate code is never executed. `review.yml` needs the seven secrets below; `gate.yml` needs only `REVIEW_APP_ID` and `REVIEW_APP_PRIVATE_KEY`.
+An environment's branch policy is checked against the default branch for `pull_request_target` runs, so it does not keep pull request runs away from the secrets. What does is the structure above: the callee runs only the trusted base copy, and candidate code is never executed. `review.yml` needs the seven secrets below; `gate.yml` needs only `REVIEW_CLIENT_ID` and `REVIEW_APP_PRIVATE_KEY`.
 
 | Secret | Used by |
 |---|---|
@@ -187,7 +187,9 @@ An environment's branch policy is checked against the default branch for `pull_r
 | `OPENAI_API_KEY` (optional) | `prepare`, `finalize`, the scans; the classifier fallback only |
 | `REVIEW_GATEWAY_TOKEN`, `REVIEW_GATEWAY_URL` | the attempt steps and `finalize` only |
 | `TS_OAUTH_CI_CLIENT_ID`, `TS_OAUTH_CI_SECRET` | the tailnet join, the scans, `finalize` |
-| `REVIEW_APP_ID`, `REVIEW_APP_PRIVATE_KEY` | the token-mint steps only |
+| `REVIEW_CLIENT_ID`, `REVIEW_APP_PRIVATE_KEY` | the token-mint steps only |
+
+`REVIEW_CLIENT_ID` is the App's client ID; it replaces the numeric `REVIEW_APP_ID`, which `actions/create-github-app-token` deprecates. In 0.3.11 a caller may still pass `REVIEW_APP_ID`: the callees use it only when `REVIEW_CLIENT_ID` is empty. Both are therefore declared optional, and a job that receives neither stops at its first step with an error. The next release removes `REVIEW_APP_ID`. To move, store the client ID in the environment and, in the same pull request that updates the lock, replace `REVIEW_APP_ID` with `REVIEW_CLIENT_ID` in both callers. A caller cannot name `REVIEW_CLIENT_ID` while it is pinned to an earlier release.
 
 Each step names exactly the secrets it needs in its own `env:`; the job-level `env:` holds only booleans derived from them and the policy path. The App private key never reaches an environment variable. The App token is minted only after `finalize` has run and the reviewer has exited, and is passed only to `publish` and `dispatch`.
 
