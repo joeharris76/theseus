@@ -26,7 +26,7 @@ _MARK = (
     r"(?:(?:an?|the|added|invisible|stray|hidden|literal) )*(?:U\+200B|zero[- ]width (?:space|character))"
     r"(?: (?:zero[- ]width (?:space|character)|character|\((?:U\+200B|zero[- ]width space)\)))?"
 )
-_MARKED_AT = r"`@(?:[A-Za-z_][\w.]*\(?)?`"
+_MARKED_AT = r"`@(?:[A-Za-z_][A-Za-z0-9_.]*\(?)?`"
 MARK_TITLE = re.compile(
     r"(?:Invalid|Unexpected|Stray) (?:(?:source|invisible|zero[- ]width|non-printable|U\+200B) )*character"
     r"(?:: (?P<label>(?:[\w-]+ ){0,3})(?:decorator|import|line|module|file))?",
@@ -244,10 +244,10 @@ def _absent_brief_mark(workspace: Path) -> Reason:
                 warnings.simplefilter("ignore")
                 # Bytes, not text: a coding declaration can turn ASCII bytes into a real U+200B.
                 tree = ast.parse(data)
+            (mention,) = finding.mentions
+            if not any(set(label) <= set(name) for name in _decorated_names(tree, mention)):
+                return None
         except (SyntaxError, ValueError, RecursionError, MemoryError):
-            return None
-        (mention,) = finding.mentions
-        if not any(set(label) <= set(name) for name in _decorated_names(tree, mention)):
             return None
         return "it reports the zero-width space that the review brief puts before an @, and the file is printable ASCII that Python parses"
 

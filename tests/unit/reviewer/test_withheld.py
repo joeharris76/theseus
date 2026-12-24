@@ -229,6 +229,7 @@ def test_the_briefs_own_mark_reported_as_file_content_never_blocks(repo: tuple[P
         "# coding: utf-7\n# x+AAo-+IAs-@pytest\n" + MARKED_SOURCE,
         "# coding: unicode_escape\n# x\\n\\u200b@pytest\n" + MARKED_SOURCE.replace("\\", ""),
         MARKED_SOURCE + "#" * MAX_PARSED_BYTES,
+        "@(" + "1+" * 2000 + "1)\ndef deep(): ...\n\n\n" + MARKED_SOURCE,
     ],
 )
 def test_a_file_that_does_not_disprove_the_claim_keeps_it(repo: tuple[Path, str], source: str) -> None:
@@ -271,6 +272,7 @@ PRESENT = "The added line contains a U+200B before `@pytest.mark.parametrize`, w
         (MARK_TITLE, PRESENT + " Remove the U+200B so the line starts with `@auth.login_required`.", {}),
         (MARK_TITLE, PRESENT.replace("parametrize`", "parametrize,but-the-check-is-gone`"), {}),
         (MARK_TITLE, PRESENT.replace("@pytest.mark.parametrize", "@"), {}),
+        (MARK_TITLE, PRESENT.replace("parametrize`", "parametrize\u7f3a\u5c11\u6388\u6743`"), {}),
         ("Lost parametrization", PRESENT, {}),
         (MARK_TITLE, PRESENT, {"replacement": "@pytest.mark.skip"}),
         (MARK_TITLE, PRESENT, {"file": "page.css"}),
