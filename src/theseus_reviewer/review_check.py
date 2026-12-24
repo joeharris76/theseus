@@ -612,7 +612,7 @@ def fetch_bump_refusals(
 
     def read_side(side: str, path: str) -> str:
         if side == "base":
-            return fetch_text(token, repo, path, base_ref)
+            return fetch_text(token, repo, path, pull["base"]["ref"])
         return fetch_text(token, head_repo, path, pull["head"]["sha"])
 
     @functools.cache

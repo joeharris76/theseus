@@ -314,6 +314,32 @@ def _approval(body: str | None = None, **fields: Any) -> dict[str, Any]:
     return _evidence(body=f"{_line()}\n" if body is None else body, **fields)
 
 
+def test_a_source_is_compared_with_the_live_base_branch_not_the_recorded_base(
+    sources: dict[tuple[str, str, str], str],
+) -> None:
+    recorded = "e" * 40
+    overlay = ".github/review-omp-config.yml"
+    sources[("o/r", recorded, POLICY_PATH)] = OLD
+    sources[("o/r", recorded, overlay)] = OVERLAY
+    pull = _pull()
+    pull["base"]["sha"] = recorded
+    assert _refusals([_approval()], [POLICY_PATH], pull) == []
+    sources[("o/r", "develop", overlay)] = "models: {later: {}}\n"
+    refused = _refusals([_approval()], [POLICY_PATH], pull)
+    assert len(refused) == 1 and "the reviewer overlay in effect differ" in refused[0]
+
+
+def test_a_source_the_live_base_already_adopted_needs_no_second_approval(
+    sources: dict[tuple[str, str, str], str],
+) -> None:
+    recorded = "e" * 40
+    sources[("o/r", recorded, POLICY_PATH)] = OLD
+    sources[("o/r", "develop", POLICY_PATH)] = _sourced()
+    pull = _pull()
+    pull["base"]["sha"] = recorded
+    assert _refusals([], [POLICY_PATH], pull) == []
+
+
 def test_adopting_an_identical_source_needs_the_owners_approval(sources: dict[tuple[str, str, str], str]) -> None:
     files = [POLICY_PATH, ".github/review-omp-config.yml"]
     assert _refusals([_approval()], files) == []

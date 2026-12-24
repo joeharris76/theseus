@@ -175,7 +175,8 @@ def refusals(
     if base_source or head_source:
         if base_source == head_source and base_pin == head_pin:
             return []
-        return _source_refusals(base_text, head_text, comments, head_sha, attesters, unedited, read_side, read_source)
+        live_text = read_side("base", policy_path)
+        return _source_refusals(live_text, head_text, comments, head_sha, attesters, unedited, read_side, read_source)
     if base_pin == head_pin:
         return []
     reasons = []

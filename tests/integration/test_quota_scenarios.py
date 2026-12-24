@@ -65,16 +65,15 @@ def test_a_fallback_providers_quota_reset_does_not_block_the_next_head(harness: 
 def test_a_primary_providers_quota_leaves_the_review_to_another_provider(harness: Harness) -> None:
     head = harness.branch("feat/quota", {CHECKER: FIRST}, "wrap in bool")
     harness.github.open_pull(96, "feat/quota")
-    harness.script_omp([_quota("anthropic"), _quota("anthropic"), SHIP])
+    harness.script_omp([_quota("anthropic"), SHIP])
 
     run = harness.review(96)
 
     assert [(item["reviewer"], (item["absence"] or {}).get("kind")) for item in run.attempts()] == [
         ("medium", "quota"),
-        ("large", "quota"),
-        ("huge", None),
+        ("medium", None),
     ]
-    assert run.attempts()[-1]["resolved"]["target"] == "openai-codex/gpt-6.1-sol:high"
+    assert run.attempts()[-1]["resolved"]["target"] == "openai-codex/gpt-6.1-sol:medium"
     assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
     assert all(model.startswith("anthropic/") for model in _recorded_block(harness, 96)["models"])
 

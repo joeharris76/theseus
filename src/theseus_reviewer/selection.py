@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import capacity, credentials, providers
-from .absence import AUTH, EMPTY, ERROR, INCOMPLETE, INVALID, published_detail
+from .absence import AUTH, EMPTY, ERROR, INCOMPLETE, INVALID, QUOTA, published_detail
 from .policy import Reviewer
 from .recovery import RETRY, STOP, Recovery
 
@@ -155,15 +155,21 @@ def excluded_providers(attempts: Sequence[Attempt]) -> frozenset[str]:
 
 def _substituted_away(attempt: Attempt) -> bool:
     return (
-        provider_failed(attempt) and bool(attempt.target) and providers.provider_of(attempt.target) == attempt.provider
+        (provider_failed(attempt) or attempt.absence == QUOTA)
+        and bool(attempt.target)
+        and providers.provider_of(attempt.target) == attempt.provider
     )
+
+
+def attempt_number(earlier: Sequence[Attempt], reviewer: str) -> int:
+    return 1 + sum(item.reviewer == reviewer and not _substituted_away(item) for item in earlier)
 
 
 def _may_retry(history: Sequence[Attempt]) -> bool:
     last = history[-1]
     if last.outcome != ABSENT or last.detail == JOB_FAILURE_DETAIL:
         return False
-    if len([item for item in history if not _substituted_away(item)]) >= MAX_ATTEMPTS_PER_REVIEWER:
+    if attempt_number(history, last.reviewer) > MAX_ATTEMPTS_PER_REVIEWER:
         return False
     if _substituted_away(last):
         return True
@@ -352,8 +358,10 @@ def pool_resets(selection: SelectionInput, attempts: Sequence[Attempt]) -> dict[
                 min(requested, selection.now + QUOTA_BACKOFF), attempt.provider, selection.now, primary, models
             )
             kept = resets.get(pool)
-            if kept is None:
+            if kept is None or (primary and not kept.primary):
                 resets[pool] = block
+                continue
+            if kept.primary and not primary:
                 continue
             merged = tuple(sorted({*kept.models, *models})) if kept.models and models else ()
             winner = block if block.until >= kept.until else kept

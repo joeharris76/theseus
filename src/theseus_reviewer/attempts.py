@@ -242,7 +242,7 @@ def replay(selection_input: SelectionInput, attempts: list[Attempt]) -> list[str
             errors.append(f"slot {attempt.slot} ran {attempt.target}, but the policy selects {step.resolution.target}")
         held = attempt.recovery
         if held is not None and held.source == recovery.FALLBACK:
-            number = 1 + sum(1 for earlier in attempts[:index] if earlier.reviewer == attempt.reviewer)
+            number = selection.attempt_number(attempts[:index], attempt.reviewer)
             if held.choice != recovery.fallback_choice(number, selection.MAX_ATTEMPTS_PER_REVIEWER):
                 errors.append(f"slot {attempt.slot} records a fallback recovery that the policy does not give")
     return errors
