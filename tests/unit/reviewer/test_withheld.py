@@ -188,6 +188,70 @@ def test_a_severe_invisible_claim_is_never_withheld(repo: tuple[Path, str], seve
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
+MARK_TITLE = "Invalid source character: concurrency test decorator"
+MARK_DETAIL = (
+    "Problem: The added decorator line contains a U+200B before `@`, which Python rejects as an invalid"
+    " non-printable character.\n\nImpact: Pytest cannot parse or collect this test module, so runs that collect it"
+    " fail.\n\nFix: Remove the zero-width character so the decorator starts with `@pytest.mark.parametrize(`."
+)
+MARKED_SOURCE = 'import re\n\nPATTERN = re.compile(r"\\d+")\nLIMIT = 1000\n\n\n@pytest.mark.parametrize("n", [1])\ndef test_n(n): ...\n'
+
+
+def _mark_claim(severity: str = "High", title: str = MARK_TITLE, detail: str = MARK_DETAIL) -> Finding:
+    """The reviewer cited line 2 although the decorator is on line 7, as it did on the pull request this came from."""
+    return replace(_flagged(title, file="test_n.py", line=2, detail=detail), severity=severity)
+
+
+@pytest.mark.parametrize("severity", ["Critical", "High", "Medium", "Low"])
+def test_the_briefs_own_mark_reported_as_file_content_never_blocks(repo: tuple[Path, str], severity: str) -> None:
+    root, base = repo
+    (root / "test_n.py").write_text(MARKED_SOURCE, encoding="utf-8")
+    claim = _mark_claim(severity)
+    verdict = withhold(_verdict(claim), root, base, verify_invisible=True)
+    assert (verdict.defects, verdict.decision) == ((), "SHIP")
+    assert "Invalid source character" in verdict.summary
+    assert withhold(_verdict(claim), root, base).defects == (claim,)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        MARKED_SOURCE.replace("@pytest", "\u200b@pytest"),
+        MARKED_SOURCE + "# \u200b@pytest\n",
+        MARKED_SOURCE.replace("@pytest", "\u2060@pytest"),
+        MARKED_SOURCE + 'NAME = "\\u200b@pytest"\n',
+        MARKED_SOURCE + "NAME = chr(8203) + '@pytest'\n",
+        MARKED_SOURCE + 'NAME = b"\\xe2\\x80\\x8b@pytest"\n',
+        MARKED_SOURCE + 'NAME = "\\N{ZERO WIDTH SPACE}@pytest"\n',
+        MARKED_SOURCE.replace("@pytest", "@other"),
+    ],
+)
+def test_a_file_that_may_hold_the_mark_keeps_the_claim(repo: tuple[Path, str], source: str) -> None:
+    root, base = repo
+    (root / "test_n.py").write_text(source, encoding="utf-8")
+    claim = _mark_claim()
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+@pytest.mark.parametrize(
+    ("title", "detail"),
+    [
+        (MARK_TITLE, "If the file contains a U+200B before `@pytest`, the loader crashes."),
+        (MARK_TITLE, "The file has a U+200B before `@pytest` that the loader does not strip."),
+        (MARK_TITLE, MARK_DETAIL + " The parameters also drop the empty case."),
+        (MARK_TITLE, "The loader accepts a U+200B before `@pytest`."),
+        ("Lost parametrization", MARK_DETAIL),
+    ],
+)
+def test_a_finding_that_says_more_than_the_mark_is_present_is_kept(
+    repo: tuple[Path, str], title: str, detail: str
+) -> None:
+    root, base = repo
+    (root / "test_n.py").write_text(MARKED_SOURCE, encoding="utf-8")
+    claim = _mark_claim(title=title, detail=detail)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
 def test_a_real_character_on_an_uncited_line_keeps_the_claim(repo: tuple[Path, str]) -> None:
     root, base = repo
     (root / "bad.py").write_text("a = 1\nb = 2\nc = 3\u200b\n", encoding="utf-8")

@@ -19,6 +19,21 @@ INVISIBLE_CLAIM = re.compile(
     r"(?:unicode\s+)?(?:characters?|chars?|code ?points?)\b",
     re.IGNORECASE,
 )
+MARK_TITLE = re.compile(r"\bcharacters?\b|\bU\+200B\b|\bzero[- ]?width\b", re.I)
+MARK_IN_SOURCE = re.compile(
+    r"\b(?:lines?|file|source|module|decorator)\s+(?:contains?|has|have|includes?|(?:starts?|begins?) with)\s+"
+    r"(?:(?:an?|the|literal|invisible|stray|hidden)\s+)*(?:U\+200B|zero[- ]?width)"
+    r"(?:\s+(?:zero[- ]?width|spaces?|characters?|\(U\+200B\)))*\s+(?:(?:immediately|directly|right)\s+)?before\b",
+    re.I,
+)
+MORE_THAN_THE_MARK = re.compile(
+    r"\b(?:if|when|whenever|unless|input|user|runtime|output|could|may|might|also|additionally|separately)\b|"
+    r"\b(?:strip|sanitiz|normaliz|validat|handl|filter|escap|upload|generat)",
+    re.I,
+)
+SPELLS_MARK = re.compile(
+    rb"200b|8203|zero.?width|zwsp|4oCL|\\342\\200\\213|e2[^0-9a-z]{0,3}(?:0?x)?80[^0-9a-z]{0,3}(?:0?x)?8b", re.I
+)
 WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
 ENCODABLE = re.compile(
     rb"\\|&#|%c|:c\}|\b\d{3,}\b|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
@@ -107,9 +122,9 @@ def _names_a_mention(cited: list[bytes], mentions: frozenset[str]) -> bool:
     return any(token in mentions for line in cited for token in mentions_of(line.decode("ascii")))
 
 
-def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
+def _printable_ascii_bytes(workspace: Path, finding: Finding) -> bytes | None:
     if not _PRINTABLE_ASCII.issuperset(finding.file.encode("utf-8")):
-        return False
+        return None
     root = workspace.resolve()
     link = root / finding.file
     target = link.resolve()
@@ -120,13 +135,16 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
         or not target.is_file()
         or target.stat().st_size > MAX_SCANNED_BYTES
     ):
-        return False
+        return None
     data = target.read_bytes()
+    return data if _PRINTABLE_ASCII.issuperset(data) else None
+
+
+def _cites_only_mentions(data: bytes, finding: Finding) -> bool:
     lines = data.split(b"\n")
     cited = lines[finding.line - 1 : finding.end_line or finding.line]
     return (
-        _PRINTABLE_ASCII.issuperset(data)
-        and ENCODABLE.search(data) is None
+        ENCODABLE.search(data) is None
         and (finding.end_line or finding.line) <= len(lines)
         and all(MENTION_MARK.search(line) for line in cited)
         and _names_a_mention(cited, finding.mentions)
@@ -170,9 +188,29 @@ def _absent_invisible_character(workspace: Path) -> Reason:
             or HANDLING.search(text)
         ):
             return None
-        if not _printable_ascii_file(workspace, finding):
+        data = _printable_ascii_bytes(workspace, finding)
+        if data is None or not _cites_only_mentions(data, finding):
             return None
         return "its cited lines carry an @ that the review brief prefixes with a zero-width space, and the file holds only printable ASCII"
+
+    return reason
+
+
+def _absent_brief_mark(workspace: Path) -> Reason:
+    """Settles, at any severity, only the claim that a file literally holds the brief's own U+200B before an @."""
+
+    def reason(finding: Finding) -> str | None:
+        text = f"{finding.title} {finding.detail}"
+        if (
+            MARK_TITLE.search(finding.title) is None
+            or MARK_IN_SOURCE.search(finding.detail) is None
+            or MORE_THAN_THE_MARK.search(text)
+        ):
+            return None
+        data = _printable_ascii_bytes(workspace, finding)
+        if data is None or SPELLS_MARK.search(data) or not _names_a_mention(data.split(b"\n"), finding.mentions):
+            return None
+        return "it reports the zero-width space that the review brief puts before an @, and the file holds only printable ASCII"
 
     return reason
 
@@ -186,7 +224,7 @@ def withhold(
 ) -> Verdict:
     if verdict.listed > len(verdict.defects):
         return verdict
-    checks = [_absent_invisible_character(workspace)] if verify_invisible else []
+    checks = [_absent_invisible_character(workspace), _absent_brief_mark(workspace)] if verify_invisible else []
     if records:
         checks.append(_recorded_decision(workspace, records))
     kept: list[Finding] = []
