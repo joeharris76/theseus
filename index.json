@@ -10,6 +10,16 @@
       "status": "open",
       "title": "Move Theseus to the new Theseus release and the shared review setting"
     },
+    "adopt-theseus-0-3-14-20261224": {
+      "claim": null,
+      "needs": [
+        "adopt-shared-review-config-20261223",
+        "release-0-3-14-20261224"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Move Theseus to Theseus 0.3.14"
+    },
     "agent-leftover-branches-and-clone-drift-20261109": {
       "claim": null,
       "needs": [],
