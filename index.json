@@ -4,7 +4,7 @@
     "adopt-shared-review-config-20261223": {
       "claim": null,
       "needs": [
-        "release-review-fixes-20261223"
+        "release-0-3-13-20261224"
       ],
       "priority": "high",
       "status": "open",
