@@ -474,7 +474,9 @@
     },
     "remove-review-app-id-fallback-20261224": {
       "claim": null,
-      "needs": [],
+      "needs": [
+        "review-client-id-migration-20261224"
+      ],
       "priority": "low",
       "status": "open",
       "title": "Remove the REVIEW_APP_ID fallback from the reusable workflows"
