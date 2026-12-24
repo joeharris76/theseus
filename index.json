@@ -103,7 +103,7 @@
         "omp-stable-pin-20261220"
       ],
       "priority": "high",
-      "status": "blocked",
+      "status": "open",
       "title": "Switch Theseus hosted reviews to Claude 5.6"
     },
     "local-review-rebuttal-needs-same-head-and-preflight-kill-20261111": {
