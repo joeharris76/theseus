@@ -6,7 +6,7 @@
     "docs/consumer-policy.md describes what the sweep really catches.",
     "Merged with a SHIP, plus an independent review of the exact head recorded before merging."
   ],
-  "context": "Plan: replace Opus 5.5 and Sonnet 5.5 with 5.6 in every chain, and pin hosted reviews to omp 19.8.9 or later in Theseus, BenchBox, benchbox-datagen and benchbox-sqlglot. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.",
+  "context": "Plan: replace Opus 5.5 and Sonnet 5.5 with 5.6 in every chain, and pin hosted reviews to omp 19.8.9 or later in Theseus, BenchBox, benchbox-datagen and benchbox-sqlglot. Guardrails: merge only with a hosted SHIP on the exact head and green required checks, using --match-head-commit (BenchBox: make pr-arm). Never bypass a gate, edit a ruleset, admin-merge or post an owner ruling. Contest a finding once with evidence; if it is maintained, make the smallest real fix and ask the owner only if there is none. Commit as Joe Harris with no agent trailers. No secrets, raw logs or host configuration in the tracker or PRs.\n\n24 Dec 2026: checked on main at 3fcb1279: fetch_bump_refusals still takes pull.base.sha for the omp pin path, so part 1 is open. PR 202 added a live-base comparison only for a shared omp source. BenchBox is now the only repository meant to hold a pin, so the fix matters there first.",
   "description": "Found by the independent review of #190. (1) review_check.fetch_bump_refusals prefers pull.base.sha, which GitHub does not move when the base branch advances, so the overlay drift refusal cannot fire on a sweep where branches need not be up to date. (2) omp-candidate-check compares only the fixture directory path, so git-ignored fixtures can be stamped. Until this lands, hold overlay changes while a pin pull request is open. Decision gate: land before a repository that does not require up-to-date branches relies on the overlay refusal instead of that hold.",
   "links": [
     "https://github.com/joeharris76/theseus/pull/190"
@@ -18,6 +18,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "b64f7cbdda4f4a739dfd3ed3e76a98b6",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T19:15:11Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "b76f96ba8e524ed287753044043feba3",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
