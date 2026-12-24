@@ -130,15 +130,10 @@
       "title": "Keep the machine-significant path prefix when review markers are trimmed"
     },
     "omp-bump-gate-merge-base-and-deterministic-pass-20261210": {
-      "claim": {
-        "expires_at": "2026-12-25T19:16:09Z",
-        "generation": "d170ef09a6eb49d78a98ad87412fa8cb",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "open",
       "title": "Use PR merge-base, config-bound Mac attestation, and deterministic gate clearance for OMP pin-only PRs"
     },
     "omp-bundled-fixtures-and-attest-cli-20261210": {
