@@ -131,10 +131,10 @@
     },
     "omp-bump-gate-merge-base-and-deterministic-pass-20261210": {
       "claim": {
-        "expires_at": "2026-12-11T13:54:08Z",
-        "generation": "bc0278a626c3454ebd6105da79fc079e",
+        "expires_at": "2026-12-25T19:16:09Z",
+        "generation": "d170ef09a6eb49d78a98ad87412fa8cb",
         "renewals": 0,
-        "worker": "mcp:antigravity-client:joe@joe-mac-mini.local:e903824e465a3f7378ccb111"
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
       },
       "needs": [],
       "priority": "high",
