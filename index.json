@@ -810,6 +810,13 @@
       "status": "done",
       "title": "Move duplicate Theseus provenance checks into trusted base code"
     },
+    "unreachable-server-test-port-race-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Stop the unreachable-server test failing when another test takes its port"
+    },
     "validated-additions-attested-by-20261208": {
       "claim": null,
       "needs": [],
