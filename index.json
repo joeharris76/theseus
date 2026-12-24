@@ -514,6 +514,13 @@
       "status": "open",
       "title": "Make the weekly evaluation notice shared model changes"
     },
+    "review-held-on-policy-change-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium-high",
+      "status": "open",
+      "title": "Retry a queued review that was held because the review policy changed while it waited"
+    },
     "review-large-passive-payloads": {
       "claim": null,
       "needs": [],

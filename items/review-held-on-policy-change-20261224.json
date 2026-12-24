@@ -1,0 +1,25 @@
+{
+  "acceptance": [
+    "Decision gate: first establish from the code and one recorded run whether the sweep retries such a hold and after how long. If it retries within one sweep, only document that and close.",
+    "Decision gate: the owner approves any new automatic dispatch, its limit per head and its effect on the retry budget.",
+    "Verify: a test holds a queued run by changing the base policy, and the next eligible run reviews the same head under the new policy without a person acting.",
+    "Verify: a test shows repeated policy changes cannot start more runs than the approved limit.",
+    "Verify: the status text says that a retry is coming, or what to do if it is not.",
+    "Guardrail: a review never runs on, or posts a verdict from, an outdated policy, and a held run never counts as a pass."
+  ],
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.",
+  "description": "A review refuses to run when the base branch's review policy or guidance changed after the run was queued. That refusal is right, but it leaves the pull request unreviewed until someone notices. On BenchBox PR 5255 it happened on heads e5f9c22415 and f4920ae001, each after more than two hours in the runner queue. The changes that landed did not affect the pull request. Not checked: whether the hourly sweep would have retried it.",
+  "links": [
+    "https://github.com/BenchBox-dev/BenchBox/pull/5255"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T19:17:00Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "db46b25bddfa4effb2b7d20b32e22536",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    }
+  ]
+}
