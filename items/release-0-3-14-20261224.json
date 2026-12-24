@@ -13,6 +13,7 @@
     "Verify: the published wheel and sdist, downloaded again, match the hashes built from that commit.",
     "Guardrail: if any gate fails, do not tag. Never move or reuse a published tag."
   ],
+  "closing_note": "Theseus 0.3.14 published from 3fcb1279fe95. PR 205 (fix, head d2d467919b) and PR 206 (version, head a08247afbf) each had a hosted SHIP, a recorded independent SHIP and green required checks. Clean checkout of the release commit: 6,343 passed, 13 skipped; lint and format clean; main CI green. Wheel sha256 2d6ec2b902e6, sdist 24716aefe2d1; the published files were downloaded again and match. Frozen source sha256 724da183c5e4.",
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-preflight, pr-open, pr-arm from a worktree). Never bypass a gate, admin-merge, edit a ruleset, weaken a check, use a stand-in approval or reset a backoff. Commit as Joe Harris with no agent trailers. Put no credentials or raw logs in trackers or PRs. If a review keeps a finding after one evidenced dispute, an unexpected model answers, or a check fails twice for the same cause, stop and ask the owner. Do not roll back without an answer.",
   "description": "Merge PR 205, set the version to 0.3.14 and publish it. It fixes disputes that contain @ being discarded, and adds a check for the reviewer's false invalid-character finding.",
   "links": [
@@ -42,6 +43,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "a736b482db734dfbbb2704b405021e07",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T17:59:43Z",
+      "client": "omp-coding-agent",
+      "generation": "5dfcedcebd044aca92521e86a01027b7",
+      "op": "finish",
+      "op_id": "4580b1b701124f85964bb196603d82fd",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
