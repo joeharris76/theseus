@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "Decision gate: the owner confirms the App client ID is stored in the review environment, or runs the theseus infra setup that stores it. An agent never sets or reads the secret value.",
+    "Verify: both callers pass REVIEW_CLIENT_ID and no longer pass REVIEW_APP_ID; the repository's own wiring check passes.",
+    "Verify: theseus infra status exits 0 including the client ID.",
+    "Verify: after merging, one gate sweep, one review sweep and one ordinary review succeed.",
+    "Guardrail: change only the secret names in the two callers and their tests or documents. Finish before Theseus removes the fallback."
+  ],
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.",
+  "description": "Theseus's review callers pass REVIEW_APP_ID, which Theseus accepts only as a temporary fallback for REVIEW_CLIENT_ID. When Theseus removes it (remove-review-app-id-fallback-20261224 in the Theseus tracker), every review here would stop.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T19:17:10Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "165ac69e6a6f4925a760a40cc1ef79ab",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    }
+  ]
+}

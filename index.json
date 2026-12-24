@@ -500,6 +500,13 @@
       "status": "dropped",
       "title": "Recover an oversized data review after exact-head attestation becomes available"
     },
+    "review-client-id-migration-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Pass the App client ID from Theseus's review workflows"
+    },
     "review-diagnose-unserved-uncatalogued-models-20261211": {
       "claim": null,
       "needs": [],
