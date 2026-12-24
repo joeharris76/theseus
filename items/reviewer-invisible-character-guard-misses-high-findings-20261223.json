@@ -2,8 +2,10 @@
   "acceptance": [
     "A replay of the BenchBox #5272 finding does not block the merge",
     "A file that really contains U+200B before @ is still flagged (test)",
-    "BenchBox runs a Theseus release with the protection enabled"
+    "BenchBox runs a Theseus release with the protection enabled",
+    "A dispute that quotes text containing @, restated by the reviewer with the inserted U+200B, is accepted (test)"
   ],
+  "context": "The same inserted character also discards disputes. On BenchBox #5272 two re-reviews answered SHIP and withdrew D1, but both verdicts were rejected with 'disputed finding D1 does not restate one of its rebuttal replies' (runs 51388573483 and 51469788112, as reported by the PR's session). The dispute quoted a decorator. Checked in the code at 6984744290: render._neutralize_mentions inserts U+200B before @, while protocol.normalize_claim only collapses whitespace and casefolds, so the restated claim hashes differently. Workaround: reword the dispute without an @ sign.",
   "description": "## Problem\nThe review brief puts a zero-width space (U+200B) before every @ to defuse mentions. The reviewer can report that inserted character as a defect in the file. On BenchBox #5272 (2026-12-23, head 58c154a76) it raised a High 'Invalid source character' finding on a decorator in a file with 0 non-ASCII bytes. The merge was blocked until a dispute and re-review.\n\n## Why the existing defences miss it\n- The template instruction added in #172 did not prevent it (BenchBox pinned 0.3.10, which includes #172).\n- The guard is opt-in and BenchBox has not set verify_invisible_claims.\n- Even if set, it would not withhold this finding: High is not in SETTLEABLE; the title does not match INVISIBLE_CLAIM; the detail names U+200B (ESCAPE_NAMED) and says 'Remove' (HANDLING).\n\n## Direction\nPrefer a check that does not depend on the model's wording or severity: a finding that claims a character is present in a file can be tested against the head file's bytes. Alternatively, defuse mentions in a way the reviewer cannot mistake for file content. Choose with evidence; withholding High findings needs an explicit decision.\n\n## Related\nExtends reviewer-false-positive-invisible-character-on-ascii-files-20261210, whose remaining BenchBox adoption step was deferred until a Theseus release.",
   "links": [
     "https://github.com/BenchBox-dev/benchbox/pull/5272",
@@ -16,6 +18,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "13a5f2be04964ea78a3f7df5685d1832",
+      "session_id": "e96b38d74c824c63b9666c582a8de0e9"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9a1802f001e76fe43bf5311e",
+      "at": "2026-12-24T03:18:45Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "17f847ba914143538fce6df403a6ec1a",
       "session_id": "e96b38d74c824c63b9666c582a8de0e9"
     }
   ]
