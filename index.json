@@ -554,6 +554,13 @@
       "status": "done",
       "title": "Verify the scheduled review sweep re-requests reviews that failed on provider quota, and fix it if not"
     },
+    "review-thread-dispute-private-member-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Count a trusted attester's thread reply as a dispute"
+    },
     "reviewer-false-positive-invisible-character-on-ascii-files-20261210": {
       "claim": null,
       "needs": [],
