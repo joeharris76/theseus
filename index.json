@@ -577,7 +577,9 @@
     },
     "reviewer-invisible-character-guard-misses-high-findings-20261223": {
       "claim": null,
-      "needs": [],
+      "needs": [
+        "release-0-3-14-20261224"
+      ],
       "priority": "medium",
       "status": "open",
       "title": "Invisible-character false positives still block merges when raised as High"

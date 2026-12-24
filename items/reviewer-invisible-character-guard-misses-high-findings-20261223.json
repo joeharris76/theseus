@@ -80,6 +80,14 @@
       "op": "release",
       "op_id": "6ebda764abff4712b994d883ce8c9833",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T16:12:09Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "21fb5735d5884a80a6c3970624e8b50c",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
 }
