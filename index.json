@@ -97,17 +97,12 @@
       "title": "Move Theseus's create-github-app-token steps from the deprecated app-id input to client-id and deliver the App client ID"
     },
     "hosted-routes-20261220": {
-      "claim": {
-        "expires_at": "2026-12-25T07:57:02Z",
-        "generation": "ac221a0d832f4c19bb06b630f12cca36",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [
         "omp-stable-pin-20261220"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Switch Theseus hosted reviews to Claude 5.6"
     },
     "local-review-rebuttal-needs-same-head-and-preflight-kill-20261111": {
