@@ -518,7 +518,9 @@
     },
     "review-eval-shared-settings-20261224": {
       "claim": null,
-      "needs": [],
+      "needs": [
+        "theseus-weekly-review-eval-failures-20261203"
+      ],
       "priority": "low",
       "status": "open",
       "title": "Make the weekly evaluation notice shared model changes"
