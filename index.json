@@ -431,6 +431,13 @@
       "status": "done",
       "title": "Fix the 0.3.12 review findings and release Theseus 0.3.13"
     },
+    "release-0-3-14-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Publish Theseus 0.3.14 with the mention-mark fixes"
+    },
     "release-passive-payload-review": {
       "claim": null,
       "needs": [
