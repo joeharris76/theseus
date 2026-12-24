@@ -1,0 +1,24 @@
+{
+  "acceptance": [
+    "Decision gate: an independent fresh-context review of the exact final head of #202 returns SHIP and is recorded on the pull request before it merges, as CONTRIBUTING.md requires.",
+    "Verify: each new test fails on 0.3.12 and passes on the final commit, and the full suite passes on the release commit.",
+    "Verify: #202 merged with a hosted SHIP on its exact head and green checks.",
+    "Verify: v0.3.13 is published from the tested merge commit; both wheel copies download, match the recorded hash and install.",
+    "Guardrail: never replace a 0.3.12 artifact, and let no repository adopt 0.3.12."
+  ],
+  "context": "The owner's 23 December authorization to publish once the pull requests have merged with a SHIP and the full tests pass covers this corrected release. Independent review results are recorded on #194, #196, #198, #199, #200 and #201.",
+  "description": "Late independent reviews of 0.3.12 found two quota defects (automatic retries never reach the last reviewer's other provider; a fallback provider's quota replaces the main provider's block) and two shared-source defects (comparison against an outdated base commit; the approval line is cut off). No repository has adopted 0.3.12. Fix all four in 0.3.13 and adopt that instead.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/202"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T07:47:30Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "7410d621b84044e3aef09509934d0885",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    }
+  ]
+}

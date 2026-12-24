@@ -424,6 +424,13 @@
       "status": "done",
       "title": "Release Theseus 0.3.1 with retired-canary handling"
     },
+    "release-0-3-13-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "high",
+      "status": "open",
+      "title": "Fix the 0.3.12 review findings and release Theseus 0.3.13"
+    },
     "release-passive-payload-review": {
       "claim": null,
       "needs": [
