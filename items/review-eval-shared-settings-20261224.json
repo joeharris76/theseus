@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "A changed overlay or omp pin at the shared source changes the evaluation's configuration identity (test)",
+    "An unchanged source at a new commit does not (test)",
+    "Guardrail: a repository with local settings behaves as before"
+  ],
+  "description": "With consumer.omp_source, the weekly evaluation sees where the settings come from but not their content, so a model change made in BenchBox does not count as a change. Nothing relies on the evaluation today: it has no recorded results and its last five runs failed.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/204"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T16:10:45Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "88f36ef6078046648b35620f7e025310",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    }
+  ]
+}

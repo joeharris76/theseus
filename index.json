@@ -512,6 +512,13 @@
       "status": "blocked",
       "title": "Report configured models that are not served or not in the omp catalog"
     },
+    "review-eval-shared-settings-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Make the weekly evaluation notice shared model changes"
+    },
     "review-large-passive-payloads": {
       "claim": null,
       "needs": [],
