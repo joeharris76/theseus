@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Callable, Mapping
+import warnings
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, displ
 
 MAX_RECORD_BYTES = 262144
 MAX_SCANNED_BYTES = 4 * 1024 * 1024
+MAX_PARSED_BYTES = 256 * 1024
 MIN_QUOTE = 40
 SETTLEABLE = ("Medium", "Low")
 MIN_SHARED_WORDS = 3
@@ -24,7 +26,7 @@ _MARK = (
     r"(?:(?:an?|the|added|invisible|stray|hidden|literal) )*(?:U\+200B|zero[- ]width (?:space|character))"
     r"(?: (?:zero[- ]width (?:space|character)|character|\((?:U\+200B|zero[- ]width space)\)))?"
 )
-_MARKED_AT = r"`@[^`\s]*`"
+_MARKED_AT = r"`@(?:[A-Za-z_][\w.]*\(?)?`"
 MARK_TITLE = re.compile(
     r"(?:Invalid|Unexpected|Stray) (?:(?:source|invisible|zero[- ]width|non-printable|U\+200B) )*character"
     r"(?:: (?P<label>(?:[\w-]+ ){0,3})(?:decorator|import|line|module|file))?",
@@ -205,36 +207,47 @@ def _absent_invisible_character(workspace: Path) -> Reason:
     return reason
 
 
-def _only_claims_the_mark(finding: Finding, source: str) -> bool:
-    """A closed grammar, so a finding with anything else to say, or with text cut or redacted, is never matched."""
+def _mark_claim_label(finding: Finding) -> list[str] | None:
+    """The title's label words when the finding makes only the mark claim, else None. Unknown, cut or redacted text fails."""
     title = MARK_TITLE.fullmatch(finding.title)
-    if title is None or finding.replacement is not None:
-        return False
-    if any(word not in source for word in (title["label"] or "").split()):
-        return False
     sentences = [_LABEL.sub("", part, count=1) for part in re.split(r"(?<=\.)\s+", finding.detail.strip())]
-    return (
-        MARK_SENTENCES[0].fullmatch(sentences[0]) is not None
-        and all(any(shape.fullmatch(sentence) for shape in MARK_SENTENCES) for sentence in sentences)
-        and _REJECTED_SOURCE.search(finding.detail) is not None
-    )
+    if (
+        title is None
+        or finding.replacement is not None
+        or len(finding.mentions) != 1
+        or MARK_SENTENCES[0].fullmatch(sentences[0]) is None
+        or not all(any(shape.fullmatch(sentence) for shape in MARK_SENTENCES) for sentence in sentences)
+        or _REJECTED_SOURCE.search(finding.detail) is None
+    ):
+        return None
+    return (title["label"] or "").casefold().split()
+
+
+def _decorated_names(tree: ast.Module, mention: str) -> Iterator[list[str]]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            decorators = (item.func if isinstance(item, ast.Call) else item for item in node.decorator_list)
+            if any(ast.unparse(item).casefold() == mention for item in decorators):
+                yield node.name.casefold().split("_")
 
 
 def _absent_brief_mark(workspace: Path) -> Reason:
     """Settles, at any severity, only the claim that the brief's own U+200B before an @ makes Python source invalid."""
 
     def reason(finding: Finding) -> str | None:
-        if not finding.file.endswith(".py"):
-            return None
-        data = _printable_ascii_bytes(workspace, finding)
-        if data is None or not _names_a_mention(data.split(b"\n"), finding.mentions):
-            return None
-        source = data.decode("ascii")
-        if not _only_claims_the_mark(finding, source):
+        label = _mark_claim_label(finding) if finding.file.endswith(".py") else None
+        data = _printable_ascii_bytes(workspace, finding) if label is not None else None
+        if label is None or data is None or len(data) > MAX_PARSED_BYTES:
             return None
         try:
-            ast.parse(source)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                # Bytes, not text: a coding declaration can turn ASCII bytes into a real U+200B.
+                tree = ast.parse(data)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+        (mention,) = finding.mentions
+        if not any(set(label) <= set(name) for name in _decorated_names(tree, mention)):
             return None
         return "it reports the zero-width space that the review brief puts before an @, and the file is printable ASCII that Python parses"
 
