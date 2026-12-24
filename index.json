@@ -442,10 +442,15 @@
       "title": "Fix the 0.3.12 review findings and release Theseus 0.3.13"
     },
     "release-0-3-14-20261224": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-25T16:12:12Z",
+        "generation": "5dfcedcebd044aca92521e86a01027b7",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Publish Theseus 0.3.14 with the mention-mark fixes"
     },
     "release-passive-payload-review": {
