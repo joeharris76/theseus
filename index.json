@@ -4,8 +4,7 @@
     "adopt-shared-review-config-20261223": {
       "claim": null,
       "needs": [
-        "release-review-fixes-20261223",
-        "hosted-routes-20261220"
+        "release-review-fixes-20261223"
       ],
       "priority": "high",
       "status": "open",
