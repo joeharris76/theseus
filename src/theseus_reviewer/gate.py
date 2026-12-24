@@ -258,7 +258,7 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             comments=comments,
         )
         for reason in (*bump, *promo):
-            print(f"review-gate: {' '.join(reason.split())}", file=sys.stderr)
+            print(f"review-gate: {' '.join(reason.split()).replace('##[', '## [')}", file=sys.stderr)
         status, message = decide(
             head_sha,
             files,

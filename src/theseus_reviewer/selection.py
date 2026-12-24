@@ -161,11 +161,15 @@ def _substituted_away(attempt: Attempt) -> bool:
     )
 
 
+def attempt_number(earlier: Sequence[Attempt], reviewer: str) -> int:
+    return 1 + sum(item.reviewer == reviewer and not _substituted_away(item) for item in earlier)
+
+
 def _may_retry(history: Sequence[Attempt]) -> bool:
     last = history[-1]
     if last.outcome != ABSENT or last.detail == JOB_FAILURE_DETAIL:
         return False
-    if len([item for item in history if not _substituted_away(item)]) >= MAX_ATTEMPTS_PER_REVIEWER:
+    if attempt_number(history, last.reviewer) > MAX_ATTEMPTS_PER_REVIEWER:
         return False
     if _substituted_away(last):
         return True

@@ -2970,13 +2970,12 @@ def _invalid_state(
 ) -> tuple[dict[str, Any], int]:
     reviewer = _chain_reviewer(plan, target.reviewer)
     known = credentials.known()
-    counts: dict[str, int] = {}
     earlier: list[tuple[str, int, str]] = []
-    for attempt in loaded.attempts[:-1]:
-        counts[attempt.reviewer] = counts.get(attempt.reviewer, 0) + 1
+    for index, attempt in enumerate(loaded.attempts[:-1]):
         if selection.needs_recovery(attempt):
-            earlier.append((attempt.reviewer, counts[attempt.reviewer], published_detail(attempt.detail, known)))
-    number = counts.get(target.reviewer, 0) + 1
+            position = selection.attempt_number(loaded.attempts[:index], attempt.reviewer)
+            earlier.append((attempt.reviewer, position, published_detail(attempt.detail, known)))
+    number = selection.attempt_number(loaded.attempts[:-1], target.reviewer)
     state = recovery.request_state(
         tier=reviewer.name,
         harness=reviewer.harness,

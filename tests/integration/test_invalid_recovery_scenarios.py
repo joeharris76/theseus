@@ -90,6 +90,22 @@ def test_a_retry_answer_runs_the_same_reviewer_again(harness: Harness) -> None:
     assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
 
 
+@pytest.mark.parametrize(("status", "message"), [(429, "rate_limit_error"), (401, "authentication_error")])
+def test_a_provider_failure_does_not_use_up_the_retry_of_an_invalid_reply(
+    harness: Harness, status: int, message: str
+) -> None:
+    head = _open(harness, 66)
+    failure = {"kind": "error", "status": status, "provider": "anthropic", "message": message}
+    harness.script_omp([failure, INVALID_REPLY, SHIP])
+    harness.jev.script([])
+
+    run = harness.review(66)
+
+    assert _reviewers(run) == ["medium", "medium", "medium"]
+    assert run.attempts()[1]["recovery"]["choice"] == "retry"
+    assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
+
+
 def test_an_unavailable_jev_retries_once_then_stops_and_never_escalates(harness: Harness) -> None:
     head = _open(harness, 65)
     harness.script_omp([INVALID_REPLY, INVALID_REPLY, SHIP])
