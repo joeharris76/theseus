@@ -425,15 +425,10 @@
       "title": "Release Theseus 0.3.1 with retired-canary handling"
     },
     "release-0-3-13-20261224": {
-      "claim": {
-        "expires_at": "2026-12-25T07:56:57Z",
-        "generation": "7c0f8a91aced45e7965474f0ac75644d",
-        "renewals": 1,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "open",
       "title": "Fix the 0.3.12 review findings and release Theseus 0.3.13"
     },
     "release-passive-payload-review": {
