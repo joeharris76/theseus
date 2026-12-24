@@ -503,10 +503,15 @@
       "title": "Recover an oversized data review after exact-head attestation becomes available"
     },
     "review-client-id-migration-20261224": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-25T19:50:44Z",
+        "generation": "402867baf7724e51851f75c04e35e5c6",
+        "renewals": 0,
+        "worker": "omp-app-client-id-migration"
+      },
       "needs": [],
       "priority": "medium",
-      "status": "open",
+      "status": "active",
       "title": "Pass the App client ID from Theseus's review workflows"
     },
     "review-diagnose-unserved-uncatalogued-models-20261211": {
