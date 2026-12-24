@@ -1,0 +1,20 @@
+{
+  "acceptance": [
+    "Every consumer's callers pass REVIEW_CLIENT_ID on 0.3.11 or later.",
+    "gate.yml and review.yml declare REVIEW_CLIENT_ID as required and do not reference REVIEW_APP_ID; tests and docs match."
+  ],
+  "description": "Release 0.3.11 accepts REVIEW_APP_ID when REVIEW_CLIENT_ID is empty, for one release only (docs/hosted-workflows.md and the release notes). In the next release remove the secret from gate.yml and review.yml, make REVIEW_CLIENT_ID required, and drop the transition text. Before that release every consumer must pass REVIEW_CLIENT_ID: BenchBox does; Theseus's own callers and BenchBox-dev/benchbox-sqlglot do not yet. REVIEW_APP_ID stays in the infra configuration, which checks private keys against the numeric id.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/197"
+  ],
+  "sessions": [
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2026-12-24T02:01:55Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "b9aabf89d7e6b2fb9d4e0ebc6df39a4d",
+      "session_id": "3bc8285418994e019af3e1748cc4b75e"
+    }
+  ]
+}
