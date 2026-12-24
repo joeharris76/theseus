@@ -434,19 +434,14 @@
       "title": "Publish the reviewed Theseus release with bounded passive-data review"
     },
     "release-review-fixes-20261223": {
-      "claim": {
-        "expires_at": "2026-12-25T07:28:28Z",
-        "generation": "f10e9f5663c54471a842dc5a2ceef098",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [
         "review-quota-own-provider-20261223",
         "review-single-rebuttal-20261223",
         "review-shared-config-20261223"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Release Theseus with the quota, rebuttal and shared-setting changes"
     },
     "release-theseus-0-3-5-and-self-adopt-20261210": {
