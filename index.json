@@ -775,6 +775,13 @@
       "status": "open",
       "title": "Give Theseus a trusted way to score a candidate reviewer before activating the eval rule"
     },
+    "theseus-verdict-sweep-input-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Let an operator start Theseus's own review sweep and gateway health check"
+    },
     "theseus-weekly-review-eval-failures-20261203": {
       "claim": null,
       "needs": [],
