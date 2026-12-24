@@ -12,6 +12,7 @@
     "Verify: after merging, one gate and one review sweep pass, and one ordinary review records the BenchBox commit it used and a valid verdict.",
     "Guardrail: adopt one repository first (Theseus) and confirm its review before merging the next. On failure stop and ask the owner."
   ],
+  "blocked_reason": "Waits for BenchBox adopt-shared-review-config-20261223 (PR 5298).",
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-arm). Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Post an owner ruling only where a finding disputes a choice the owner already made and brings no new evidence; fix or dispute everything else. On an empty model list, an unexpected answering model or an invalid verdict, stop and ask the owner; do not roll back without an answer. Commit as Joe Harris with no agent trailers. No credentials, account names or raw logs in trackers or PRs.\n\n24 Dec 2026: this repository's Claude 5.6 review evidence may come from the lock or adoption PR, so this item no longer waits for hosted-routes-20261220 to close. \n\n24 Dec 2026: adopt Theseus 0.3.13, not 0.3.12. Independent reviews of 0.3.12 found four defects, fixed by theseus #202 (tracker item release-0-3-13-20261224). Every lock or review-policy pull request in the Theseus repository also needs a recorded independent review of its exact final head before it merges.\n\n24 Dec 2026: #203 (lock 0.3.13) and #204 (shared source) are merged. #204 merged before the BenchBox adoption item was done, which is out of the order in the decision gate; BenchBox #5298 is still open. Effect so far: none, the pin and overlay read from BenchBox equal the ones deleted. Scheduled run 51577937516 on b208d56 read the shared settings and found every provider served. Still needed: one ordinary review that records the BenchBox commit and a valid verdict. datagen #118 and sqlglot #278 are open but must not merge before that review and #5298.\n\n24 Dec 2026: ordinary review proven on the shared settings. Run 51562440686 (PR #164, trusted commit b208d56) logged \"omp/19.8.9 (pin from BenchBox-dev/BenchBox@d4eca2e39)\", which was BenchBox develop at the time, and anthropic/claude-opus-5-6 answered with SHIP. The gate and review sweeps on b208d56 also passed (runs 51562099311 and 51562099533). Only the BenchBox item (PR #5298) remains before this item can close and datagen #118 and sqlglot #278 can merge.\n\n24 Dec 2026: only criterion 0 is unmet: BenchBox PR 5298 must merge. Every other criterion has evidence above.",
   "description": "Update the Theseus lock, name BenchBox develop as the shared source, and delete the local overlay, the omp section and the Theseus omp-pin-bump workflow, which would otherwise keep proposing a separate version. Use two PRs only if the gate needs the lock first.",
   "sessions": [
@@ -69,6 +70,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "b8a5b9236fbe4c00907dfe3a4bb81a04",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T19:21:49Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "09ea4b4f0af6403f84b4c1979f558868",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]

@@ -7,7 +7,7 @@
         "release-0-3-13-20261224"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Move Theseus to the new Theseus release and the shared review setting"
     },
     "adopt-theseus-0-3-14-20261224": {
