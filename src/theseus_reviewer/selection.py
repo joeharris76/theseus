@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import capacity, credentials, providers
-from .absence import AUTH, EMPTY, ERROR, INCOMPLETE, INVALID, published_detail
+from .absence import AUTH, EMPTY, ERROR, INCOMPLETE, INVALID, QUOTA, published_detail
 from .policy import Reviewer
 from .recovery import RETRY, STOP, Recovery
 
@@ -155,7 +155,9 @@ def excluded_providers(attempts: Sequence[Attempt]) -> frozenset[str]:
 
 def _substituted_away(attempt: Attempt) -> bool:
     return (
-        provider_failed(attempt) and bool(attempt.target) and providers.provider_of(attempt.target) == attempt.provider
+        (provider_failed(attempt) or attempt.absence == QUOTA)
+        and bool(attempt.target)
+        and providers.provider_of(attempt.target) == attempt.provider
     )
 
 
@@ -352,8 +354,10 @@ def pool_resets(selection: SelectionInput, attempts: Sequence[Attempt]) -> dict[
                 min(requested, selection.now + QUOTA_BACKOFF), attempt.provider, selection.now, primary, models
             )
             kept = resets.get(pool)
-            if kept is None:
+            if kept is None or (primary and not kept.primary):
                 resets[pool] = block
+                continue
+            if kept.primary and not primary:
                 continue
             merged = tuple(sorted({*kept.models, *models})) if kept.models and models else ()
             winner = block if block.until >= kept.until else kept

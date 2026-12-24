@@ -33,9 +33,10 @@ structured way.
 - **Two layers of fallback.**
   - When a model hits a usage limit, OMP moves to the next model in that model's
     fallback chain (`retry.fallbackChains` in the OMP config).
-  - When a reviewer still reports a quota error, Theseus skips the models in that
-    reviewer's chain for up to an hour and lets the other reviewers of the pool run
-    their untried models.
+  - When a reviewer still reports a quota error from the provider it was sent to,
+    Theseus skips that provider's models in the chain for up to an hour and reruns the
+    reviewer on the next provider. If a later provider in the chain reported the error,
+    the whole chain is skipped and the other reviewers run their untried models.
   - A review that could not run never counts as a pass.
 
 ## Development
