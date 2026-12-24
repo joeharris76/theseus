@@ -12,8 +12,12 @@
   "acceptance_met": [
     "Decision gate: before editing workflows, the owner decides where each consumer stores the App client ID (secret or variable) and whether the callee takes it as a new secret, a variable, or derives it; the choice is recorded in this item.",
     "Decision gate: if storing the client ID needs an owner console action (reading it from the App settings page), ask the owner before any workflow change.",
+    "Verify: no create-github-app-token step in gate.yml or review.yml uses app-id (grep -n 'app-id' returns nothing for those inputs), and a gate run and a review run from the released version succeed with no app-id deprecation warning in their logs.",
     "Verify: 'theseus infra setup' with the new client-ID secret configured delivers it, and a second run plans no change; docs/infra.md and docs/hosted-workflows.md list the new secret and the consumer callers' secrets block.",
-    "Verify: the reusable workflows still accept a caller that passes only the previous secrets during an announced transition, or the release notes state the break and the minimum consumer change."
+    "Verify: the reusable workflows still accept a caller that passes only the previous secrets during an announced transition, or the release notes state the break and the minimum consumer change.",
+    "Negative check: a caller that omits the client-ID secret fails the token-mint step closed with a clear message; the gate never posts success without a minted token.",
+    "Guardrail: never print or log a client ID together with a private key; client IDs go through the same redacted paths as REVIEW_APP_ID.",
+    "Guardrail: ship through a normal release and consumer lock promotion; do not retag an existing release, and do not hand-edit pinned reusable workflows in a consumer."
   ],
   "context": "Moved from BenchBox tracker (github-app-token-client-id-migration-20261120) on 2026-12-05. Opened 2026-11-20 after the action's app-id deprecation. On 2026-12-03 a third consumer appeared: BenchBox-dev/benchbox-sqlglot pins Theseus 0.2.24 for its review callers and delivers REVIEW_APP_ID through 'theseus infra setup' from its own .github/review.yml; its follow-up (fork-theseus-pin-client-id-migration-20261203) waits on this Theseus change. BenchBox uses app-id in site-inputs.yml (SITE_BRIDGE_APP_ID) and sqlglot-delivery.yml (SQLGLOT_DELIVERY_APP_ID); those stay in BenchBox as the rewritten remainder. BenchBox locks Theseus 0.2.28 (since #4674); its review callers change only through lock promotion. No owner ruling yet on where the client ID is stored.\n\n2026-12-23: PR https://github.com/joeharris76/theseus/pull/197 merged as 6984744 and released as v0.3.11 (https://github.com/joeharris76/theseus/releases/tag/v0.3.11). All six token steps use REVIEW_CLIENT_ID and fall back to REVIEW_APP_ID for this release only; a job that receives neither fails at its first step. Independent review of a3745c60: SHIP, recorded on the PR. theseus infra setup delivered REVIEW_CLIENT_ID to BenchBox's review environment and a second plan reported nothing to do. Remaining: a gate run and a review run on the released version without the app-id warning, after BenchBox adopts 0.3.11. The next release removes the REVIEW_APP_ID fallback.",
   "decisions": [
@@ -67,6 +71,14 @@
       "op": "update",
       "op_id": "87742492ba5741d32b0dcd28717ff5b5",
       "session_id": "3bc8285418994e019af3e1748cc4b75e"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2026-12-24T02:02:15Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "dd62f31f0fb7ec717c9d42175b39ffde",
+      "session_id": "0f37802e6d484b42b7f7f6e09ca52a54"
     }
   ]
 }
