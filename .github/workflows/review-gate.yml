@@ -43,5 +43,5 @@ jobs:
       theseus_ref: 808fb10a2c998324c3cfc8fa1c5fbd4eddf0d236
       gated_base: main
     secrets:
-      REVIEW_APP_ID: ${{ secrets.REVIEW_APP_ID }}
+      REVIEW_CLIENT_ID: ${{ secrets.REVIEW_CLIENT_ID }}
       REVIEW_APP_PRIVATE_KEY: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}

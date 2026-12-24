@@ -139,6 +139,7 @@ infra:
     gateway_dst: ["100.69.6.83"]
     oauth_client: {scopes: [auth_keys], description: theseus-review-ci}
   secrets:
+    REVIEW_CLIENT_ID: {source: store, rotator: owner}
     REVIEW_APP_ID: {source: literal, value: "5620429"}
     REVIEW_APP_PRIVATE_KEY: {source: app_key, app_slug: theseus-review, pem_dir: ~/Downloads}
     REVIEW_GATEWAY_TOKEN: {source: store, rotator: owner}
