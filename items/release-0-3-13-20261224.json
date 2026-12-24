@@ -6,6 +6,7 @@
     "Verify: v0.3.13 is published from the tested merge commit; both wheel copies download, match the recorded hash and install.",
     "Guardrail: never replace a 0.3.12 artifact, and let no repository adopt 0.3.12."
   ],
+  "closing_note": "Merged as #202 and published as v0.3.13 on 808fb10a2c. Independent reviews of the exact PR head and of the release both returned SHIP and are recorded on #202 and #203. The new tests failed on 0.3.12. 6,305 tests passed and 13 were skipped on the release commit, and its CI is green; the release went out shortly before that CI finished. Both wheel copies hash to 6e65ac8f839fa578d9f04a380fa90e2a9f0cf0e182c3519651339f9ceede1169 and install. 0.3.12 is marked superseded and no repository adopted it.",
   "context": "The owner's 23 December authorization to publish once the pull requests have merged with a SHIP and the full tests pass covers this corrected release. Independent review results are recorded on #194, #196, #198, #199, #200 and #201.",
   "description": "Late independent reviews of 0.3.12 found two quota defects (automatic retries never reach the last reviewer's other provider; a fallback provider's quota replaces the main provider's block) and two shared-source defects (comparison against an outdated base commit; the approval line is cut off). No repository has adopted 0.3.12. Fix all four in 0.3.13 and adopt that instead.",
   "links": [
@@ -63,6 +64,15 @@
       "generation": "4f8076bbe9de43218b1bd9fff9ae6897",
       "op": "take",
       "op_id": "32dec16b763e4ba1912b4b1365477f53",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T09:10:55Z",
+      "client": "omp-coding-agent",
+      "generation": "4f8076bbe9de43218b1bd9fff9ae6897",
+      "op": "finish",
+      "op_id": "a4dd598feba94ad98a6523290dcbb55a",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
