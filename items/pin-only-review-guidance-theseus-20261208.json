@@ -5,6 +5,16 @@
     "Theseus pin equals current omp."
   ],
   "context": "The guidance landed via #160 c436d7aa but #4886 replay is not documented. Preserve that separate criterion, not a blanket closure.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "id": 1,
+      "kind": "question",
+      "recorded_at": "2026-12-24T19:16:17Z",
+      "session": "4f6ad4d31eed4e3587fe37299bef7a61",
+      "text": "Drop this item as superseded? Since PR 204 Theseus holds no omp pin and has no bump workflow, so it can have no pin-only pull request. BenchBox, which holds the shared pin, already has the guidance. Recommended: drop it, naming PR 204 as the replacement."
+    }
+  ],
   "description": "Theseus #158 (pin omp 19.4.8) is blocked by findings about the bump process rather than its 7-line diff. Add reviewer guidance in Theseus's own policy guidance: a pin-only diff is judged on the diff plus the recorded candidate-check result. Then re-run the bump workflow to current omp. Guardrails: no weakening or bypass of status/review/hold rules; no new secrets; no stand-in or adjudication by an agent; commit as Joe Harris <joeharris76@gmail.com> with no agent trailers; explicit-path staging; never use Google/Antigravity/Gemini in any form.",
   "sessions": [
     {
@@ -22,6 +32,14 @@
       "op": "update",
       "op_id": "36a2384598e14c3886bbc6bfd67c7ea9",
       "session_id": "716db81e1f644a8c94b3fac81abcd2ba"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T19:16:17Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "45a1162eb129412197040fa22b7fc3d0",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
 }
