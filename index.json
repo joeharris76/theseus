@@ -586,6 +586,13 @@
       "status": "open",
       "title": "Invisible-character false positives still block merges when raised as High"
     },
+    "ruling-reason-limit-message-20261224": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Say that an owner ruling was refused because its reason is over 200 characters"
+    },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
       "claim": null,
       "needs": [],
