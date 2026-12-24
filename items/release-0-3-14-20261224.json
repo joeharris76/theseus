@@ -6,6 +6,13 @@
     "Verify: the published wheel and sdist, downloaded again, match the hashes built from that commit.",
     "Guardrail: if any gate fails, do not tag. Never move or reuse a published tag."
   ],
+  "acceptance_met": [
+    "Decision gate: PR 205 has a hosted SHIP and a recorded independent SHIP on the same final head, and green required checks, before it merges.",
+    "Decision gate: the version PR changes only the version, its lock and the recorded matcher hash, and has its own hosted SHIP and recorded independent review.",
+    "Verify: the full suite, lint and format pass in a clean checkout of the exact release commit, and main CI is green on it.",
+    "Verify: the published wheel and sdist, downloaded again, match the hashes built from that commit.",
+    "Guardrail: if any gate fails, do not tag. Never move or reuse a published tag."
+  ],
   "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-preflight, pr-open, pr-arm from a worktree). Never bypass a gate, admin-merge, edit a ruleset, weaken a check, use a stand-in approval or reset a backoff. Commit as Joe Harris with no agent trailers. Put no credentials or raw logs in trackers or PRs. If a review keeps a finding after one evidenced dispute, an unexpected model answers, or a check fails twice for the same cause, stop and ask the owner. Do not roll back without an answer.",
   "description": "Merge PR 205, set the version to 0.3.14 and publish it. It fixes disputes that contain @ being discarded, and adds a check for the reviewer's false invalid-character finding.",
   "links": [
@@ -27,6 +34,14 @@
       "generation": "5dfcedcebd044aca92521e86a01027b7",
       "op": "take",
       "op_id": "04b8c79d28054a78ae29c8f5d505f0a7",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T17:59:41Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "a736b482db734dfbbb2704b405021e07",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
