@@ -1,5 +1,6 @@
 {
   "acceptance": [
+    "Decision gate: if the cause cannot be reproduced, record what was tried and still make the address untakeable; do not add a retry.",
     "Verify: the cause is shown by a test that binds the freed port, or recorded as not reproduced with what was tried.",
     "Verify: the test uses an address that cannot be taken by another test, such as a socket it keeps bound and never listens on, and passes 200 times under pytest -n 8.",
     "Verify: it still fails if the error is no longer turned into a CheckError.",
@@ -17,6 +18,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "7040182f9f234043ab50af1f44551a3a",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T19:21:42Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "2d4921e3ead641d88369235d452c10a6",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
