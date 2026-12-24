@@ -500,6 +500,8 @@ def command_evaluate(args: argparse.Namespace) -> int:
     now = datetime.now(UTC)
     try:
         policy = load_policy(Path(args.policy))
+        if policy.consumer.omp_source is not None:
+            raise omp_pin.PinError(omp_pin.elsewhere(policy.consumer.omp_source.repository))
         branch = policy.consumer.primary_base
         change = latest_pin_change(policy_history(_policy_git_path(args.policy)))
         if change is None or change.is_revert:

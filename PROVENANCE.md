@@ -70,3 +70,4 @@ The sha256 over the sorted lines `<path>\t<sha256 of file bytes>\n` for every tr
 | v0.3.9 | `f3d4780a2a26279cff7cd44b884768ea3d9ea68c09c515abb6ac4da890bf322a` |
 | v0.3.10 | `2ebca66d5cfe76b1681393afe4ab12e366a461cd7d1b85c2bf931340e113a272` |
 | v0.3.11 | `2ebca66d5cfe76b1681393afe4ab12e366a461cd7d1b85c2bf931340e113a272` |
+| v0.3.12 | `f129fa2371453b9da4f2f4e5a5260708a2a7e28d95e0ff5b5139485da6ff02e4` |

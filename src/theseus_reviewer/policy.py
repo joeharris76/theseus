@@ -156,16 +156,24 @@ MAX_DECISION_RECORDS = 20
 
 
 @dataclass(frozen=True)
+class OmpSource:
+    repository: str
+    branch: str
+    policy: str
+
+
+@dataclass(frozen=True)
 class Consumer:
     gated_bases: tuple[str, ...]
     attesters: tuple[str, ...]
     soundness_manifest: str
-    omp_config: str
+    omp_config: str | None
     inert_manifest: str | None = None
     omp_fixture_prefix: str | None = None
     review_guidance: str | None = None
     decision_records: tuple[str, ...] = ()
     verify_invisible_claims: bool = False
+    omp_source: OmpSource | None = None
 
     @property
     def primary_base(self) -> str:
@@ -349,6 +357,28 @@ def relative_path(value: Any, label: str) -> str:
     return value
 
 
+def parse_omp_source(data: Any) -> OmpSource:
+    _require(
+        isinstance(data, Mapping) and set(data) == {"repository", "branch", "policy"},
+        "consumer omp_source must be a mapping with exactly repository, branch and policy",
+    )
+    repository, branch = data["repository"], data["branch"]
+    _require(
+        isinstance(repository, str)
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/(?!\.\.?$)[A-Za-z0-9._-]+", repository) is not None,
+        "consumer omp_source repository must be owner/name",
+    )
+    _require(
+        isinstance(branch, str)
+        and bases.LITERAL.fullmatch(branch) is not None
+        and ".." not in branch
+        and "//" not in branch
+        and not branch.endswith(("/", ".", ".lock")),
+        "consumer omp_source branch must be a branch name",
+    )
+    return OmpSource(repository, branch, relative_path(data["policy"], "consumer omp_source policy"))
+
+
 def _consumer(data: Any) -> Consumer:
     _require(
         isinstance(data, Mapping),
@@ -360,6 +390,7 @@ def _consumer(data: Any) -> Consumer:
         "attesters",
         "soundness_manifest",
         "omp_config",
+        "omp_source",
         "inert_manifest",
         "omp_fixture_prefix",
         "review_guidance",
@@ -394,11 +425,17 @@ def _consumer(data: Any) -> Consumer:
     )
     verify = data.get("verify_invisible_claims", False)
     _require(isinstance(verify, bool), "consumer verify_invisible_claims must be true or false")
+    source = parse_omp_source(data["omp_source"]) if "omp_source" in data else None
+    _require(
+        source is None or "omp_config" not in data,
+        "consumer omp_config must be absent when consumer omp_source is set: the source repository holds the overlay",
+    )
     return Consumer(
         gated_bases=gated_bases,
         attesters=attesters,
         soundness_manifest=relative_path(data.get("soundness_manifest"), "consumer soundness_manifest"),
-        omp_config=relative_path(data.get("omp_config"), "consumer omp_config"),
+        omp_config=None if source else relative_path(data.get("omp_config"), "consumer omp_config"),
+        omp_source=source,
         inert_manifest=None if inert is None else relative_path(inert, "consumer inert_manifest"),
         omp_fixture_prefix=None
         if fixtures is None
@@ -433,6 +470,10 @@ def parse_policy(data: Mapping[str, Any]) -> Policy:
     protocol = data.get("protocol") or {}
     omp_sha256: dict[str, str] = {}
     omp_version = ""
+    _require(
+        consumer.omp_source is None or "omp" not in data,
+        "the omp section must be absent when consumer omp_source is set: the source repository holds the pin",
+    )
     if "omp" in data:
         try:
             pin = omp_pin.parse_pin(data)

@@ -190,13 +190,15 @@ WHOLE_SCOPE_RULE = (
 DISPUTE_RULE = (
     'Thread replies under "Disputed findings" below dispute earlier defects.'
     " Each entry is keyed by its defect id: answer every keyed defect in prior_defects with that id."
-    " Restate one of the rebuttal replies shown for the defect in claim, exactly as shown,"
-    " and set concedes to true when it holds or false when it does not."
+    " When several rebuttal replies are shown for the defect, restate the one you answer in claim, exactly as shown;"
+    " with a single reply, claim may stay empty when evidence answers the reply."
+    " Set concedes to true when the rebuttal holds or false when it does not."
     " Then confirm the defect with status not_fixed, withdraw it with status withdrawn, or mark it fixed,"
     " with the reason in evidence. The status must agree with the reason: not_fixed only when the evidence shows the"
     " defect still occurs, withdrawn when the evidence shows it never did or does not at this head."
     " A dispute re-review of an unchanged patch cannot fix anything, so never mark fixed there: if the head"
-    " already handles the case, withdraw with concedes true. A missing disposition, a claim that matches no shown reply,"
+    " already handles the case, withdraw with concedes true. A missing disposition, a claim that matches none of several"
+    " shown replies,"
     " agreeing with the rebuttal yet keeping the defect not fixed, and withdrawing without conceding are invalid:"
     " the attempt is retried instead of silently maintaining."
     " A maintain or a fixed disposition counts only with a verified citation: name the head-commit file and line"

@@ -54,9 +54,17 @@ class Pin:
     builds: Mapping[str, Build]
 
 
+def elsewhere(repository: object) -> str:
+    return f"the omp pin lives in the source repository {repository}, named by consumer.omp_source; run this there"
+
+
 def parse_pin(data: Any) -> Pin:
     section = data.get("omp") if isinstance(data, Mapping) else None
     if not isinstance(section, Mapping):
+        consumer = data.get("consumer") if isinstance(data, Mapping) else None
+        source = consumer.get("omp_source") if isinstance(consumer, Mapping) else None
+        if isinstance(source, Mapping):
+            raise PinError(elsewhere(source.get("repository")))
         raise PinError("the omp pin (the omp section of the reviewer policy) is missing")
     version = section.get("version")
     if not isinstance(version, str) or VERSION_PATTERN.fullmatch(version) is None:

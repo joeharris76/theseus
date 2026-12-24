@@ -54,7 +54,7 @@ def test_follow_up_with_a_fixed_prior_defect_ships(harness: Harness) -> None:
     assert harness.github.reviews[51][-1]["body"].startswith("### ✅ SHIP · no open findings")
 
 
-def test_dispute_round_rejudges_the_disputed_finding_and_ships(harness: Harness) -> None:
+def test_dispute_round_rejudges_the_disputed_finding_and_ships_on_a_partial_copy(harness: Harness) -> None:
     _first_round(harness, 52)
     harness.github.reply(52, 0, REBUTTAL, {**ACCOUNTS[OWNER_TOKEN]}, "OWNER")
     harness.script_omp(
@@ -67,7 +67,7 @@ def test_dispute_round_rejudges_the_disputed_finding_and_ships(harness: Harness)
                     "D1": {
                         "status": "withdrawn",
                         "evidence": f"{CHECKER}:2 compares interned values, so identity equals equality here.",
-                        "claim": REBUTTAL,
+                        "claim": REBUTTAL[: len(REBUTTAL) // 2],
                         "concedes": True,
                     }
                 },
@@ -84,14 +84,14 @@ def test_dispute_round_rejudges_the_disputed_finding_and_ships(harness: Harness)
     assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
 
 
-def test_dispute_round_keeps_a_blocking_verdict_whose_rebuttal_claim_is_paraphrased(harness: Harness) -> None:
+def test_dispute_round_keeps_a_blocking_verdict_whose_disposition_lacks_concedes(harness: Harness) -> None:
     _first_round(harness, 53)
     harness.github.reply(53, 0, REBUTTAL, {**ACCOUNTS[OWNER_TOKEN]}, "OWNER")
     maintained = {
         "status": "not_fixed",
         "evidence": f"{CHECKER}:2 still returns a is b, so interning does not make identity equality.",
-        "claim": "Dispute: identity is intended because callers intern every value.",
-        "concedes": False,
+        "claim": REBUTTAL,
+        "concedes": None,
     }
     harness.script_omp(
         [
@@ -124,7 +124,7 @@ def test_dispute_round_keeps_a_blocking_verdict_whose_rebuttal_claim_is_paraphra
     assert harness.omp_calls() == 1
     assert [item["absence"] for item in run.attempts()][:1] == [None], run.attempts()[0]["absence"]
     assert [item["state"] for item in harness.github.review_statuses(head)] == ["failure"]
-    assert "does not restate one of its rebuttal replies" in harness.github.reviews[53][-1]["body"]
+    assert "has no concedes boolean" in harness.github.reviews[53][-1]["body"]
 
 
 HIDDEN_NOTE = ".github/interning-note.yml"
@@ -166,8 +166,8 @@ def test_dispute_round_publishes_the_override_note_after_a_maximum_length_mainta
     maintained = {
         "status": "not_fixed",
         "evidence": lead + "x" * (1000 - len(lead)),
-        "claim": "Dispute: identity is intended because callers intern every value.",
-        "concedes": False,
+        "claim": REBUTTAL,
+        "concedes": None,
     }
     harness.script_omp(
         [{"decision": "SHIP_WITH_FIXES", "summary": "Open.", "files_examined": [CHECKER], "priors": {"D1": maintained}}]
@@ -176,7 +176,7 @@ def test_dispute_round_publishes_the_override_note_after_a_maximum_length_mainta
     harness.push("feat/checker", {"README.md": "seed\n\nCallers intern every value.\n"}, "explain interning")
     harness.review(55)
 
-    assert "does not restate one of its rebuttal replies" in harness.github.reviews[55][-1]["body"]
+    assert "has no concedes boolean" in harness.github.reviews[55][-1]["body"]
 
 
 @pytest.mark.parametrize("note", ["notes/a+b.md", "notes/with space.md", "notes/naïve.md", "notes/-hidden.md"])

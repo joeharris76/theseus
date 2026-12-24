@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -587,7 +588,7 @@ def fetch_bump_refusals(
     fixture_prefix: str | None,
     attesters: frozenset[str],
 ) -> list[str]:
-    from . import omp_bump_gate
+    from . import github, omp_bump_gate, omp_source
 
     complete = listed_files >= pull["changed_files"]
     if policy_path not in files and complete:
@@ -609,6 +610,24 @@ def fetch_bump_refusals(
             return False
         return last_edited_at is None and not includes_created_edit
 
+    def read_side(side: str, path: str) -> str:
+        if side == "base":
+            return fetch_text(token, repo, path, base_ref)
+        return fetch_text(token, head_repo, path, pull["head"]["sha"])
+
+    @functools.cache
+    def branch_info(repository: str, branch: str) -> Any:
+        try:
+            return _request(token, f"{API_ROOT}/repos/{repository}/branches/{urllib.parse.quote(branch, safe='')}")
+        except CheckError as exc:
+            raise github.GitHubError(str(exc)) from exc
+
+    def file_at(repository: str, commit: str, path: str) -> bytes:
+        try:
+            return fetch_text(token, repository, path, commit).encode("utf-8")
+        except CheckError as exc:
+            raise github.GitHubError(str(exc)) from exc
+
     try:
         base_text = fetch_text(token, repo, policy_path, base_ref)
         head_text = fetch_text(token, head_repo, policy_path, pull["head"]["sha"])
@@ -621,6 +640,8 @@ def fetch_bump_refusals(
             policy_path=policy_path,
             fixture_prefix=fixture_prefix,
             read_overlay=read_overlay,
+            read_side=read_side,
+            read_source=functools.partial(omp_source.resolve, branch_info=branch_info, file_at=file_at),
             attesters=attesters,
             unedited=unedited,
             complete=complete,

@@ -23,6 +23,7 @@ from . import (
     isolation,
     minimize,
     omp_pin,
+    omp_source,
     protocol,
     providers,
     unavailable,
@@ -347,7 +348,9 @@ def _record_capacity(
 
 def harness(env: Environment, args: argparse.Namespace) -> int:
     try:
-        binary = omp_pin.install(omp_pin.pin_from_text(env.policy.read_text(encoding="utf-8")))
+        plan = _read(env.layout.plan_file) if env.layout.plan_file.is_file() else {}
+        pin_file = Path(plan.get(omp_source.PIN_KEY) or env.policy)
+        binary = omp_pin.install(omp_pin.pin_from_text(pin_file.read_text(encoding="utf-8")))
         version = _reported_version(binary)
     except (OSError, omp_pin.PinError, subprocess.SubprocessError) as exc:
         print(f"review-verdict: error: {exc}", file=sys.stderr)
@@ -356,7 +359,8 @@ def harness(env: Environment, args: argparse.Namespace) -> int:
         print("::error::the pinned omp build could not be installed; no reviewer will run")
         cli._output({"state": cli.OMP_INSTALL_FAILED})
         return 0
-    cli._summary(version)
+    source = plan.get("omp_source")
+    cli._summary(f"{version} (pin from {source['repository']}@{source['commit'][:9]})" if source else version)
     target = os.environ.get("GITHUB_ENV")
     if target:
         with open(target, "a", encoding="utf-8") as handle:
@@ -391,7 +395,12 @@ def attempts(env: Environment, args: argparse.Namespace) -> int:
 
 def health(env: Environment, args: argparse.Namespace) -> int:
     try:
-        config = yaml.safe_load(Path(load_policy(env.policy).consumer.omp_config).read_text(encoding="utf-8"))
+        consumer = load_policy(env.policy).consumer
+        config = yaml.safe_load(
+            omp_source.resolve(consumer.omp_source).overlay
+            if consumer.omp_source
+            else Path(consumer.omp_config).read_text(encoding="utf-8")
+        )
         routed = providers.routed(config if isinstance(config, Mapping) else {})
     except (OSError, PolicyError, yaml.YAMLError) as exc:
         print(f"::error::review gateway health: the trusted model configuration cannot be read: {exc}")

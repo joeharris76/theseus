@@ -31,6 +31,7 @@ from . import (
     github,
     guidance,
     isolation,
+    omp_source,
     protocol,
     redaction_check,
     report,
@@ -370,6 +371,8 @@ class LocalEnvironment:
         base = _git(self.root, "merge-base", self.base_ref, self.head).strip()
         plan = cli._base_plan(policy, self.repo, pr, os.environ["GITHUB_RUN_ID"])
         plan.update({"base_sha": base, "base_ref": self.base_ref.removeprefix("origin/"), "head_sha": self.head})
+        if policy.consumer.omp_source is not None:
+            omp_source.apply(plan, policy.consumer.omp_source, out_dir)
         files = changed_files(self.root, base, self.head)
         if not files:
             plan["decision_reason"] = f"no committed changes against {self.base_ref}"
@@ -675,6 +678,11 @@ VOLATILE_PLAN_KEYS = frozenset({"run_id", "run_uuid", "created_at", "head_sha", 
 
 def cache_key(plan: Mapping[str, Any], head_tree: str, trusted: Trusted) -> str:
     fingerprint = {key: value for key, value in plan.items() if key not in VOLATILE_PLAN_KEYS}
+    if "omp_source" in plan:
+        # The digests identify the pin and overlay; the commit moves with unrelated work, the paths with each run.
+        for name in ("omp_config", omp_source.PIN_KEY):
+            del fingerprint[name]
+        fingerprint["omp_source"] = {key: value for key, value in plan["omp_source"].items() if key != "commit"}
     parts = (CACHE_SCHEMA, json.dumps(fingerprint, sort_keys=True), head_tree, trusted.digest())
     return hashlib.sha256("\0".join(map(str, parts)).encode("utf-8")).hexdigest()
 
@@ -899,7 +907,7 @@ class Run:
 
     def _environ(self, phase: str, grants: Mapping[str, str]) -> dict[str, str]:
         kept = {name: value for name, value in os.environ.items() if name not in WITHHELD_FROM_PHASES}
-        if phase == "prepare":
+        if phase in ("plan", "prepare"):
             kept.update({name: _held(name) for name in GITHUB_ACCESS_ENV if _held(name)})
         scan_roots = [self.work, state_dir()]
         excludes: list[Path] = []
