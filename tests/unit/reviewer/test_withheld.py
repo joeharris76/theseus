@@ -194,7 +194,7 @@ MARK_DETAIL = (
     " non-printable character.\n\nImpact: Pytest cannot parse or collect this test module, so runs that collect it"
     " fail.\n\nFix: Remove the zero-width character so the decorator starts with `@pytest.mark.parametrize(`."
 )
-MARKED_SOURCE = 'import re\n\nPATTERN = re.compile(r"\\d+")\nLIMIT = 1000\n\n\n@pytest.mark.parametrize("n", [1])\ndef test_n(n): ...\n'
+MARKED_SOURCE = '"""concurrency"""\nimport re\n\nPATTERN = re.compile(r"\\d+")\nLIMIT = 1000\n\n\n@pytest.mark.parametrize("n", [1])\ndef test_n(n): ...\n'
 
 
 def _mark_claim(severity: str = "High", title: str = MARK_TITLE, detail: str = MARK_DETAIL) -> Finding:
@@ -219,36 +219,60 @@ def test_the_briefs_own_mark_reported_as_file_content_never_blocks(repo: tuple[P
         MARKED_SOURCE.replace("@pytest", "\u200b@pytest"),
         MARKED_SOURCE + "# \u200b@pytest\n",
         MARKED_SOURCE.replace("@pytest", "\u2060@pytest"),
-        MARKED_SOURCE + 'NAME = "\\u200b@pytest"\n',
-        MARKED_SOURCE + "NAME = chr(8203) + '@pytest'\n",
-        MARKED_SOURCE + 'NAME = b"\\xe2\\x80\\x8b@pytest"\n',
-        MARKED_SOURCE + 'NAME = "\\N{ZERO WIDTH SPACE}@pytest"\n',
         MARKED_SOURCE.replace("@pytest", "@other"),
+        MARKED_SOURCE + "def broken(:\n",
     ],
 )
-def test_a_file_that_may_hold_the_mark_keeps_the_claim(repo: tuple[Path, str], source: str) -> None:
+def test_a_file_that_does_not_disprove_the_claim_keeps_it(repo: tuple[Path, str], source: str) -> None:
     root, base = repo
     (root / "test_n.py").write_text(source, encoding="utf-8")
     claim = _mark_claim()
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
+PRESENT = "The added line contains a U+200B before `@pytest.mark.parametrize`, which Python rejects."
+
+
 @pytest.mark.parametrize(
-    ("title", "detail"),
+    ("title", "detail", "extra"),
     [
-        (MARK_TITLE, "If the file contains a U+200B before `@pytest`, the loader crashes."),
-        (MARK_TITLE, "The file has a U+200B before `@pytest` that the loader does not strip."),
-        (MARK_TITLE, MARK_DETAIL + " The parameters also drop the empty case."),
-        (MARK_TITLE, "The loader accepts a U+200B before `@pytest`."),
-        ("Lost parametrization", MARK_DETAIL),
+        (MARK_TITLE, PRESENT + " The assertion on line 40 compares the result with itself.", {}),
+        (MARK_TITLE, PRESENT + " This test cannot fail.", {}),
+        (MARK_TITLE, PRESENT + " Python cannot import this module.", {}),
+        (MARK_TITLE, MARK_DETAIL.replace(" fail.", " fail. The parameters drop the empty case."), {}),
+        (MARK_TITLE, PRESENT + " The query dr\u2026", {}),
+        (MARK_TITLE, PRESENT.replace("which Python rejects", "which the loader does not strip"), {}),
+        (MARK_TITLE, "The added line contains a U+200B before `@pytest.mark.parametrize`.", {}),
+        (
+            MARK_TITLE,
+            "The new fixture file has a U+200B before `@pytest.mark.parametrize` in tests/rows.csv, which Python rejects.",
+            {},
+        ),
+        (
+            MARK_TITLE,
+            "If the file contains a U+200B before `@pytest.mark.parametrize`, Python cannot parse this file.",
+            {},
+        ),
+        (
+            "Zero-width sidebar hides navigation",
+            "The module has zero width before the `@pytest.mark.parametrize` rule applies.",
+            {},
+        ),
+        ("Invalid source character: tautological test decorator", PRESENT, {}),
+        ("Lost parametrization", PRESENT, {}),
+        (MARK_TITLE, PRESENT, {"replacement": "@pytest.mark.skip"}),
+        (MARK_TITLE, PRESENT, {"file": "page.css"}),
     ],
 )
-def test_a_finding_that_says_more_than_the_mark_is_present_is_kept(
-    repo: tuple[Path, str], title: str, detail: str
+def test_a_finding_that_says_anything_else_is_kept(
+    repo: tuple[Path, str], title: str, detail: str, extra: dict[str, Any]
 ) -> None:
     root, base = repo
-    (root / "test_n.py").write_text(MARKED_SOURCE, encoding="utf-8")
-    claim = _mark_claim(title=title, detail=detail)
+    for name in ("test_n.py", "page.css"):
+        (root / name).write_text(MARKED_SOURCE + "# concurrency\n", encoding="utf-8")
+    plain = _mark_claim(detail=PRESENT)
+    assert withhold(_verdict(plain), root, base, verify_invisible=True).defects == ()
+    claim = replace(_mark_claim(title=title, detail=detail), **extra)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 

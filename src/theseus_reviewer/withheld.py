@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -19,21 +20,29 @@ INVISIBLE_CLAIM = re.compile(
     r"(?:unicode\s+)?(?:characters?|chars?|code ?points?)\b",
     re.IGNORECASE,
 )
-MARK_TITLE = re.compile(r"\bcharacters?\b|\bU\+200B\b|\bzero[- ]?width\b", re.I)
-MARK_IN_SOURCE = re.compile(
-    r"\b(?:lines?|file|source|module|decorator)\s+(?:contains?|has|have|includes?|(?:starts?|begins?) with)\s+"
-    r"(?:(?:an?|the|literal|invisible|stray|hidden)\s+)*(?:U\+200B|zero[- ]?width)"
-    r"(?:\s+(?:zero[- ]?width|spaces?|characters?|\(U\+200B\)))*\s+(?:(?:immediately|directly|right)\s+)?before\b",
+_MARK = (
+    r"(?:(?:an?|the|added|invisible|stray|hidden|literal) )*(?:U\+200B|zero[- ]width (?:space|character))"
+    r"(?: (?:zero[- ]width (?:space|character)|character|\((?:U\+200B|zero[- ]width space)\)))?"
+)
+_MARKED_AT = r"`@[^`\s]*`"
+MARK_TITLE = re.compile(
+    r"(?:Invalid|Unexpected|Stray) (?:(?:source|invisible|zero[- ]width|non-printable|U\+200B) )*character"
+    r"(?:: (?P<label>(?:[\w-]+ ){0,3})(?:decorator|import|line|module|file))?",
     re.I,
 )
-MORE_THAN_THE_MARK = re.compile(
-    r"\b(?:if|when|whenever|unless|input|user|runtime|output|could|may|might|also|additionally|separately)\b|"
-    r"\b(?:strip|sanitiz|normaliz|validat|handl|filter|escap|upload|generat)",
-    re.I,
+MARK_SENTENCES = tuple(
+    re.compile(sentence, re.I)
+    for sentence in (
+        rf"The (?:(?:added|new|changed|decorator|test|source) )*(?:line|decorator|module|file) (?:contains|has|starts with|"
+        rf"begins with) {_MARK} (?:(?:immediately|directly) )?before {_MARKED_AT}(?:, which Python rejects(?: as an? invalid"
+        rf" (?:non-printable )?character)?)?\.",
+        r"(?:Python|Pytest) cannot (?:parse|collect|compile)(?: or (?:parse|collect|compile))? (?:this|the)"
+        r" (?:test )?(?:module|file)(?:, so (?:runs|shards|jobs) that (?:collect|import) it fail)?\.",
+        rf"(?:Remove|Delete) {_MARK}(?: so (?:that )?the (?:line|decorator) (?:starts|begins) with {_MARKED_AT})?\.",
+    )
 )
-SPELLS_MARK = re.compile(
-    rb"200b|8203|zero.?width|zwsp|4oCL|\\342\\200\\213|e2[^0-9a-z]{0,3}(?:0?x)?80[^0-9a-z]{0,3}(?:0?x)?8b", re.I
-)
+_LABEL = re.compile(r"(?:Problem|Impact|Fix): ")
+_REJECTED_SOURCE = re.compile(r"rejects|cannot", re.I)
 WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
 ENCODABLE = re.compile(
     rb"\\|&#|%c|:c\}|\b\d{3,}\b|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
@@ -196,21 +205,38 @@ def _absent_invisible_character(workspace: Path) -> Reason:
     return reason
 
 
+def _only_claims_the_mark(finding: Finding, source: str) -> bool:
+    """A closed grammar, so a finding with anything else to say, or with text cut or redacted, is never matched."""
+    title = MARK_TITLE.fullmatch(finding.title)
+    if title is None or finding.replacement is not None:
+        return False
+    if any(word not in source for word in (title["label"] or "").split()):
+        return False
+    sentences = [_LABEL.sub("", part, count=1) for part in re.split(r"(?<=\.)\s+", finding.detail.strip())]
+    return (
+        MARK_SENTENCES[0].fullmatch(sentences[0]) is not None
+        and all(any(shape.fullmatch(sentence) for shape in MARK_SENTENCES) for sentence in sentences)
+        and _REJECTED_SOURCE.search(finding.detail) is not None
+    )
+
+
 def _absent_brief_mark(workspace: Path) -> Reason:
-    """Settles, at any severity, only the claim that a file literally holds the brief's own U+200B before an @."""
+    """Settles, at any severity, only the claim that the brief's own U+200B before an @ makes Python source invalid."""
 
     def reason(finding: Finding) -> str | None:
-        text = f"{finding.title} {finding.detail}"
-        if (
-            MARK_TITLE.search(finding.title) is None
-            or MARK_IN_SOURCE.search(finding.detail) is None
-            or MORE_THAN_THE_MARK.search(text)
-        ):
+        if not finding.file.endswith(".py"):
             return None
         data = _printable_ascii_bytes(workspace, finding)
-        if data is None or SPELLS_MARK.search(data) or not _names_a_mention(data.split(b"\n"), finding.mentions):
+        if data is None or not _names_a_mention(data.split(b"\n"), finding.mentions):
             return None
-        return "it reports the zero-width space that the review brief puts before an @, and the file holds only printable ASCII"
+        source = data.decode("ascii")
+        if not _only_claims_the_mark(finding, source):
+            return None
+        try:
+            ast.parse(source)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+        return "it reports the zero-width space that the review brief puts before an @, and the file is printable ASCII that Python parses"
 
     return reason
 

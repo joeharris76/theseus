@@ -196,7 +196,9 @@ def sanitize(text: str, limit: int, extra: Iterable[str] = ()) -> str:
 
 def canonical_claim(text: str) -> str:
     """The brief marks each mention with U+200B; drop the mark first, because sanitizing can remove the @ after it."""
-    return sanitize(_BRIEF_MARK.sub("", text), MAX_CLAIM)
+    while (cleaned := sanitize(_BRIEF_MARK.sub("", text), MAX_CLAIM)) != text:
+        text = cleaned
+    return text
 
 
 def _sanitize_pass(text: str, limit: int, known: tuple[str, ...]) -> str:
