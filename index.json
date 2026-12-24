@@ -594,7 +594,7 @@
         "release-0-3-14-20261224"
       ],
       "priority": "medium",
-      "status": "open",
+      "status": "blocked",
       "title": "Invisible-character false positives still block merges when raised as High"
     },
     "ruling-reason-limit-message-20261224": {
