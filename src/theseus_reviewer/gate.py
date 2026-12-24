@@ -257,6 +257,8 @@ def evaluate(repo: str, pr: int, token: str, config: GateConfig) -> tuple[str, i
             rules=promo_policy,
             comments=comments,
         )
+        for reason in (*bump, *promo):
+            print(f"review-gate: {' '.join(reason.split())}", file=sys.stderr)
         status, message = decide(
             head_sha,
             files,

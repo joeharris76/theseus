@@ -166,6 +166,17 @@ def test_a_pull_request_into_a_release_branch_is_gated_with_that_branchs_own_pol
     assert gate.evaluate("acme/r", 7, "token", config)[1] == OUTSTANDING
 
 
+def test_the_run_log_holds_the_whole_refusal_that_the_status_shortens(
+    develop_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    line = f"Omp candidate check: source=acme/config branch=main policy=.github/review.yml head={HEAD} result=approved"
+    _stub_pull(monkeypatch, "develop")
+    monkeypatch.setattr(gate, "fetch_bump_refusals", lambda *a, **k: [f"needs approval:\n::error::{line}"])
+    message = gate.evaluate("acme/r", 7, "token", gate.load_gate_config(POLICY_REL, develop_root))[2]
+    assert line not in message
+    assert capsys.readouterr().err.splitlines() == [f"review-gate: needs approval: ::error::{line}"]
+
+
 def test_develop_is_gated_exactly_as_before_when_the_policy_lists_release_branches_too(
     develop_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

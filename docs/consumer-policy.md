@@ -73,9 +73,9 @@ To adopt it:
    Omp candidate check: source=<repository> branch=<branch> policy=<policy path> head=<40-hex head> result=approved
    ```
 
-   A new push needs a new comment. The gate's refusal prints the exact line.
+   A new push needs a new comment. The gate's run log prints the exact line; the status on the pull request is shortened.
 
-The review gate accepts a pull request that adds, removes or changes `omp_source` only when the parsed omp pin and the overlay text in effect at its head are identical to those in effect at its base; no owner comment overrides this. Adding or changing a source also needs the approval line; removing one does not. The approval never stands in for pin bump evidence, nor the reverse. Make the source match the local pin and overlay before switching, and change either one in its own pull request.
+The review gate accepts a pull request that adds, removes or changes `omp_source` only when the parsed omp pin and the overlay text in effect at its head are identical to those in effect on its base branch when the gate runs; no owner comment overrides this. Adding or changing a source also needs the approval line; removing one does not. The source can still move between the gate's last run and the merge, so merge a removal soon after a fresh gate run. The approval never stands in for pin bump evidence, nor the reverse. Make the source match the local pin and overlay before switching, and change either one in its own pull request.
 
 To undo it, remove `omp_source` and restore the `omp` section, `consumer.omp_config` and the overlay file with exactly what the source branch holds now. If the source is broken, fix or revert it there first: the gate cannot compare against a source it cannot read.
 
