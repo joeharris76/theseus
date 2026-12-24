@@ -75,12 +75,14 @@ A result is `evals/results/<date>-<sha>.json`: observations, scores, configurati
 A pull request that changes any of
 
 - every file under `src/theseus_reviewer/`, including gate code, nested judgment packages, templates and vendored dependencies;
-- `.github/review.yml` (policy, models, omp pin), `.github/review-omp-config.yml`, and every other file the scored run carries in its consumer skeleton: anything under `.github/` except `workflows/`, `dependabot.yml` and `theseus-lock.json`, plus any file the policy names (such as the soundness manifest);
+- `.github/review.yml` (the policy), and every other file the scored run carries in its consumer skeleton: anything under `.github/` except `workflows/`, `dependabot.yml` and `theseus-lock.json`, plus any file the policy names (such as the soundness manifest);
 - the consumer guidance file the policy names (`consumer.review_guidance`) or any `.github/review-guidance*`;
 - `evals/cases/`, `tools/review_eval.py`, `pyproject.toml`, `uv.lock`, and the CI and live-eval workflows;
 - anything under `evals/results/`,
 
 must attach authenticated live execution evidence for exactly the source, configuration and corpus it proposes, without lowering the baseline score. The same inputs participate in the configuration digest, so editing the scorer, gate or corpus invalidates old evidence.
+
+Theseus reads its omp pin and model overlay from the shared source named by `consumer.omp_source`. The digest covers that setting, not the content behind it, so a model change in the source repository does not invalidate old evidence. The digest must cover the resolved source before the first baseline is committed.
 
 CI enforces it in the `review eval corpus and score rule` job. On a pull request it runs the base branch's copy of `tools/review_eval.py` (so the change cannot loosen its own check) and `check-change`:
 
