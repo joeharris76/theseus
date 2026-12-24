@@ -6,6 +6,17 @@
     "A dispute that quotes text containing @, restated by the reviewer with the inserted U+200B, is accepted (test)"
   ],
   "context": "The same inserted character also discards disputes. On BenchBox #5272 two re-reviews answered SHIP and withdrew D1, but both verdicts were rejected with 'disputed finding D1 does not restate one of its rebuttal replies' (runs 51388573483 and 51469788112, as reported by the PR's session). The dispute quoted a decorator. Checked in the code at 6984744290: render._neutralize_mentions inserts U+200B before @, while protocol.normalize_claim only collapses whitespace and casefolds, so the restated claim hashes differently. Workaround: reword the dispute without an @ sign.\n\n2026-12-24, from the session that landed BenchBox #5272. After the dispute was reworded without an at sign, run 51539483363 returned SHIP and withdrew D1; #5272 merged as 54c83c468d.\nOpen question: the first dispute also held two 40-character SHAs, which appear as [redacted] in both captured replies. The reworded dispute had none, so SHA redaction is not ruled out as a second cause of the same rejection. Test a dispute that contains a full SHA. Fix it here if small; otherwise file it.\nGuardrails: ignore only a U+200B directly before an at sign when comparing claims; keep inserting it, because OMP reads files named by a mention; a dispute restated in other words must still be rejected.\nArtifacts of runs 51388573483 and 51469788112 (review-verdict-capture) expire; download them first.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-24T16:10:07Z",
+      "session": "4f6ad4d31eed4e3587fe37299bef7a61",
+      "source": "Owner decision form, answered 24 December 2026",
+      "text": "The new check may withhold the exact false mark claim at any severity, including High and Critical. Turn the option on in BenchBox only. Publish 0.3.14 without asking again once PR 205 is merged, both reviews say SHIP and the full suite passes on the exact release commit."
+    }
+  ],
   "description": "## Problem\nThe review brief puts a zero-width space (U+200B) before every @ to defuse mentions. The reviewer can report that inserted character as a defect in the file. On BenchBox #5272 (2026-12-23, head 58c154a76) it raised a High 'Invalid source character' finding on a decorator in a file with 0 non-ASCII bytes. The merge was blocked until a dispute and re-review.\n\n## Why the existing defences miss it\n- The template instruction added in #172 did not prevent it (BenchBox pinned 0.3.10, which includes #172).\n- The guard is opt-in and BenchBox has not set verify_invisible_claims.\n- Even if set, it would not withhold this finding: High is not in SETTLEABLE; the title does not match INVISIBLE_CLAIM; the detail names U+200B (ESCAPE_NAMED) and says 'Remove' (HANDLING).\n\n## Direction\nPrefer a check that does not depend on the model's wording or severity: a finding that claims a character is present in a file can be tested against the head file's bytes. Alternatively, defuse mentions in a way the reviewer cannot mistake for file content. Choose with evidence; withholding High findings needs an explicit decision.\n\n## Related\nExtends reviewer-false-positive-invisible-character-on-ascii-files-20261210, whose remaining BenchBox adoption step was deferred until a Theseus release.",
   "links": [
     "https://github.com/BenchBox-dev/benchbox/pull/5272",
@@ -44,6 +55,14 @@
       "op": "update",
       "op_id": "7f00d964c3ce4675913c4012a758b9f7",
       "session_id": "39488ca479f24930921f0a0ec4a996b8"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T16:10:07Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "49f28e0090164e0f958a642cb58e27a1",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
 }
