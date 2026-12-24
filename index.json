@@ -576,15 +576,10 @@
       "title": "Stop the reviewer reporting invisible characters in ASCII-only files"
     },
     "reviewer-invisible-character-guard-misses-high-findings-20261223": {
-      "claim": {
-        "expires_at": "2026-12-25T15:12:15Z",
-        "generation": "39fe6ac23ea54b3b9235ebe3e480235f",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [],
       "priority": "medium",
-      "status": "active",
+      "status": "open",
       "title": "Invisible-character false positives still block merges when raised as High"
     },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
