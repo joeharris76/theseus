@@ -55,6 +55,7 @@ def test_the_weekly_eval_checks_out_without_credentials_and_hands_secrets_only_t
     assert checkout["with"]["persist-credentials"] is False
     holders = [step for step in job["steps"] if "REVIEW_CLOUD_GATEWAY_TOKEN" in step.get("env", {})]
     assert len(holders) == 1 and "tools/review_eval.py run --mode live" in holders[0]["run"]
+    assert holders[0]["env"]["GH_TOKEN"] == "${{ github.token }}"
     assert "TYPESAFE_API_KEY" not in job.get("env", {})
 
 

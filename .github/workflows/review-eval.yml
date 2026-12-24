@@ -47,6 +47,7 @@ jobs:
 
       - name: Score the reviewer against the incident corpus
         env:
+          GH_TOKEN: ${{ github.token }}
           REVIEW_GATEWAY_URL: ${{ secrets.REVIEW_GATEWAY_URL }}
           REVIEW_CLOUD_GATEWAY_TOKEN: ${{ secrets.REVIEW_GATEWAY_TOKEN }}
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
