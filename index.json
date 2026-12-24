@@ -91,15 +91,10 @@
       "title": "Let a consumer trigger the review-gate sweep by dispatch, as review-verdict already allows"
     },
     "github-app-token-client-id-migration-20261120": {
-      "claim": {
-        "expires_at": "2026-12-24T14:27:28Z",
-        "generation": "bef329e3f6c44a18af9d19bec7cdd7b0",
-        "renewals": 0,
-        "worker": "omp-app-client-id-migration"
-      },
+      "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "active",
+      "status": "done",
       "title": "Move Theseus's create-github-app-token steps from the deprecated app-id input to client-id and deliver the App client ID"
     },
     "hosted-routes-20261220": {

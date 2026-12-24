@@ -19,6 +19,7 @@
     "Guardrail: never print or log a client ID together with a private key; client IDs go through the same redacted paths as REVIEW_APP_ID.",
     "Guardrail: ship through a normal release and consumer lock promotion; do not retag an existing release, and do not hand-edit pinned reusable workflows in a consumer."
   ],
+  "closing_note": "Released in v0.3.11 (PR https://github.com/joeharris76/theseus/pull/197, merge 6984744). No app-id input is left in gate.yml or review.yml. BenchBox runs on 0.3.11 minted with client-id and logged no deprecation: gate https://github.com/BenchBox-dev/BenchBox/actions/runs/51467934829, review https://github.com/BenchBox-dev/BenchBox/actions/runs/51467744121. Runs on 0.3.10 that minted logged two to four warnings per job. A caller with neither identifier stops at the first step (covered by unit and integration tests, not by a live run). infra setup delivered the secret and a second plan reported nothing to do. The one-release REVIEW_APP_ID fallback is removed by remove-review-app-id-fallback-20261224.",
   "context": "Moved from BenchBox tracker (github-app-token-client-id-migration-20261120) on 2026-12-05. Opened 2026-11-20 after the action's app-id deprecation. On 2026-12-03 a third consumer appeared: BenchBox-dev/benchbox-sqlglot pins Theseus 0.2.24 for its review callers and delivers REVIEW_APP_ID through 'theseus infra setup' from its own .github/review.yml; its follow-up (fork-theseus-pin-client-id-migration-20261203) waits on this Theseus change. BenchBox uses app-id in site-inputs.yml (SITE_BRIDGE_APP_ID) and sqlglot-delivery.yml (SQLGLOT_DELIVERY_APP_ID); those stay in BenchBox as the rewritten remainder. BenchBox locks Theseus 0.2.28 (since #4674); its review callers change only through lock promotion. No owner ruling yet on where the client ID is stored.\n\n2026-12-23: PR https://github.com/joeharris76/theseus/pull/197 merged as 6984744 and released as v0.3.11 (https://github.com/joeharris76/theseus/releases/tag/v0.3.11). All six token steps use REVIEW_CLIENT_ID and fall back to REVIEW_APP_ID for this release only; a job that receives neither fails at its first step. Independent review of a3745c60: SHIP, recorded on the PR. theseus infra setup delivered REVIEW_CLIENT_ID to BenchBox's review environment and a second plan reported nothing to do. Remaining: a gate run and a review run on the released version without the app-id warning, after BenchBox adopts 0.3.11. The next release removes the REVIEW_APP_ID fallback.",
   "decisions": [
     {
@@ -78,6 +79,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "dd62f31f0fb7ec717c9d42175b39ffde",
+      "session_id": "0f37802e6d484b42b7f7f6e09ca52a54"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2026-12-24T02:02:18Z",
+      "client": "omp-coding-agent",
+      "generation": "bef329e3f6c44a18af9d19bec7cdd7b0",
+      "op": "finish",
+      "op_id": "93648b4fc1306dfe1bb33b76a5fa3cac",
       "session_id": "0f37802e6d484b42b7f7f6e09ca52a54"
     }
   ]
