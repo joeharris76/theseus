@@ -144,6 +144,12 @@ def test_text_that_is_not_the_start_of_the_only_reply_is_rejected(policy: Policy
     assert problem is not None and "rebuttal replies" in problem
 
 
+def test_a_canonical_claim_does_not_change_when_a_stored_verdict_is_read_again() -> None:
+    once = protocol.canonical_claim("Dispute: a \u200b\x0b@-x and `\u200b@pytest` are ASCII.")
+    assert once == "Dispute: a @-x and `@pytest` are ASCII."
+    assert protocol.canonical_claim(once) == once
+
+
 def test_one_reply_echo_satisfies_a_multi_reply_dispute(policy: Policy) -> None:
     first = "Dispute: pkg/kept.py:12 keeps the first row."
     second = "Dispute: pkg/kept.py:20 keeps the second row too."

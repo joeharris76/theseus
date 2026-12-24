@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import ast
 import re
-from collections.abc import Callable, Mapping
+import warnings
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,6 +11,7 @@ from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, displ
 
 MAX_RECORD_BYTES = 262144
 MAX_SCANNED_BYTES = 4 * 1024 * 1024
+MAX_PARSED_BYTES = 256 * 1024
 MIN_QUOTE = 40
 SETTLEABLE = ("Medium", "Low")
 MIN_SHARED_WORDS = 3
@@ -19,6 +22,29 @@ INVISIBLE_CLAIM = re.compile(
     r"(?:unicode\s+)?(?:characters?|chars?|code ?points?)\b",
     re.IGNORECASE,
 )
+_MARK = (
+    r"(?:(?:an?|the|added|invisible|stray|hidden|literal) )*(?:U\+200B|zero[- ]width (?:space|character))"
+    r"(?: (?:zero[- ]width (?:space|character)|character|\((?:U\+200B|zero[- ]width space)\)))?"
+)
+_MARKED_AT = r"`@(?:[A-Za-z_][A-Za-z0-9_.]*\(?)?`"
+MARK_TITLE = re.compile(
+    r"(?:Invalid|Unexpected|Stray) (?:(?:source|invisible|zero[- ]width|non-printable|U\+200B) )*character"
+    r"(?:: (?P<label>(?:[\w-]+ ){0,3})(?:decorator|import|line|module|file))?",
+    re.I,
+)
+MARK_SENTENCES = tuple(
+    re.compile(sentence, re.I)
+    for sentence in (
+        rf"The (?:(?:added|new|changed|decorator|test|source) )*(?:line|decorator|module|file) (?:contains|has|starts with|"
+        rf"begins with) {_MARK} (?:(?:immediately|directly) )?before {_MARKED_AT}(?:, which Python rejects(?: as an? invalid"
+        rf" (?:non-printable )?character)?)?\.",
+        r"(?:Python|Pytest) cannot (?:parse|collect|compile)(?: or (?:parse|collect|compile))? (?:this|the)"
+        r" (?:test )?(?:module|file)(?:, so (?:runs|shards|jobs) that (?:collect|import) it fail)?\.",
+        rf"(?:Remove|Delete) {_MARK}(?: so (?:that )?the (?:line|decorator) (?:starts|begins) with {_MARKED_AT})?\.",
+    )
+)
+_LABEL = re.compile(r"(?:Problem|Impact|Fix): ")
+_REJECTED_SOURCE = re.compile(r"rejects|cannot", re.I)
 WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
 ENCODABLE = re.compile(
     rb"\\|&#|%c|:c\}|\b\d{3,}\b|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
@@ -107,9 +133,9 @@ def _names_a_mention(cited: list[bytes], mentions: frozenset[str]) -> bool:
     return any(token in mentions for line in cited for token in mentions_of(line.decode("ascii")))
 
 
-def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
+def _printable_ascii_bytes(workspace: Path, finding: Finding) -> bytes | None:
     if not _PRINTABLE_ASCII.issuperset(finding.file.encode("utf-8")):
-        return False
+        return None
     root = workspace.resolve()
     link = root / finding.file
     target = link.resolve()
@@ -120,13 +146,16 @@ def _printable_ascii_file(workspace: Path, finding: Finding) -> bool:
         or not target.is_file()
         or target.stat().st_size > MAX_SCANNED_BYTES
     ):
-        return False
+        return None
     data = target.read_bytes()
+    return data if _PRINTABLE_ASCII.issuperset(data) else None
+
+
+def _cites_only_mentions(data: bytes, finding: Finding) -> bool:
     lines = data.split(b"\n")
     cited = lines[finding.line - 1 : finding.end_line or finding.line]
     return (
-        _PRINTABLE_ASCII.issuperset(data)
-        and ENCODABLE.search(data) is None
+        ENCODABLE.search(data) is None
         and (finding.end_line or finding.line) <= len(lines)
         and all(MENTION_MARK.search(line) for line in cited)
         and _names_a_mention(cited, finding.mentions)
@@ -170,9 +199,57 @@ def _absent_invisible_character(workspace: Path) -> Reason:
             or HANDLING.search(text)
         ):
             return None
-        if not _printable_ascii_file(workspace, finding):
+        data = _printable_ascii_bytes(workspace, finding)
+        if data is None or not _cites_only_mentions(data, finding):
             return None
         return "its cited lines carry an @ that the review brief prefixes with a zero-width space, and the file holds only printable ASCII"
+
+    return reason
+
+
+def _mark_claim_label(finding: Finding) -> list[str] | None:
+    """The title's label words when the finding makes only the mark claim, else None. Unknown, cut or redacted text fails."""
+    title = MARK_TITLE.fullmatch(finding.title)
+    sentences = [_LABEL.sub("", part, count=1) for part in re.split(r"(?<=\.)\s+", finding.detail.strip())]
+    if (
+        title is None
+        or finding.replacement is not None
+        or len(finding.mentions) != 1
+        or MARK_SENTENCES[0].fullmatch(sentences[0]) is None
+        or not all(any(shape.fullmatch(sentence) for shape in MARK_SENTENCES) for sentence in sentences)
+        or _REJECTED_SOURCE.search(finding.detail) is None
+    ):
+        return None
+    return (title["label"] or "").casefold().split()
+
+
+def _decorated_names(tree: ast.Module, mention: str) -> Iterator[list[str]]:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            decorators = (item.func if isinstance(item, ast.Call) else item for item in node.decorator_list)
+            if any(ast.unparse(item).casefold() == mention for item in decorators):
+                yield node.name.casefold().split("_")
+
+
+def _absent_brief_mark(workspace: Path) -> Reason:
+    """Settles, at any severity, only the claim that the brief's own U+200B before an @ makes Python source invalid."""
+
+    def reason(finding: Finding) -> str | None:
+        label = _mark_claim_label(finding) if finding.file.endswith(".py") else None
+        data = _printable_ascii_bytes(workspace, finding) if label is not None else None
+        if label is None or data is None or len(data) > MAX_PARSED_BYTES:
+            return None
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                # Bytes, not text: a coding declaration can turn ASCII bytes into a real U+200B.
+                tree = ast.parse(data)
+            (mention,) = finding.mentions
+            if not any(set(label) <= set(name) for name in _decorated_names(tree, mention)):
+                return None
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+        return "it reports the zero-width space that the review brief puts before an @, and the file is printable ASCII that Python parses"
 
     return reason
 
@@ -186,7 +263,7 @@ def withhold(
 ) -> Verdict:
     if verdict.listed > len(verdict.defects):
         return verdict
-    checks = [_absent_invisible_character(workspace)] if verify_invisible else []
+    checks = [_absent_invisible_character(workspace), _absent_brief_mark(workspace)] if verify_invisible else []
     if records:
         checks.append(_recorded_decision(workspace, records))
     kept: list[Finding] = []

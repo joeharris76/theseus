@@ -87,6 +87,7 @@ _URL = re.compile(r"(?i)\b(?:https?|ftp|file|data|javascript):[^\s<>()]+|\bwww\.
 _MENTION = re.compile(r"(?<![A-Za-z0-9_`])@+(?=[A-Za-z0-9])")
 _LINE_BREAK = re.compile(r"[\r\n\t]")
 _AT_TOKEN = re.compile(r"@([A-Za-z0-9_][A-Za-z0-9_.]*)")
+_BRIEF_MARK = re.compile("\u200b+(?=@)")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _COMMENT_OPEN = re.compile(r"<\s*!\s*-\s*-")
 _COMMENT_CLOSE = re.compile(r"-\s*-\s*>")
@@ -189,6 +190,13 @@ def sanitize(text: str, limit: int, extra: Iterable[str] = ()) -> str:
         cleaned = _sanitize_pass(text, limit, known)
         if cleaned == text:
             break
+        text = cleaned
+    return text
+
+
+def canonical_claim(text: str) -> str:
+    """The brief marks each mention with U+200B; drop the mark first, because sanitizing can remove the @ after it."""
+    while (cleaned := sanitize(_BRIEF_MARK.sub("", text), MAX_CLAIM)) != text:
         text = cleaned
     return text
 
@@ -453,7 +461,7 @@ def _prior(data: Any, *, trusted: bool = False) -> PriorDefect:
         identifier,
         data["status"],
         sanitize(data["evidence"], MAX_REPLAYED_EVIDENCE if trusted else MAX_EVIDENCE),
-        sanitize(claim, MAX_CLAIM),
+        canonical_claim(claim),
         concedes,
         demoted,
     )

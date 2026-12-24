@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from theseus_reviewer.render import _neutralize_mentions
+
 from .fake_github import ACCOUNTS, OWNER_TOKEN
 from .harness import CHECKER, Harness
 
@@ -207,6 +209,50 @@ def test_dispute_round_accepts_a_citation_to_any_valid_filename(harness: Harness
 
     assert [item["absence"] for item in run.attempts()][:1] == [None], run.attempts()[0]["absence"]
     assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
+
+
+@pytest.mark.parametrize(
+    ("rebuttal", "accepted"),
+    [
+        ("Dispute: the line starts with `@pytest` and has no U+200B.", True),
+        ("Dispute: the line starts with @pytest, and `@` is followed by text.", True),
+        ("Dispute: the file at 58c154a76d3353b500adecbc4246a6eac8768754 is plain ASCII.", True),
+        ("Dispute: `@pytest` at 58c154a76d3353b500adecbc4246a6eac8768754 is plain ASCII.", True),
+        ("Dispute: the line starts with `@pytest` and has no U+200B.", False),
+    ],
+)
+def test_a_dispute_restated_as_the_brief_shows_it_is_accepted(harness: Harness, rebuttal: str, accepted: bool) -> None:
+    _first_round(harness, 58)
+    harness.github.reply(58, 0, rebuttal, {**ACCOUNTS[OWNER_TOKEN]}, "OWNER")
+    shown = _neutralize_mentions(rebuttal)
+    harness.script_omp(
+        [
+            {
+                "decision": "SHIP",
+                "summary": "The dispute holds; D1 is withdrawn.",
+                "files_examined": [CHECKER],
+                "priors": {
+                    "D1": {
+                        "status": "withdrawn",
+                        "evidence": f"{CHECKER}:2 compares interned values, so identity equals equality here.",
+                        "claim": shown if accepted else shown.replace("starts", "begins"),
+                        "concedes": True,
+                    }
+                },
+            }
+        ]
+    )
+
+    head = harness.push("feat/checker", {"README.md": "seed\n\nCallers intern every value.\n"}, "explain interning")
+    run = harness.review(58)
+
+    absence = run.attempts()[0]["absence"]
+    if accepted:
+        assert absence is None
+        assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
+    else:
+        assert "does not restate one of its rebuttal replies" in absence["detail"]
+        assert "success" not in [item["state"] for item in harness.github.review_statuses(head)]
 
 
 @pytest.mark.parametrize(

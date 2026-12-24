@@ -28,7 +28,6 @@ from .verdict import (
     DEMOTED_STATUSES,
     DO_NOT_SHIP,
     FIXED,
-    MAX_CLAIM,
     MAX_LINE,
     MAX_PATH,
     MAX_TITLE,
@@ -39,6 +38,7 @@ from .verdict import (
     Finding,
     PriorDefect,
     Verdict,
+    canonical_claim,
     sanitize,
 )
 
@@ -977,10 +977,6 @@ def strip_marker_lines(text: str) -> str:
 
 def normalize_claim(text: str) -> str:
     return " ".join((text or "").split()).casefold()
-
-
-def canonical_claim(text: str) -> str:
-    return sanitize(text or "", MAX_CLAIM)
 
 
 def claim_hash(text: str) -> str:
