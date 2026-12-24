@@ -5,6 +5,11 @@
     "BenchBox runs a Theseus release with the protection enabled",
     "A dispute that quotes text containing @, restated by the reviewer with the inserted U+200B, is accepted (test)"
   ],
+  "acceptance_met": [
+    "A replay of the BenchBox #5272 finding does not block the merge",
+    "A file that really contains U+200B before @ is still flagged (test)",
+    "A dispute that quotes text containing @, restated by the reviewer with the inserted U+200B, is accepted (test)"
+  ],
   "context": "The same inserted character also discards disputes. On BenchBox #5272 two re-reviews answered SHIP and withdrew D1, but both verdicts were rejected with 'disputed finding D1 does not restate one of its rebuttal replies' (runs 51388573483 and 51469788112, as reported by the PR's session). The dispute quoted a decorator. Checked in the code at 6984744290: render._neutralize_mentions inserts U+200B before @, while protocol.normalize_claim only collapses whitespace and casefolds, so the restated claim hashes differently. Workaround: reword the dispute without an @ sign.\n\n2026-12-24, from the session that landed BenchBox #5272. After the dispute was reworded without an at sign, run 51539483363 returned SHIP and withdrew D1; #5272 merged as 54c83c468d.\nOpen question: the first dispute also held two 40-character SHAs, which appear as [redacted] in both captured replies. The reworded dispute had none, so SHA redaction is not ruled out as a second cause of the same rejection. Test a dispute that contains a full SHA. Fix it here if small; otherwise file it.\nGuardrails: ignore only a U+200B directly before an at sign when comparing claims; keep inserting it, because OMP reads files named by a mention; a dispute restated in other words must still be rejected.\nArtifacts of runs 51388573483 and 51469788112 (review-verdict-capture) expire; download them first.\n\n24 Dec 2026: fixed in PR 205 (final head d2d4679, independent review SHIP). The dispute failed because sanitize removes the @ and leaves U+200B behind, so the mark is now dropped first. SHA redaction does not affect the match: [redacted] appears only in the saved capture. Waits for release-0-3-14-20261224, then BenchBox adopt-theseus-0-3-14-20261224. Close it with that proof.",
   "decisions": [
     {
@@ -87,6 +92,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "21fb5735d5884a80a6c3970624e8b50c",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-24T17:59:46Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "3565d9e3abf845ad8575c7c185f7b0cc",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
