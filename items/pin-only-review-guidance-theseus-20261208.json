@@ -1,5 +1,6 @@
 {
   "acceptance": [
+    "Decision gate: the owner answers the recorded question. If the answer is to drop it, the two criteria about a Theseus pin no longer apply and nothing else is done.",
     "Guidance merged through normal review.",
     "Bump PR for the current omp merges through normal gates with no withdrawal or stand-in.",
     "Theseus pin equals current omp."
@@ -39,6 +40,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "45a1162eb129412197040fa22b7fc3d0",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:15:05Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "e6d81ae4874441c085b5766fe8364eca",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
