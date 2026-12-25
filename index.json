@@ -518,7 +518,7 @@
       "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "blocked",
+      "status": "open",
       "title": "Report configured models that are not served or not in the omp catalog"
     },
     "review-eval-shared-settings-20261224": {
