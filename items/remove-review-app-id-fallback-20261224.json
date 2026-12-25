@@ -5,8 +5,8 @@
     "Verify: the release notes name the removal, and each repository's first sweep and review on that release succeed",
     "Guardrail: no repository moves to that release before it passes REVIEW_CLIENT_ID; never print or copy a secret value"
   ],
-  "context": "24 Dec 2026: 0.3.12, 0.3.13 and 0.3.14 shipped with the fallback still in place, so the 'one release only' statement in the documentation and the 0.3.11 notes is out of date. On 24 December the callers of Theseus, benchbox-datagen and benchbox-sqlglot still pass REVIEW_APP_ID; only BenchBox passes REVIEW_CLIENT_ID. Do not remove the fallback until review-client-id-migration-20261224 (Theseus and benchbox-datagen) and fork-theseus-pin-client-id-migration-20261203 (benchbox-sqlglot) are done.",
-  "description": "Release 0.3.11 accepts REVIEW_APP_ID when REVIEW_CLIENT_ID is empty, for one release only (docs/hosted-workflows.md and the release notes). In the next release remove the secret from gate.yml and review.yml, make REVIEW_CLIENT_ID required, and drop the transition text. Before that release every consumer must pass REVIEW_CLIENT_ID: BenchBox does; Theseus's own callers and BenchBox-dev/benchbox-sqlglot do not yet. REVIEW_APP_ID stays in the infra configuration, which checks private keys against the numeric id.",
+  "context": "24 Dec 2026: 0.3.12, 0.3.13 and 0.3.14 shipped with the fallback still in place, so the 'one release only' statement in the documentation and the 0.3.11 notes is out of date. On 24 December the callers of Theseus, benchbox-datagen and benchbox-sqlglot still pass REVIEW_APP_ID; only BenchBox passes REVIEW_CLIENT_ID. Do not remove the fallback until review-client-id-migration-20261224 (Theseus and benchbox-datagen) and fork-theseus-pin-client-id-migration-20261203 (benchbox-sqlglot) are done.\n\n25 Dec 2026: both callers read on each default branch. This replaces the 24 December note, which said benchbox-sqlglot still passed REVIEW_APP_ID.",
+  "description": "Theseus accepts REVIEW_APP_ID when REVIEW_CLIENT_ID is empty. Remove that secret from gate.yml and review.yml, make REVIEW_CLIENT_ID required, and drop the transition text. The 0.3.11 notes promised one release only, but the fallback has shipped through 0.3.14. Every consumer must pass REVIEW_CLIENT_ID first. On 25 December BenchBox and benchbox-sqlglot do; Theseus (PR 207, draft) and benchbox-datagen do not. REVIEW_APP_ID stays in the infra configuration, which checks private keys against the numeric id.",
   "links": [
     "https://github.com/joeharris76/theseus/pull/197"
   ],
@@ -41,6 +41,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "3ac18143965e46d0a6167c0cb0cca613",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:11:21Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8c251d5924014315b589475641a10b02",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
