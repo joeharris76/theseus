@@ -9,6 +9,7 @@
   "acceptance_met": [
     "Verify: a replay of the BenchBox #5272 finding does not block the merge",
     "Verify: a file that really contains U+200B before @ is still flagged (test)",
+    "Decision gate and verify: BenchBox adopt-theseus-0-3-14-20261224 is done, so BenchBox runs the release with verify_invisible_claims on, and an ordinary BenchBox review has completed on it",
     "Verify: a dispute that quotes text containing @, restated by the reviewer with the inserted U+200B, is accepted (test)",
     "Guardrail: mention protection, routing, retry budgets, dispute limits and gate policy are unchanged"
   ],
@@ -143,6 +144,14 @@
       "generation": "bad7feefc33d4bfc9bfe5ae615ede83f",
       "op": "take",
       "op_id": "d9ce7ca92890427ba264720d0b406b2a",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T04:11:59Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "bdbd1b4cfd71438ca2b2da79a509f028",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
