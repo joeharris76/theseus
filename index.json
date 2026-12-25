@@ -2,12 +2,17 @@
   "batches": {},
   "items": {
     "adopt-shared-review-config-20261223": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-26T01:51:19Z",
+        "generation": "763e5e81ca6b49efa9b293c0cd1f3a29",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
+      },
       "needs": [
         "release-0-3-13-20261224"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Move Theseus to the new Theseus release and the shared review setting"
     },
     "adopt-theseus-0-3-14-20261224": {
