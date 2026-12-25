@@ -11,18 +11,13 @@
       "title": "Move Theseus to the new Theseus release and the shared review setting"
     },
     "adopt-theseus-0-3-14-20261224": {
-      "claim": {
-        "expires_at": "2026-12-26T13:52:17Z",
-        "generation": "0075525e72a749e0a272a33822fe5610",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7"
-      },
+      "claim": null,
       "needs": [
         "adopt-shared-review-config-20261223",
         "release-0-3-14-20261224"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Move Theseus to Theseus 0.3.14"
     },
     "agent-leftover-branches-and-clone-drift-20261109": {
