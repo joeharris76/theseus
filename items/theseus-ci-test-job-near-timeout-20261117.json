@@ -8,7 +8,7 @@
     "Guardrail: do not shard or parallelise in a way that makes order-dependent or shared-state tests flaky; do not remove --durations reporting.",
     "Verify: merged to Theseus main under its review gate with green required checks."
   ],
-  "context": "Moved from BenchBox tracker (theseus-ci-test-job-near-timeout-20261117) on 2026-12-05. History: 2026-11-17 #93 (v0.2.14, metadata-only) was cancelled at the 30-minute limit and again at 35 minutes on re-run; GitHub kept no log. The owner chose to diagnose before merging the release; #94 merged as e2ba4082 with hosted SHIP (run 44178584838) and independent SHIP. First CI with the new flags: py3.13 31m, py3.11 32m, both passing, no hung test. Checked 2026-12-05: still 33m23s on py3.11 (run 47439614915).",
+  "context": "Moved from BenchBox tracker (theseus-ci-test-job-near-timeout-20261117) on 2026-12-05. History: 2026-11-17 #93 (v0.2.14, metadata-only) was cancelled at the 30-minute limit and again at 35 minutes on re-run; GitHub kept no log. The owner chose to diagnose before merging the release; #94 merged as e2ba4082 with hosted SHIP (run 44178584838) and independent SHIP. First CI with the new flags: py3.13 31m, py3.11 32m, both passing, no hung test. Checked 2026-12-05: still 33m23s on py3.11 (run 47439614915).\n\n25 Dec 2026: main run 51722345931 (25 December): py3.13 took 31m45s and py3.11 28m04s against the 45-minute limit. That is 29% and 38% headroom, so py3.13 just misses the 30% target. The release suite was 6,343 passed and 13 skipped.",
   "description": "On 2026-11-17 release PR #93 hit the then 30-minute job limit in `test (py3.13)` (run 44165674647). PR #94 (e2ba408) added pytest-timeout and runs CI with `--timeout=300 --durations=25`, and raised the Linux job limit to 45 minutes (.github/workflows/ci.yml:19,35 at origin/main 9588ca8). The suite itself has not become faster: on main run 47439614915 (2026-12-04, 9588ca8) `test (py3.11)` took 33m23s and `test (py3.13)` 24m37s, so py3.11 has about 26% headroom under 45 minutes. Local run at v0.2.14: 5302 passed in 32m28s.\n\nLikely cause of the earlier jump: #91 (aa4dd538) made the sweep-listing integration scenarios span the read retry, so every listing attempt sleeps the real transient_reads.RETRY_DELAYS_SECONDS (2s + 5s) times github.RUN_LIST_ATTEMPTS (tests/integration/test_sweep_listing_scenarios.py:14). The slowest tests were those scenarios (30-61s each in CI) and the test_followup_scenarios dispute_round citation parametrisations (about 92s locally).\n\nFix: replace the owned seam transient_reads.sleep with a no-op through the harness's own process boundary (check whether harness.sweep() runs in-process; if a subprocess, add an explicit test-only seam), then profile the dispute_round parametrisations with --durations, and consider pytest-xdist or sharding if the suite is safe for it. Afterwards decide whether to restore a lower timeout-minutes with a recorded budget. The Windows py3.12 job runs only tests/unit/test_bootstrap.py plus an isolated first-stage smoke, which explains its under-one-minute time (confirmed).",
   "links": [
     "https://github.com/joeharris76/theseus/pull/94",
@@ -24,6 +24,14 @@
       "op": "create",
       "op_id": "b26dd702e61848de87c0cdd4e2727138",
       "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:11:30Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "b4efe6746f4645b6ba5c7ca219a27284",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
 }
