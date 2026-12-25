@@ -6,6 +6,7 @@
     "Negative check: the run still fails closed when a secret is absent or the result is unauthenticated; a pull request cannot trigger the workflow or read the secrets.",
     "Guardrail: do not change the corpus, coverage or score threshold merely to make the run pass; do not treat a replay as the live result; do not activate candidate scoring; no trigger change or live model run without the owner's approval."
   ],
+  "blocked_reason": "Waits for the owner to store the five review-eval environment secrets listed in docs/review-evals.md.",
   "context": "Moved from BenchBox tracker (theseus-weekly-review-eval-failures-20261203) on 2026-12-05. Verified all 20 observations in the four scheduled result artifacts: every attempt refused before model review for lack of a classifier key; all four scoring jobs failed closed. Owner chose to apply the documented main-only deployment-branch restriction; it was applied and verified as a single branch rule main with no tag rule. Environment secrets: zero as of 2026-12-05. The owner must securely provision the five documented secrets, including a dedicated gateway client; never copy personal or App credentials. Related: theseus-trusted-candidate-evaluator-20261109 (candidate scoring) and the BenchBox convergence measurement theseus-v025-review-convergence-20261107. The item was blocked on the owner when moved and stays blocked.\n\n24 Dec 2026: three more scheduled runs failed: 47879862865 (2026-12-07), 49419120485 (2026-12-14) and 50811734062 (2026-12-21), which makes seven in a row. Their causes were not inspected. The workflow now passes a read token, because Theseus reads its model settings from BenchBox since PR 204. Related: review-eval-shared-settings-20261224.",
   "description": "The scheduled review-eval workflow (.github/workflows/review-eval.yml on main) has failed on four consecutive weekly runs: 42633803906 (2026-11-09), 43881105384 (11-16), 45216939480 (11-23) and 46473281329 (11-30). Inspection of all 20 observations in the four result artifacts showed every attempt refused before model review because no classifier key was available; all four scoring jobs failed closed. This is a runner/credential failure, not a reviewer regression. The owner applied the documented main-only deployment-branch restriction to the review-eval environment (single branch rule main, no tag rule). The environment holds no secrets. A replay or deterministic test is not a successful scheduled live evaluation, and this item does not activate candidate scoring (see theseus-trusted-candidate-evaluator-20261109).\n\nBlocked: The owner must provision the five documented review-eval environment secrets (docs/review-evals.md:110-120) including a dedicated gateway client; the review-eval environment has zero secrets as of 2026-12-05.",
   "links": [
@@ -43,6 +44,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "ee554db67f784db5b1c5b3fea31bae85",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:15:17Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "5a5ab50e972e4a85967df71af4cc313c",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
