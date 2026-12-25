@@ -7,6 +7,7 @@
     "Guardrail: adopt one repository first (Theseus) and confirm its review before merging the next. On failure stop and ask the owner."
   ],
   "acceptance_met": [
+    "Decision gate: Theseus release-review-fixes-20261223 and BenchBox adopt-shared-review-config-20261223 are done.",
     "Verify: before merging, the resolved models, chains, omp version and digests equal BenchBox develop.",
     "Verify: no local overlay or omp pin remains, and nothing still refers to the deleted file.",
     "Verify: after merging, one gate and one review sweep pass, and one ordinary review records the BenchBox commit it used and a valid verdict.",
@@ -94,6 +95,14 @@
       "generation": "763e5e81ca6b49efa9b293c0cd1f3a29",
       "op": "take",
       "op_id": "7c8f9f6c8e394cf69571137f6f967a69",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T01:51:22Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "7059a65fe0d44d949749dc8fb130bd87",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
