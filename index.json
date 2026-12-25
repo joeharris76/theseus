@@ -535,7 +535,7 @@
       "needs": [],
       "priority": "medium-high",
       "status": "open",
-      "title": "Retry a queued review that was held because the review policy changed while it waited"
+      "title": "Retry a review that was held because the review policy changed while it waited: the sweep never does"
     },
     "review-large-passive-payloads": {
       "claim": null,

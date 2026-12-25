@@ -1,16 +1,18 @@
 {
   "acceptance": [
-    "Decision gate: first establish from the code and one recorded run whether the sweep retries such a hold and after how long. If it retries within one sweep, only document that and close.",
-    "Decision gate: the owner approves any new automatic dispatch, its limit per head and its effect on the retry budget.",
+    "Decision gate: the owner approves the automatic retry, its limit per head and its effect on the retry budget. Recommended: give the hold its own pending cause that the sweep retries, bounded by the existing dispatch limit, and leave every other hold as it is.",
     "Verify: a test holds a queued run by changing the base policy, and the next eligible run reviews the same head under the new policy without a person acting.",
     "Verify: a test shows repeated policy changes cannot start more runs than the approved limit.",
     "Verify: the status text says that a retry is coming, or what to do if it is not.",
-    "Guardrail: a review never runs on, or posts a verdict from, an outdated policy, and a held run never counts as a pass."
+    "Guardrail: a review never runs on, or posts a verdict from, an outdated policy, and a held run never counts as a pass.",
+    "Verify: a test reproduces the sqlglot PR 282 case (a successful run, a pending status, no saved state) and fails before the fix.",
+    "Negative check: a hold for another reason, such as a fork or an incomplete file list, is still not retried."
   ],
-  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.",
-  "description": "A review refuses to run when the base branch's review policy or guidance changed after the run was queued. That refusal is right, but it leaves the pull request unreviewed until someone notices. On BenchBox PR 5255 it happened on heads e5f9c22415 and f4920ae001, each after more than two hours in the runner queue. The changes that landed did not affect the pull request. Not checked: whether the hourly sweep would have retried it.",
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.\n\n25 Dec 2026: the earlier open question is answered from the code on main (0e43344) and the sqlglot run history: the sweep does not retry this hold. Until it is fixed, comment /review on the pull request after the policy change lands.",
+  "description": "A review refuses to run when the base branch's review policy or guidance changed after the run was queued. That refusal is right, but nothing retries it. The held run ends as success and saves no state, and the sweep's stateless path (cli.py _stateless_retry) only retries a head that has a failed or cancelled run. The status stays pending until someone comments /review or pushes. Seen on BenchBox PR 5255 (heads e5f9c22415 and f4920ae001) and on benchbox-sqlglot PR 282 (head 026b6e436c), held at 22:55 UTC on 24 December by run 51668089378 and still unreviewed 19 hours later. Completed sweeps after the hold left it alone; run 51802803654 logged 'sweep dispatched 0 retries'.",
   "links": [
-    "https://github.com/BenchBox-dev/BenchBox/pull/5255"
+    "https://github.com/BenchBox-dev/BenchBox/pull/5255",
+    "https://github.com/BenchBox-dev/benchbox-sqlglot/pull/282"
   ],
   "sessions": [
     {
@@ -19,6 +21,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "db46b25bddfa4effb2b7d20b32e22536",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:11:18Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "3f8c08b8fe6d4e23808e14e1134e7726",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
