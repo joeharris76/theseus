@@ -4,9 +4,11 @@
     "Verify: for each named branch, `git merge-base --is-ancestor origin/<branch> origin/main` succeeds and the merged PR (#49, #46) is shown at deletion time.",
     "Verify: after deletion, `git ls-remote --heads origin` lists neither branch and `git branch --list` lists neither locally.",
     "Negative check: a branch that is not an ancestor of origin/main, or that a live worktree has checked out, is not deleted and is reported to the owner instead.",
-    "Guardrail: no destructive git command (force delete, prune, gc, reset) is run beyond deleting the two named branches; unrelated branches and worktrees are untouched; deletion happens only after owner approval in the current task."
+    "Guardrail: no destructive git command (force delete, prune, gc, reset) is run beyond deleting the two named branches; unrelated branches and worktrees are untouched; deletion happens only after owner approval in the current task.",
+    "Decision gate: fix/fit-usage-limit-fallbacks is not merged, so the ancestor rule above does not apply to it. The owner chooses to discard it, or to push its three local commits and keep it.",
+    "Verify: if it is discarded, the worktree theseus.wt-fit-fallbacks is clean and unused when removed, and the last commit hash is recorded here first."
   ],
-  "context": "Moved from BenchBox tracker (agent-leftover-branches-and-clone-drift-20261109) on 2026-12-05. The BenchBox item was a housekeeping note created 2026-11-09 listing leftover branches in both repositories and a stale primary clone. Verified 2026-12-05 against origin/main: both Theseus branches are fully merged (PR #49 and PR #46, 2026-11-08) and still present on the remote. The BenchBox-side branch, primary-clone develop drift and saved patches stay in the BenchBox tracker under the same id. No owner approval for deletion has been recorded yet.",
+  "context": "Moved from BenchBox tracker (agent-leftover-branches-and-clone-drift-20261109) on 2026-12-05. The BenchBox item was a housekeeping note created 2026-11-09 listing leftover branches in both repositories and a stale primary clone. Verified 2026-12-05 against origin/main: both Theseus branches are fully merged (PR #49 and PR #46, 2026-11-08) and still present on the remote. The BenchBox-side branch, primary-clone develop drift and saved patches stay in the BenchBox tracker under the same id. No owner approval for deletion has been recorded yet.\n\n25 Dec 2026: third branch added: fix/fit-usage-limit-fallbacks, from PR 189. The owner closed that PR on 23 December and PR 198 replaced the needed part. The remote branch ends at 80daa74. Three commits exist only on the owner's Mac: 4dc7524, ef3e28b and 4d56c22. Recommended: discard.",
   "description": "Two branches remain in the Theseus repository after their work merged: fix/forced-fixed-blocking-verdict and fix/omp-candidate-and-bump-retry. At origin/main (9588ca8) both tips are ancestors of main: PR #49 (merged 2026-11-08) and PR #46 (merged 2026-11-08, release 0.2.5). Both still exist locally and as origin/fix/forced-fixed-blocking-verdict and origin/fix/omp-candidate-and-bump-retry. The Theseus clone has many other local fix/* branches, some with live worktrees; only the two named here are in scope.",
   "links": [
     "https://github.com/joeharris76/theseus/pull/49",
@@ -20,6 +22,14 @@
       "op": "create",
       "op_id": "bee05cce79c149a181fcf3ccad58588a",
       "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:11:32Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "908f834634de45f3ba3b71236ac2bd3a",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
 }
