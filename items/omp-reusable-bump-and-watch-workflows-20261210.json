@@ -1,5 +1,6 @@
 {
   "acceptance": [
+    "Decision gate: do not start until the owner answers the scope question on omp-bump-gate-merge-base-and-deterministic-pass-20261210. If the owner drops this item, close it with that reason.",
     "Reusable .github/workflows/omp-bump.yml (workflow_call) implements read-only candidate preparation using bundled fixtures by default (optional fixtures_path override), optional pr_token secret with github.token fallback, optional dispatch_workflows input for consumer CI dispatch, optional dispatch_review_verdict (default false), resilient base-advance handling (checks policy outside omp: against PREPARED_BASE rather than aborting on unrelated base commits), safe open-PR refresh, no-auto-merge protection on refresh/supersede, red-candidate issue tracking (omp-pin-bump-red), and stalled-PR escalation (omp-pin-bump-stalled when an open bump PR exceeds stale_hours, default 24).",
     "Reusable .github/workflows/omp-watch.yml (workflow_call) implements post-bump attempt-ledger evaluation and auto-revert PR creation with optional pr_token secret and dispatch_workflows input.",
     "All GitHub Actions in both reusable workflows are pinned to full 40-hex commit SHAs with version tag comments, contain zero consumer-specific repository/branch/job names, and pass bash -n + workflow unit tests.",
@@ -39,6 +40,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "de8ddd8cd74b4adb8180d907266da5dd",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:15:02Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "16c008b53fbf41e3935d925300f2a5e9",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
