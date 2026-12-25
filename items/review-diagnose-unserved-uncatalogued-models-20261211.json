@@ -1,7 +1,11 @@
 {
   "acceptance": [
-    "A run whose overlay names an unserved or uncatalogued follower prints that model by name",
-    "Ships in a normal Theseus release with tests"
+    "Verify: with an overlay that names a model the gateway does not serve, the health job names that model (test).",
+    "Verify: with a follower missing from the pinned omp catalog, the review log names it (test).",
+    "Negative check: an overlay whose models are all served and catalogued reports nothing new.",
+    "Decision gate: the health job may fail for a missing primary model, but ask the owner before a missing backup fails it.",
+    "Guardrail: reporting only. It does not change which model runs, the chains or the grants.",
+    "Verify: ships in a normal Theseus release with a hosted SHIP and a recorded independent review."
   ],
   "context": "Guardrails: commit as Joe Harris <joeharris76@gmail.com>, no agent trailers; stage explicit paths; never force-push or bypass a gate; never print a token or secret; omp 19.4.9 is red, never pin it; post an omp candidate check line only if it reports result=releasable; an owner adjudication is 'Review adjudication: WITHDRAW D<n> - <reason>' with reason <=200 chars, posted only per the recorded owner decision; resolve the threads of fixed or withdrawn findings before merging.\n\nBlocked: owner decision 2026-12-11 filed this for the next normal Theseus release, not built now. Unblock when that release is planned.\n\n25 Dec 2026: unblocked. The recorded condition was 'the next normal Theseus release', and 0.3.10 to 0.3.14 have shipped without this. Still missing on main (0e43344): driver.health names providers that are not served, not models. The example is out of date: benchbox-datagen now reads BenchBox's pin and chains, so one wrong model name there affects all four repositories. Related: gateway-grants-after-shared-model-change-20261224 in the BenchBox tracker.",
   "description": "A follower model a consumer configures but the gateway does not serve, or that its pinned omp catalog lacks, is dropped silently (datagen's GPT-6.2 fallbacks on omp 18.20.0). In driver.health report configured models of served providers missing from the served list; in _record_capacity print followers missing from the catalog. Owner decision 2026-12-11: file for the next normal release; do not build now.",
@@ -28,6 +32,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "7a11a621e5a4447e81853a79fbb388ae",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:11:25Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "bb4259b3fc5b44c1b2ce931aa8ec2bb6",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
