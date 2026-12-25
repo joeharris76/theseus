@@ -1,5 +1,6 @@
 {
   "acceptance": [
+    "Decision gate: do not start until the owner answers the scope question on omp-bump-gate-merge-base-and-deterministic-pass-20261210. If the owner drops this item, close it with that reason.",
     "Default omp_candidate regression fixtures are bundled inside src/theseus_reviewer/omp_fixtures/ and included in the built wheel; a unit test verifies byte parity with tests/fixtures/reviewers/omp_candidate (and omp_multi_turn_review.jsonl).",
     "theseus omp-bump prepare and theseus omp-candidate-check check accept --fixtures as optional and default to the bundled fixtures while preserving explicit --fixtures overrides.",
     "theseus omp-attest CLI subcommand discovers open chore/omp-pin-* PRs across --repo arguments, reads each PR's candidate pin and trusted base omp_config, groups PRs by unique (version, pin_digest, omp_config_sha256), runs omp-candidate-check once per unique tuple on darwin-arm64, posts the unedited Omp candidate check comment via gh when not already present, and supports --auto-merge and --dry-run.",
@@ -31,6 +32,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "38cfbd98b0d846dc97d0b229b372acb7",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T18:15:00Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "48e1776e1df6494e89620ed5826f5e77",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
