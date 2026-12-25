@@ -6,7 +6,7 @@
     "Verify: after the merge, one gate sweep and one review sweep pass, and one ordinary review runs 0.3.14 and returns a valid verdict.",
     "Guardrail: change only the lock, its pins, and the tests and documents that state them."
   ],
-  "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-preflight, pr-open, pr-arm from a worktree). Never bypass a gate, admin-merge, edit a ruleset, weaken a check, use a stand-in approval or reset a backoff. Commit as Joe Harris with no agent trailers. Put no credentials or raw logs in trackers or PRs. If a review keeps a finding after one evidenced dispute, an unexpected model answers, or a check fails twice for the same cause, stop and ask the owner. Do not roll back without an answer.\n\n24 Dec 2026: prepared locally as a6c1e6e on chore/theseus-lock-0.3.14; Theseus's lock check passes against the published files. Not pushed: it waits for BenchBox's proof on 0.3.14.\n\n2026-12-25: PR 208 is open and its lock is verified against the published files. Do not merge it before BenchBox adopt-theseus-0-3-14-20261224 is done (its review sweep on 0.3.14 is pending). Independent review SHIP recorded on head a6c1e6e833.\n\n2026-12-25: PR 208 merged as 0e433443da after BenchBox proved 0.3.14 (sweeps 51701850256 and 51703139986, ordinary review 51703020430). Theseus sweeps on 0.3.14 passed: review 51722345943, gate 51722345950. Runs on PRs 164 and 192 only carried an earlier verdict, so they do not count; an ordinary review was requested on PR 164.\n\n2026-12-25: the review requested on PR 164 (run 51722860003) only reposted the existing SHIP, so it is not evidence. Every criterion except the ordinary review is met. Accept the next review of a new patch in this repository; do not open a pull request only to get one.",
+  "context": "Guardrails: merge only with a hosted SHIP on the exact head and green required checks (Theseus, datagen, sqlglot: --match-head-commit; BenchBox: make pr-preflight, pr-open, pr-arm from a worktree). Never bypass a gate, admin-merge, edit a ruleset, weaken a check, use a stand-in approval or reset a backoff. Commit as Joe Harris with no agent trailers. Put no credentials or raw logs in trackers or PRs. If a review keeps a finding after one evidenced dispute, an unexpected model answers, or a check fails twice for the same cause, stop and ask the owner. Do not roll back without an answer.\n\n24 Dec 2026: prepared locally as a6c1e6e on chore/theseus-lock-0.3.14; Theseus's lock check passes against the published files. Not pushed: it waits for BenchBox's proof on 0.3.14.\n\n2026-12-25: PR 208 is open and its lock is verified against the published files. Do not merge it before BenchBox adopt-theseus-0-3-14-20261224 is done (its review sweep on 0.3.14 is pending). Independent review SHIP recorded on head a6c1e6e833.\n\n2026-12-25: PR 208 merged as 0e433443da after BenchBox proved 0.3.14 (sweeps 51701850256 and 51703139986, ordinary review 51703020430). Theseus sweeps on 0.3.14 passed: review 51722345943, gate 51722345950. Runs on PRs 164 and 192 only carried an earlier verdict, so they do not count; an ordinary review was requested on PR 164.\n\n2026-12-25: the review requested on PR 164 (run 51722860003) only reposted the existing SHIP, so it is not evidence. Every criterion except the ordinary review is met. Accept the next review of a new patch in this repository; do not open a pull request only to get one.\n\n2026-12-25: the owner has been asked whether to drop the ordinary-review requirement, because BenchBox has already completed one on the same build (run 51703020430); do not close this item without that answer or the review.",
   "description": "Adopt the released fix in Theseus in one small pull request, the way BenchBox PR 5283 did. Leave verify_invisible_claims off, as the owner decided.",
   "links": [
     "https://github.com/BenchBox-dev/BenchBox/pull/5283"
@@ -50,6 +50,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "e6c1c992a6fd44ccafa0afb73d60d1a2",
+      "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
+      "at": "2026-12-25T05:09:05Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "0adec6a6ad1f4abbbe09d3f0ec7b6253",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
     }
   ]
