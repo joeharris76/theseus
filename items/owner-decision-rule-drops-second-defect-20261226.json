@@ -1,0 +1,20 @@
+{
+  "acceptance": [
+    "Decision gate: the owner chooses. (a) Recommended: a settled finding is shown as not blocking, with its full text, instead of being removed. (b) Tell the reviewer to quote a decision only on a finding with one claim, which an instruction alone cannot guarantee. (c) Remove the rule. Do not add another word filter.",
+    "Verify: the reproduction does not lose the second problem at Medium or Low (test fails on 0e43344).",
+    "Verify: a finding that only argues against a listed owner decision still does not block.",
+    "Guardrail: Critical and High findings are never withheld by this rule, and an edited or unlisted record still binds nothing."
+  ],
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.",
+  "description": "withheld._recorded_decision withholds a Medium or Low finding when the reviewer quotes a listed owner decision and three words match. It never checks that the finding says nothing else. Reproduced on main 0e43344: 'The corpus bundles lack a corpus note on resource fields. The function also returns zero for every price.' with a valid quote was withheld and the verdict became SHIP. The summary names only the title, so the second problem is not visible. This is the same flaw as the invisible-character check removed by PR 210. Found by that pull request's independent review.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:48:02Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "e8dc33c7bc6f4795bd4d2235c49ca669",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    }
+  ]
+}

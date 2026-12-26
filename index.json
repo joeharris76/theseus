@@ -397,6 +397,13 @@
       "status": "done",
       "title": "Lock Theseus's own reviewer to 0.3.1"
     },
+    "owner-decision-rule-drops-second-defect-20261226": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium-high",
+      "status": "open",
+      "title": "Stop the owner-decision rule dropping a finding that also reports another defect"
+    },
     "pin-only-review-guidance-theseus-20261208": {
       "claim": null,
       "needs": [],
