@@ -926,6 +926,24 @@ def test_each_model_in_a_pool_block_becomes_available_at_its_own_time(
     assert (chosen("large", 1), chosen("medium", 1)) == (PENDING, PENDING)
     assert (chosen("large", 6), chosen("medium", 6)) == (REVIEW, PENDING)
     assert chosen("medium", 51) == REVIEW
+    blocked = next_step(_two_model_input("large", pool_blocked_until=blocks), [])
+    assert f"pool blocked until {(NOW + timedelta(minutes=5)).isoformat()}" in blocked.reasons[0]
+
+
+def test_a_shorter_quota_does_not_shorten_the_block_on_the_same_model() -> None:
+    held = PoolBlock(NOW + timedelta(minutes=50), "anthropic", NOW, True, (SCOPED_OPUS,))
+    again = Attempt(1, "large", ABSENT, "quota", reset_at=NOW + timedelta(minutes=5), provider="anthropic")
+    block = pool_resets(_two_model_input("large", pool_blocked_until={"claude": held}), [again])["claude"]
+    assert block.expiry(SCOPED_OPUS) == NOW + timedelta(minutes=50)
+
+
+def test_an_old_block_past_the_hour_cap_does_not_outlast_a_newer_one() -> None:
+    recorded = NOW - timedelta(minutes=50)
+    held = PoolBlock(NOW + timedelta(hours=5), "anthropic", recorded, True, (SCOPED_OPUS,))
+    fresh = Attempt(1, "medium", ABSENT, "quota", reset_at=NOW + timedelta(minutes=30), provider="anthropic")
+    block = pool_resets(_two_model_input("medium", pool_blocked_until={"claude": held}), [fresh])["claude"]
+    assert block.expiry(SCOPED_OPUS) == NOW + timedelta(minutes=10)
+    assert block.expiry(SCOPED_SONNET) == NOW + timedelta(minutes=30)
 
 
 def test_a_later_quota_does_not_revive_a_model_whose_block_already_ended() -> None:

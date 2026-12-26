@@ -260,13 +260,12 @@ def _skip_reason(
             None,
         )
     block = selection.pool_blocked_until.get(reviewer.pool)
-    if (
-        block is not None
-        and effective_until(block) > selection.now
-        and (_pool_wide(reviewer, selection, unscoped_pools, block) or _all_spent(options, spent))
-    ):
+    pool_wide = _pool_wide(reviewer, selection, unscoped_pools, block)
+    if block is not None and effective_until(block) > selection.now and (pool_wide or _all_spent(options, spent)):
+        models = () if pool_wide else {providers.strip_effort(item) for item in options} & set(block.models)
+        until = min((block.expiry(model) for model in models), default=effective_until(block))
         return (
-            f"skipped: {reviewer.pool} pool blocked until {effective_until(block).isoformat()}, "
+            f"skipped: {reviewer.pool} pool blocked until {until.isoformat()}, "
             f"{_source(block.provider)} returned a quota error at {block.recorded_at.isoformat()}",
             None,
         )
