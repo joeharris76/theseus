@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "Decision gate: all three needed items are merged and closed. The omp transport fix may ride along only if it is already merged; do not wait for it.",
+    "Verify: the full suite, ruff check, ruff format and the build pass on a clean checkout of the exact merge commit, and the wheel and source hashes are recorded.",
+    "Verify: both wheel copies are downloaded after publishing and match the recorded hash.",
+    "Verify: the release notes say what changed, including that some false invisible-character findings need a dispute.",
+    "Guardrail: tag only a merged head of main with a review-gate success, and never re-tag a published version."
+  ],
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.\n\nThe owner approved merging and publishing without asking again once every gate passes.",
+  "description": "Release the three safety fixes together. BenchBox adopts first, then Theseus, benchbox-datagen and benchbox-sqlglot.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:29:08Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "add03d426d2d4699ad35a627d89b43a8",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    }
+  ]
+}

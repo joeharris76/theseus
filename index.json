@@ -450,6 +450,17 @@
       "status": "done",
       "title": "Publish Theseus 0.3.14 with the mention-mark fixes"
     },
+    "release-0-3-15-20261226": {
+      "claim": null,
+      "needs": [
+        "review-quota-replay-and-expiry-20261226",
+        "invisible-character-unsafe-check-removal-20261226",
+        "review-held-on-policy-change-20261224"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Release Theseus 0.3.15 with the quota, invisible-character and policy-retry fixes"
+    },
     "release-passive-payload-review": {
       "claim": null,
       "needs": [
