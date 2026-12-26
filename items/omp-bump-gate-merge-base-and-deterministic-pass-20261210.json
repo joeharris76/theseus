@@ -16,6 +16,15 @@
       "recorded_at": "2026-12-25T18:13:47Z",
       "session": "4f6ad4d31eed4e3587fe37299bef7a61",
       "text": "Reduce the three omp-bump items now that only BenchBox pins omp? They were planned for four repositories with their own pins. Recommended: keep this item for BenchBox's pin pull requests, merged with omp-pin-gate-live-base-20261222, and drop omp-bundled-fixtures-and-attest-cli-20261210 and omp-reusable-bump-and-watch-workflows-20261210."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-26T23:30:46Z",
+      "session": "cf3774477a7242a6bd38bd1ee6b6ab11",
+      "source": "Owner's choice form, 26 December 2026",
+      "text": "Keep this item, reduced to a correct base and trusted fixtures, for BenchBox's pin only. Drop the automatic pass without a review, the evidence that is not tied to the head, the shared fixtures and command, and the shared workflows."
     }
   ],
   "description": "Fix two structural deadlocks in Theseus's OMP pin-bump gate and enable deterministic pin-only clearance without an LLM review round.\n\nProblem:\n1. review_check.fetch_bump_refusals reads live pull['base']['ref'] instead of the PR merge-base, so any unrelated merge editing .github/review.yml (e.g. BenchBox #4900) flips an open pin-bump PR's review-gate to failure ('also changes other reviewer policy settings').\n2. omp_bump_gate binds owner Mac evidence to head_sha, so updating a branch wipes out valid darwin-arm64 attestation and forces manual re-runs.\n3. Strictly pin-only PRs still wait on an LLM review-verdict even though every rule in review-guidance.md (HTTPS, unchanged host, shared build directory, platform-to-filename match, 64-hex SHA-256) is 100% deterministic.\n\nGuardrails:\n- Fail closed on unreadable merge-base, policy, or omp_config, on incomplete PR file listings, or on any edit outside omp: (and optional omp_fixture_prefix *.jsonl).\n- Preserve docs/decisions/0001-separation-of-concerns.md (no consumer-specific names, paths, or CI checks).\n- Follow CONTRIBUTING.md (no explanatory comments or docstrings in maintained source; 120-col ruff formatting; offline unit tests; independent review required before merge).",
@@ -88,6 +97,14 @@
       "op": "decide",
       "op_id": "bc7b7379e5714a99880655e7c2654e82",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:30:46Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "fe014b730e7847e4a69f0c352d40f782",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
 }
