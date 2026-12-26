@@ -155,9 +155,9 @@
     "omp-bump-gate-merge-base-and-deterministic-pass-20261210": {
       "claim": null,
       "needs": [],
-      "priority": "high",
+      "priority": "medium-high",
       "status": "open",
-      "title": "Use PR merge-base, config-bound Mac attestation, and deterministic gate clearance for OMP pin-only PRs"
+      "title": "Check an omp pin against the right base, and trust only tracked fixtures"
     },
     "omp-bundled-fixtures-and-attest-cli-20261210": {
       "claim": null,
