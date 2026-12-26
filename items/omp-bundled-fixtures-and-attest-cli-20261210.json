@@ -9,6 +9,7 @@
   ],
   "context": "Owner decisions (2026-12-10): A1=local Mac attestation executed once per unique candidate+config tuple; A4=Mac LaunchAgent invokes this CLI to auto-attest open bump PRs across all 4 repos without per-repo checkouts. Consumer repos (BenchBox, benchbox-datagen, benchbox-sqlglot) currently either drift on duplicated fixtures or lack them entirely.\n\n25 Dec 2026: the premise has changed. Since Theseus PR 204, benchbox-datagen PR 118 and benchbox-sqlglot PR 278, only BenchBox holds an omp pin, so there are no longer four copies to keep in step. Do not start this until the owner answers the question on omp-bump-gate-merge-base-and-deterministic-pass-20261210.",
   "description": "Eliminate consumer fixture duplication/drift and per-repo manual Mac checkouts by bundling default omp_candidate fixtures inside the theseus-reviewer wheel and adding a fan-out `theseus omp-attest` CLI.\n\nProblem:\n1. omp-bump prepare and omp-candidate-check require --fixtures, forcing every consumer repo to vendor 560KB-1.4MB of Theseus's own JSONL fixtures (BenchBox's copy drifted since Nov 9; datagen and sqlglot have none).\n2. Running darwin-arm64 attestation manually across 4 repos requires 4 separate checkouts and comments even when all repos share the exact same candidate binary and omp_config.\n\nGuardrails:\n- Never hardcode consumer repository names or local host paths in Theseus (0001-separation-of-concerns.md).\n- omp-attest must verify pin-only scope and trusted base omp_config before attesting any PR, must never post on red or partial-unhashed results, and must remain idempotent when an identical unedited attestation comment already exists.\n- All unit tests run offline with stubs/fakes (CONTRIBUTING.md).",
+  "drop_reason": "Built for four separate pins; only BenchBox holds one now. The fixture check moves to omp-bump-gate-merge-base-and-deterministic-pass-20261210. Owner decision, 26 December 2026.",
   "links": [
     "src/theseus_reviewer/omp_bump.py",
     "src/theseus_reviewer/omp_candidate.py",
@@ -41,6 +42,14 @@
       "op": "update",
       "op_id": "48e1776e1df6494e89620ed5826f5e77",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:30:53Z",
+      "client": "omp-coding-agent",
+      "op": "drop",
+      "op_id": "d683112dae9a40abb1f7e8d9377e5f45",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
 }

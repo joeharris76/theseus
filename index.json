@@ -165,7 +165,7 @@
         "omp-bump-gate-merge-base-and-deterministic-pass-20261210"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "dropped",
       "title": "Bundle default omp_candidate fixtures in wheel and add theseus omp-attest fan-out CLI"
     },
     "omp-mid-run-fallback-model-unrecorded-20261210": {
