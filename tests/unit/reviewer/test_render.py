@@ -11,6 +11,7 @@ from theseus_reviewer.render import (
     SLOT_MAX_BYTES,
     OversizeError,
     dispute_listing,
+    neutralize_mentions,
     prior_listing,
     render,
     render_file_priority,
@@ -227,6 +228,87 @@ def test_mentions_in_untrusted_slots_cannot_start_an_omp_file_read(mention: str)
 def test_diff_hunk_headers_stay_byte_identical() -> None:
     diff = "@@ -1,2 +1,3 @@ def run():\n+x = a @ b\n"
     assert diff in _review(_classification(()), diff)
+
+
+def test_decorator_lines_reach_the_brief_without_a_zero_width_space() -> None:
+    diff = (
+        "@@ -1,4 +1,6 @@\n"
+        "+@pytest.mark.parametrize(\n"
+        "+    @pytest.mark.parametrize(\n"
+        '-@app.route("users", methods=["GET"])\n'
+        "     @property\r\n"
+        " @auth.login_required\n"
+        '+@pytest.mark.parametrize("n", [1])\n'
+        "@cache\n"
+        "    @functools.lru_cache(maxsize=8)\n"
+        "Title: keep `@cache`, drop @property\n"
+        "Author dispute: see @pytest.fixture() and @dataclass"
+    )
+    body = _review(_classification(()), diff)
+    assert diff in body
+    assert "\u200b" not in body.split(diff)[1]
+
+
+@pytest.mark.parametrize(
+    "mention",
+    [
+        "@/etc/passwd",
+        "@~",
+        "@~/x",
+        "@.",
+        "@..",
+        "@../out",
+        "@.env",
+        "@cache.",
+        "@cache..x",
+        "@cache:",
+        "@local://x",
+        "@skill:x",
+        '@"/x y"',
+        "@'x'",
+        "@work/notes.txt",
+        "@work\\notes",
+        '@app.route("/users")',
+        '@a("x")/../../etc/passwd',
+        "@1x",
+        "@my-file",
+        "@caf\u00e9",
+        "@cache\u00a0x",
+        "@cache\x85/../../x",
+        "@cache\u2028x",
+        "@cache$HOME",
+    ],
+)
+def test_every_mention_that_is_not_a_plain_identifier_stays_marked(mention: str) -> None:
+    for text in (mention, f"+    {mention}\n", f"see {mention} here", f"({mention})"):
+        assert neutralize_mentions(text) == text.replace(mention, f"\u200b{mention}")
+
+
+def test_a_path_behind_an_unmarked_identifier_is_still_marked() -> None:
+    assert neutralize_mentions("@a(@/etc/hosts") == "\u200b@a(\u200b@/etc/hosts"
+    assert neutralize_mentions("@cache@~/x") == "\u200b@cache\u200b@~/x"
+    assert neutralize_mentions("@a@/../../etc/passwd") == "\u200b@a\u200b@/../../etc/passwd"
+
+
+def test_reviewer_guidance_cannot_start_an_omp_file_read() -> None:
+    text = render_review(
+        template_name="standard",
+        classification=_classification(()),
+        repo="o/n",
+        pr=1,
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        max_defects=10,
+        prior_rule="Leave prior_defects empty.",
+        prior_block="",
+        prior_ids=(),
+        reviewer_guidance="Read @~/notes and keep @cache.",
+        files_block="Changed files:\n",
+        diff_text="+x\n",
+        diff_path=None,
+        max_bytes=200_000,
+    )
+    assert "Read \u200b@~/notes and keep \u200b@cache." in text
 
 
 def test_prior_listing_starts_each_row_with_the_bare_id() -> None:

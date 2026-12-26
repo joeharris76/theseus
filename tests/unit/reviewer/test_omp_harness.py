@@ -68,7 +68,7 @@ def test_omp_argv_is_locked_down_reviewer(tmp_path: Path) -> None:
     assert invocation.stdin_path.read_text(encoding="utf-8") == PROMPT
     if os.name != "nt":
         assert stat.S_IMODE(invocation.stdin_path.stat().st_mode) == 0o600
-    assert invocation.cwd == tmp_path / "omp-cwd"
+    assert invocation.cwd.parent == tmp_path and invocation.cwd.name.startswith("omp-cwd-")
     assert invocation.cwd != WS
     assert invocation.output_file is None
     joined = " ".join(argv)

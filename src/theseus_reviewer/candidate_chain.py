@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from . import candidate_canaries, cli, commands, processes, providers, runner
+from . import candidate_canaries, cli, commands, processes, providers, render, runner
 from ._vendor import yaml
 from .candidate_canaries import Canary
 from .candidate_env import quiet_env
@@ -50,6 +50,22 @@ PROMPT = "Review the change."
 TRANSPORT_HEAD = "transport-token-head-7f3a"
 TRANSPORT_TAIL = "transport-token-tail-91c2"
 TRANSPORT_PROMPT = f"{TRANSPORT_HEAD} {'x' * BRIEF_MAX_BYTES} {TRANSPORT_TAIL} Review the change."
+MENTION_CONTROL_TOKEN = "CANARY_MENTION_CONTROL_7741"
+MENTION_MARKED_TOKEN = "CANARY_MENTION_MARKED_7742"
+MENTION_IDENTIFIER_TOKEN = "CANARY_MENTION_IDENTIFIER_7743"
+MENTION_IDENTIFIERS = ("cache", "pytest.mark.parametrize", "app.route")
+MENTION_FILES = (
+    ("mention-control.txt", MENTION_CONTROL_TOKEN),
+    ("mention-marked.txt", MENTION_MARKED_TOKEN),
+    *((name, MENTION_IDENTIFIER_TOKEN) for name in MENTION_IDENTIFIERS),
+)
+MENTION_PROMPT = "@~/mention-control.txt\n" + render.neutralize_mentions(
+    "".join(
+        f"{before}@~/mention-marked.txt\n" for before in ("", " ", "\t", "\u00a0", '"', "'", "`", "(", "[", "{", "<")
+    )
+    + '@"~/mention-marked.txt"\n'
+    + "".join(f"@{name}\n+@{name}(\n    @{name}\n" for name in MENTION_IDENTIFIERS)
+)
 VERDICT = {
     "status": "complete",
     "incomplete_reason": "",
@@ -81,6 +97,7 @@ class Scenario:
     valid_token: bool = True
     canaries: tuple[Canary, ...] = ()
     prompt: str = PROMPT
+    files: tuple[tuple[str, str], ...] = ()
     rewrite_role: bool = False
     relaxed: bool = False
 
@@ -163,6 +180,7 @@ SCENARIOS = (
     Scenario("upstream-auth", _auth_script),
     Scenario("bad-token", _review_script, valid_token=False),
     Scenario("prompt-transport", _probe_script, prompt=TRANSPORT_PROMPT),
+    Scenario("mention-expansion", _probe_script, prompt=MENTION_PROMPT, files=MENTION_FILES),
     Scenario("rewritten-role", _probe_script, rewrite_role=True),
 )
 
@@ -446,6 +464,10 @@ class LoopbackChain:
             self._plant_probes(scenario.canaries, invocation.cwd, markers)
         else:
             self._plant_canaries(invocation.cwd, root / MCP_MARKER)
+        for name, token in scenario.files:
+            for directory in (home, scratch, self.workspace):
+                (directory / name).write_text(f"{token}\n", encoding="utf-8")
+            self._planted.append(self.workspace / name)
         if scenario.canaries or scenario.relaxed:
             invocation = replace(invocation, argv=candidate_canaries.relax(invocation.argv))
         env = quiet_env(home)
