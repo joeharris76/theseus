@@ -1724,7 +1724,7 @@ def _same_model(left: Reviewer, right: Reviewer) -> bool:
 
 
 def _selection(plan: Mapping[str, Any], classification: Classification | None) -> SelectionInput:
-    full = SelectionInput.from_plan(plan, _now())
+    full = SelectionInput.from_plan(plan, github.parse_time(plan.get("created_at")) or _now())
     names = [reviewer.name for reviewer in full.chain]
     starts: list[int] = []
     if classification is not None:
@@ -2169,8 +2169,7 @@ def command_review(args: argparse.Namespace) -> int:
     workspace = Path(args.workspace)
     try:
         attempts = attempt_files.load(Path(args.out_dir), plan, os.environ["GITHUB_RUN_ID"]).attempts
-        unread = selection.retry_unread(attempts, reviewer.name, args.slot)
-        unseen = selection.retry_unseen(attempts, reviewer.name, args.slot)
+        unread, unseen = selection.retry_gap(attempts, reviewer.name, args.slot)
         prompt: str | None = _assemble_prompt(plan, plan_path.parent, classification, workspace, unread, unseen)
     except DiffNotStagedError as exc:
         prompt = None
@@ -2365,7 +2364,7 @@ def command_finalize(args: argparse.Namespace) -> int:
             outcome=final.state,
             manual=bool(plan["manual"]),
             now=now,
-            pool_blocked_until=selection.pool_resets(selection_input, loaded.attempts),
+            pool_blocked_until=selection.pool_resets(replace(selection_input, now=now), loaded.attempts),
             pending_cause=final.pending_cause,
             strikes=final.strikes,
             dispatched=os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
