@@ -26,6 +26,16 @@
       "session": "cf3774477a7242a6bd38bd1ee6b6ab11",
       "source": "Owner's choice form, 26 December 2026",
       "text": "Keep this item, reduced to a correct base and trusted fixtures, for BenchBox's pin only. Drop the automatic pass without a review, the evidence that is not tied to the head, the shared fixtures and command, and the shared workflows."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "answers": 1,
+      "id": 3,
+      "kind": "decision",
+      "recorded_at": "2026-12-26T23:34:32Z",
+      "session": "cf3774477a7242a6bd38bd1ee6b6ab11",
+      "source": "Owner's choice form, 26 December 2026",
+      "text": "Reduce the scope: one correct base rule and trusted fixtures for BenchBox's pin. No automatic pass without a review, no evidence detached from the head, no shared fixtures, command or workflows."
     }
   ],
   "description": "Only BenchBox holds an omp pin now, and all four repositories use it, so a wrong check affects them all. The gate reads pull.base.sha, which GitHub does not move when develop advances, so it can accept evidence gathered against an old overlay. It also compares only the fixture directory, so ignored files can be used, and its refusal text suggests an invalid command. Fix this before the next omp update.",
@@ -113,6 +123,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "cfa72805448e460f998491c15333fec1",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:34:32Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "7172108584a14d9b908eeaf426dd55ad",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
