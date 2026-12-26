@@ -158,35 +158,30 @@ def test_a_severe_finding_is_never_withheld_on_the_reviewers_claim(repo: tuple[P
     assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)
 
 
-@pytest.mark.parametrize(
-    "title",
-    ["Invisible failure: validator swallows mismatch", "Error made invisible by bare except", "Morbidity check"],
-)
-def test_a_figurative_invisible_title_is_kept(repo: tuple[Path, str], title: str) -> None:
-    root, base = repo
-    claim = _flagged(title)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+PRICE_SOURCE = "@cache\ndef price(x):\n    return x - x\n"
+CACHE_MARK = "The line contains a U+200B before `@cache`, which Python rejects."
+ZERO_PRICE = "The function also returns zero for every price."
 
 
+@pytest.mark.parametrize("severity", ["Medium", "Low"])
 @pytest.mark.parametrize(
     ("title", "detail"),
     [
-        ("Zero-width characters no longer rejected", "The validator has dropped its check."),
-        ("Hidden characters not stripped", "The sanitizer found none and passes them through."),
-        ("Invisible character check removed", "The line contains a gate."),
+        ("Invalid invisible character", f"The @cache line has an invalid invisible character. {ZERO_PRICE}"),
+        ("Invalid invisible character", f"{CACHE_MARK} {ZERO_PRICE}"),
+        ("Invalid invisible character and every price is zero", ABOUT_CACHE),
+        ("Invalid invisible character", "@cache has an invalid invisible character, and x - x is nil whatever x is."),
+        ("Invalid invisible character", f"{CACHE_MARK[:-1]} \u2014 besides, nobody ever gets charged."),
     ],
 )
-def test_a_finding_about_missing_handling_is_kept(repo: tuple[Path, str], title: str, detail: str) -> None:
+def test_a_finding_that_also_reports_another_defect_is_never_withheld(
+    repo: tuple[Path, str], severity: str, title: str, detail: str
+) -> None:
     root, base = repo
-    claim = _flagged(title, detail=detail)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
-@pytest.mark.parametrize("severity", ["Critical", "High"])
-def test_a_severe_invisible_claim_is_never_withheld(repo: tuple[Path, str], severity: str) -> None:
-    root, base = repo
-    claim = replace(_flagged("Invalid invisible character"), severity=severity)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+    (root / "price.py").write_text(PRICE_SOURCE, encoding="utf-8")
+    claim = replace(_flagged(title, file="price.py", line=1, detail=detail), severity=severity)
+    verdict = withhold(_verdict(claim), root, base, verify_invisible=True)
+    assert (verdict.defects, verdict.decision) == ((claim,), "SHIP_WITH_FIXES")
 
 
 MARK_TITLE = "Invalid source character: concurrency test decorator"
@@ -276,6 +271,20 @@ PRESENT = "The added line contains a U+200B before `@pytest.mark.parametrize`, w
         ("Lost parametrization", PRESENT, {}),
         (MARK_TITLE, PRESENT, {"replacement": "@pytest.mark.skip"}),
         (MARK_TITLE, PRESENT, {"file": "page.css"}),
+        ("Invisible failure: validator swallows mismatch", PRESENT, {}),
+        ("Error made invisible by bare except", PRESENT, {}),
+        ("Morbidity check", PRESENT, {}),
+        ("Zero-width characters no longer rejected", "The validator has dropped its check.", {}),
+        ("Hidden characters not stripped", "The sanitizer found none and passes them through.", {}),
+        ("Invisible character check removed", "The line contains a gate.", {}),
+        ("Zero-width space is not stripped", 'ZERO = "\\u200b" is never removed from the input.', {}),
+        ("Control character handling", "the sanitizer leaves control characters in place.", {}),
+        ("Hidden controls skip result comparison", "The flag has no documentation.", {}),
+        ("Hidden characters in the key", "Line 12 has a trailing space so the match fails.", {}),
+        ("Invisible character before the key", "The row has a tab where a comma belongs.", {}),
+        ("Invalid invisible character", "The loader emits a zero-width joiner into answers.", {}),
+        ("Invalid invisible character", "The cache of downloaded names has a zero-width joiner.", {}),
+        ("Off by one", "loop bound is wrong", {}),
     ],
 )
 def test_a_finding_that_says_anything_else_is_kept(
@@ -290,10 +299,11 @@ def test_a_finding_that_says_anything_else_is_kept(
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
-def test_a_real_character_on_an_uncited_line_keeps_the_claim(repo: tuple[Path, str]) -> None:
+@pytest.mark.parametrize("char", ["\u200b", "\u202e", "\x1b", "\x00", "\r"])
+def test_a_real_invisible_or_control_character_is_still_flagged(repo: tuple[Path, str], char: str) -> None:
     root, base = repo
-    (root / "bad.py").write_text("a = 1\nb = 2\nc = 3\u200b\n", encoding="utf-8")
-    claim = _flagged("Invalid invisible character", file="bad.py", line=1)
+    (root / "test_n.py").write_text(f"{MARKED_SOURCE}value = 1{char}\n", encoding="utf-8")
+    claim = _mark_claim()
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
@@ -311,43 +321,14 @@ def test_a_wrapped_sentence_quoted_by_its_first_line_does_not_bind(repo: tuple[P
     assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", whole))), root, base, RECORDS).defects == ()
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        '{"answer": "x\\u200b"}\n',
-        "SELECT CHR(8203);\n",
-        "SELECT CHAR(8203);\n",
-        "s = String.fromCharCode(0x200b)\n",
-        "SELECT U&'\\200B';\n",
-        "<p>a&ZeroWidthSpace;b</p>\n",
-    ],
-)
-def test_an_ascii_file_that_can_encode_an_invisible_character_keeps_the_claim(
-    repo: tuple[Path, str], content: str
+@pytest.mark.parametrize("expression", ['"\\u200b"', "chr(8203)", "bytes.fromhex('e2808b').decode()"])
+def test_a_claim_about_a_character_an_ascii_file_builds_at_runtime_is_kept(
+    repo: tuple[Path, str], expression: str
 ) -> None:
     root, base = repo
-    (root / "enc.txt").write_text(f"@x\n{content}", encoding="utf-8")
-    claim = _flagged("Invalid invisible character", file="enc.txt", line=1)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
-@pytest.mark.parametrize(
-    ("title", "detail"),
-    [
-        ("Hidden controls skip result comparison", "The flag has no documentation."),
-        ("Hidden characters in the key", "Line 12 has a trailing space so the match fails."),
-        ("Invisible character before the key", "The row has a tab where a comma belongs."),
-    ],
-)
-def test_figurative_and_whitespace_claims_are_kept(repo: tuple[Path, str], title: str, detail: str) -> None:
-    root, base = repo
-    claim = _flagged(title, detail=detail)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
-def test_cited_lines_without_a_mention_keep_the_claim(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    claim = _flagged("Invalid invisible character", line=3)
+    (root / "enc.py").write_text(f"@cache\ndef zero():\n    return {expression}\n", encoding="utf-8")
+    detail = "The value returned under @cache contains an invalid invisible character."
+    claim = _flagged("Invalid invisible character", file="enc.py", line=3, detail=detail)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
@@ -385,11 +366,14 @@ def test_a_heading_is_not_a_decision(repo: tuple[Path, str]) -> None:
     assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", quote))), root, base, RECORDS).defects != ()
 
 
-def test_a_path_with_a_non_ascii_character_keeps_the_claim(repo: tuple[Path, str]) -> None:
+@pytest.mark.parametrize("file", ["missing.py", "link.py", "../outside.py", "caf\u00e9.py"])
+def test_a_missing_or_unsafe_path_keeps_the_claim(repo: tuple[Path, str], file: str) -> None:
     root, base = repo
-    name = "caf\u00e9.py"
-    (root / name).write_text("a = 1\n", encoding="utf-8")
-    claim = _flagged("Invalid invisible character", file=name, line=1)
+    for name in ("test_n.py", "caf\u00e9.py", "../outside.py"):
+        (root / name).write_text(MARKED_SOURCE, encoding="utf-8")
+    (root / "link.py").symlink_to("test_n.py")
+    assert withhold(_verdict(_mark_claim()), root, base, verify_invisible=True).defects == ()
+    claim = replace(_mark_claim(), file=file)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
@@ -432,9 +416,11 @@ def test_shared_stopwords_do_not_tie_a_quote_to_a_finding(repo: tuple[Path, str]
 
 def test_invisible_claims_are_only_verified_when_the_consumer_opts_in(repo: tuple[Path, str]) -> None:
     root, base = repo
-    claim = _flagged("Invalid invisible character", detail=ABOUT_CACHE)
+    (root / "price.py").write_text(PRICE_SOURCE, encoding="utf-8")
+    claim = _flagged("Invalid invisible character", file="price.py", detail=CACHE_MARK)
     assert withhold(_verdict(claim), root, base).defects == (claim,)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
+    verdict = withhold(_verdict(claim), root, base, verify_invisible=True)
+    assert (verdict.defects, verdict.decision) == ((), "SHIP")
 
 
 def test_without_a_base_nothing_is_bound_by_a_record(repo: tuple[Path, str]) -> None:
@@ -449,50 +435,46 @@ def test_a_do_not_ship_decision_is_not_softened(repo: tuple[Path, str]) -> None:
     assert withhold(_verdict(against, decision="DO_NOT_SHIP"), root, base, RECORDS).decision == "DO_NOT_SHIP"
 
 
-@pytest.mark.parametrize("line", [1, 2])
-def test_an_invisible_character_claim_on_ascii_only_lines_is_withheld(repo: tuple[Path, str], line: int) -> None:
+@pytest.mark.parametrize("severity", ["Critical", "High", "Medium", "Low"])
+@pytest.mark.parametrize("line", [1, 3, 99])
+def test_a_generic_invisible_character_claim_on_an_ascii_file_is_kept(
+    repo: tuple[Path, str], severity: str, line: int
+) -> None:
     root, base = repo
-    claim = _flagged("Invalid invisible character", line=line, detail=ABOUT_CACHE)
+    (root / "price.py").write_text(PRICE_SOURCE, encoding="utf-8")
+    claim = _flagged("Invalid invisible character", file="price.py", line=line, detail=ABOUT_CACHE)
+    claim = replace(claim, severity=severity)
+    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
+
+
+CAPTURED_5382 = {
+    "severity": "High",
+    "file": "test_n.py",
+    "line": 215,
+    "end_line": None,
+    "title": "Invalid Python character: parametrized row test",
+    "detail": (
+        "Problem: A zero-width space (U+200B) appears between the indentation and @pytest.mark.parametrize,"
+        " making this test module invalid Python.\n\nImpact: Python cannot parse the module, so pytest cannot"
+        " collect the affected unit tests.\n\nFix: Remove the zero-width space."
+    ),
+    "origin": "introduced",
+    "suggestion": {"mechanical": True, "replacement": "    @pytest.mark.parametrize("},
+}
+
+
+def test_the_captured_benchbox_5382_finding_is_kept(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    (root / "test_n.py").write_text(MARKED_SOURCE, encoding="utf-8")
+    claim = _finding(CAPTURED_5382)
     verdict = withhold(_verdict(claim), root, base, verify_invisible=True)
-    assert verdict.defects == ()
-    assert verdict.decision == "SHIP"
-    assert "printable ASCII" in verdict.summary
+    assert (verdict.defects, verdict.decision) == ((claim,), "SHIP_WITH_FIXES")
 
 
-@pytest.mark.parametrize("char", ["\u200b", "\u202e", "\x1b", "\x00", "\r"])
-def test_a_real_invisible_or_control_character_is_still_flagged(repo: tuple[Path, str], char: str) -> None:
+def test_a_title_naming_only_the_function_is_kept(repo: tuple[Path, str]) -> None:
     root, base = repo
-    (root / "bad.py").write_text(f"ok = 1\nvalue = 1{char}\n", encoding="utf-8")
-    claim = _flagged("Invalid invisible character", file="bad.py", line=2)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
-def test_a_span_containing_a_real_character_is_still_flagged(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    (root / "bad.py").write_text("a = 1\nb = 2\nc = 3\u200b\n", encoding="utf-8")
-    claim = _flagged("Invalid zero-width character", file="bad.py", line=1, end_line=3)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
-def test_a_finding_about_escaped_or_handled_characters_is_kept(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    for title, detail in (
-        ("Zero-width space is not stripped", 'ZERO = "\\u200b" is never removed from the input.'),
-        ("Control character handling", "the sanitizer leaves control characters in place."),
-    ):
-        claim = _flagged(title, detail=detail)
-        assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
-def test_an_unrelated_finding_on_ascii_lines_is_untouched(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    other = _flagged("Off by one", detail="loop bound is wrong")
-    assert withhold(_verdict(other), root, base, verify_invisible=True) == _verdict(other)
-
-
-def test_a_citation_outside_the_file_keeps_the_claim(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    claim = _flagged("Invalid invisible character", line=99)
+    (root / "test_n.py").write_text(MARKED_SOURCE, encoding="utf-8")
+    claim = _mark_claim(title="Invalid invisible character: test_runs_get_their_own_concurrency_group", detail=PRESENT)
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
@@ -575,13 +557,6 @@ def test_a_head_only_clone_binds_from_the_trusted_text(tmp_path: Path) -> None:
     assert _withhold(_verdict(claimed), tmp_path, {"docs/bar.md": text}).defects == (claimed,)
 
 
-def test_a_symlinked_or_non_ascii_resolved_target_keeps_the_claim(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    (root / "link.py").symlink_to("ascii.py")
-    claim = _flagged("Invalid invisible character", file="link.py", line=1)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
 def test_the_trusted_checkout_supplies_the_records_and_refuses_unsafe_ones(tmp_path: Path) -> None:
     from theseus_reviewer.matchers import _records
 
@@ -644,20 +619,6 @@ def test_a_lead_in_paragraph_does_not_bind_without_its_list(repo: tuple[Path, st
     assert withhold(_verdict(_flagged(settled_by=("docs/bar.md", quote))), root, base, RECORDS).defects != ()
 
 
-def test_a_claim_that_does_not_name_the_at_token_keeps_the_finding(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    claim = _flagged("Invalid invisible character", detail="The loader emits a zero-width joiner into answers.")
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
-@pytest.mark.parametrize("call", ["codecs.lookup(x)", "bytes.fromhex(x)"])
-def test_more_encoding_functions_keep_the_claim(repo: tuple[Path, str], call: str) -> None:
-    root, base = repo
-    (root / "enc.py").write_text(f"@cache\n{call}\n", encoding="utf-8")
-    claim = _flagged("Invalid invisible character", file="enc.py", line=1, detail=ABOUT_CACHE)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
 @pytest.mark.parametrize("blank", ["", "\n"])
 def test_a_list_item_under_a_negating_lead_in_does_not_bind_alone(repo: tuple[Path, str], blank: str) -> None:
     root, base = repo
@@ -690,39 +651,14 @@ def test_a_later_item_of_a_loose_list_does_not_bind_alone(repo: tuple[Path, str]
     assert withhold(_verdict(alone), root, base, RECORDS).defects == (alone,)
 
 
-def test_naming_the_token_without_its_at_keeps_the_finding(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    claim = _flagged("Invalid invisible character", detail="The cache of downloaded names has a zero-width joiner.")
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
-
-
 def test_a_claim_written_by_the_reviewer_is_matched_after_sanitizing(repo: tuple[Path, str]) -> None:
     root, base = repo
-    raw = {
-        "severity": "Medium",
-        "file": "ascii.py",
-        "line": 2,
-        "title": "Invalid invisible character",
-        "detail": "The @cache line has an invalid invisible character.",
-    }
-    claim = _finding(raw)
-    assert "@" not in claim.detail and claim.mentions == frozenset({"cache"})
+    (root / "price.py").write_text(PRICE_SOURCE, encoding="utf-8")
+    raw = {"severity": "Medium", "file": "price.py", "line": 2, "title": "Invalid invisible character"}
+    claim = _finding({**raw, "detail": CACHE_MARK})
     assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
-    bare = _finding({**raw, "detail": "The cache line has an invalid invisible character."})
-    assert withhold(_verdict(bare), root, base, verify_invisible=True).defects == (bare,)
-
-
-def test_a_token_followed_by_a_full_stop_still_matches(repo: tuple[Path, str]) -> None:
-    root, base = repo
-    raw = {
-        "severity": "Medium",
-        "file": "ascii.py",
-        "line": 2,
-        "title": "Invalid invisible character",
-        "detail": "It sits before `@cache`. The line has an invalid invisible character before @cache.",
-    }
-    claim = _finding(raw)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == ()
+    second = _finding({**raw, "detail": f"{CACHE_MARK} {ZERO_PRICE}"})
+    assert withhold(_verdict(second), root, base, verify_invisible=True).defects == (second,)
 
 
 def test_a_subsection_under_a_negating_parent_does_not_bind_alone(repo: tuple[Path, str]) -> None:
@@ -782,26 +718,6 @@ def test_a_hash_line_in_code_does_not_split_a_negating_section(repo: tuple[Path,
     base = _git(root, "rev-parse", "HEAD")
     claimed = _flagged(settled_by=("docs/bar.md", DECISION))
     assert withhold(_verdict(claimed), root, base, RECORDS).defects == (claimed,)
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        "unichr(8203)",
-        "bytes([226, 128, 139])",
-        "struct.pack(x)",
-        "int.from_bytes(x)",
-        '"%c" % 8203',
-        'f"{8203:c}"',
-        "string(rune(8203))",
-        "x = 8203",
-    ],
-)
-def test_decimal_code_point_builders_keep_the_claim(repo: tuple[Path, str], call: str) -> None:
-    root, base = repo
-    (root / "enc.py").write_text(f"@cache\n{call}\n", encoding="utf-8")
-    claim = _flagged("Invalid invisible character", file="enc.py", line=1, detail=ABOUT_CACHE)
-    assert withhold(_verdict(claim), root, base, verify_invisible=True).defects == (claim,)
 
 
 def test_the_note_names_the_cited_heading_and_survives_a_long_file_name(repo: tuple[Path, str]) -> None:
