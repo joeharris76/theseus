@@ -206,7 +206,7 @@
         "omp-bundled-fixtures-and-attest-cli-20261210"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "dropped",
       "title": "Add reusable omp-bump and omp-watch workflows with hybrid CI dispatch and stalled-PR escalation"
     },
     "omp-role-keyed-fallback-chains-ignored-20261022": {
