@@ -578,6 +578,13 @@
       "status": "open",
       "title": "Accept file paths that contain @ when the reviewer copies the brief's mark"
     },
+    "review-provider-timeout-behaviour-20261226": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Decide what a hanging model request should do, using a real case"
+    },
     "review-quota-own-provider-20261223": {
       "claim": null,
       "needs": [],
