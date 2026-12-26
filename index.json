@@ -637,7 +637,7 @@
     "review-thread-dispute-private-member-20261224": {
       "claim": null,
       "needs": [],
-      "priority": "medium",
+      "priority": "low",
       "status": "open",
       "title": "Count a trusted attester's thread reply as a dispute"
     },
