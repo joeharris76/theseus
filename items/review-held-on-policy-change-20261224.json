@@ -1,12 +1,12 @@
 {
   "acceptance": [
-    "Decision gate: the owner approves the automatic retry, its limit per head and its effect on the retry budget. Recommended: give the hold its own pending cause that the sweep retries, bounded by the existing dispatch limit, and leave every other hold as it is.",
-    "Verify: a test holds a queued run by changing the base policy, and the next eligible run reviews the same head under the new policy without a person acting.",
-    "Verify: a test shows repeated policy changes cannot start more runs than the approved limit.",
-    "Verify: the status text says that a retry is coming, or what to do if it is not.",
+    "Decided 26 December 2026: one automatic retry per head for a confirmed policy change. It uses no model attempt and stays inside the existing dispatch and concurrency limits.",
+    "Verify: a test holds a queued run by changing the base policy, and the next sweep reviews the same head under the new policy without a person acting. It reproduces the benchbox-sqlglot PR 282 case (a successful run, a pending status, no saved state) and fails before the fix.",
+    "Verify: a second policy change on the same head does not start another automatic retry (test).",
+    "Verify: a changed head, a queued or running review, or a manual request prevents a duplicate (test, including a sweep and a manual request at the same time).",
+    "Verify: the status says that a retry is coming, or what to do when it is not.",
     "Guardrail: a review never runs on, or posts a verdict from, an outdated policy, and a held run never counts as a pass.",
-    "Verify: a test reproduces the sqlglot PR 282 case (a successful run, a pending status, no saved state) and fails before the fix.",
-    "Negative check: a hold for another reason, such as a fork or an incomplete file list, is still not retried."
+    "Negative check: other holds, such as a fork or an incomplete file list, are still not retried (test)."
   ],
   "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.\n\n25 Dec 2026: the earlier open question is answered from the code on main (0e43344) and the sqlglot run history: the sweep does not retry this hold. Until it is fixed, comment /review on the pull request after the policy change lands.",
   "decisions": [
@@ -48,6 +48,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "44b37f691ba64d9b96c909a087564047",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:30:30Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "7113b0482fa24046853d3a23d5295528",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]

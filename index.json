@@ -574,7 +574,7 @@
     "review-held-on-policy-change-20261224": {
       "claim": null,
       "needs": [],
-      "priority": "medium-high",
+      "priority": "high",
       "status": "open",
       "title": "Retry a review that was held because the review policy changed while it waited: the sweep never does"
     },
