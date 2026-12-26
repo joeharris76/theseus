@@ -17,6 +17,7 @@
     }
   ],
   "description": "Theseus #158 (pin omp 19.4.8) is blocked by findings about the bump process rather than its 7-line diff. Add reviewer guidance in Theseus's own policy guidance: a pin-only diff is judged on the diff plus the recorded candidate-check result. Then re-run the bump workflow to current omp. Guardrails: no weakening or bypass of status/review/hold rules; no new secrets; no stand-in or adjudication by an agent; commit as Joe Harris <joeharris76@gmail.com> with no agent trailers; explicit-path staging; never use Google/Antigravity/Gemini in any form.",
+  "drop_reason": "Theseus no longer has its own omp pin. The PR 4886 replay stays with reviewer-false-positive-invisible-character-on-ascii-files-20261210. Owner decision, 26 December 2026.",
   "sessions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2b667c454335bbe3619b58a1",
@@ -49,6 +50,14 @@
       "op": "update",
       "op_id": "e6d81ae4874441c085b5766fe8364eca",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:30:57Z",
+      "client": "omp-coding-agent",
+      "op": "drop",
+      "op_id": "f701cfe2c10041a2bee4de66f3ef3666",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
 }

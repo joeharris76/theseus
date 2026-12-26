@@ -401,7 +401,7 @@
       "claim": null,
       "needs": [],
       "priority": "medium",
-      "status": "open",
+      "status": "dropped",
       "title": "Judge Theseus's own pin-only bump PRs on the diff and the candidate check"
     },
     "plan-binds-checkout-policy-20261216": {
