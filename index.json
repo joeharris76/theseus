@@ -607,10 +607,15 @@
       "title": "Keep fallbacks from other providers available after a quota failure"
     },
     "review-quota-replay-and-expiry-20261226": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-27T23:35:06Z",
+        "generation": "f8a0ef11aac34037960badb9ae42497d",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86"
+      },
       "needs": [],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Keep a valid backup verdict when a quota block expires during the review"
     },
     "review-shared-config-20261223": {
