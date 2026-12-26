@@ -1,0 +1,24 @@
+{
+  "acceptance": [
+    "Decision gate: recover only the clock correction from 37c5390. If replay needs more than the plan's creation time for selection and the real time for recording new blocks, stop and record why before building it.",
+    "Verify: a block that expires during a valid backup review leaves the verdict accepted, on the hosted and the local path. The test fails on 0e43344.",
+    "Verify: a wrong recorded target still fails the integrity check.",
+    "Verify: two models with different expiries become available independently, and state saved by 0.3.14 loads in the hosted and local readers.",
+    "Verify: incomplete, then quota, then substitute keeps the missing paths and line spans.",
+    "Verify: invalid, quota, invalid still uses the intended two counted attempts, and a run where every candidate is exhausted stops within the existing physical attempt limit.",
+    "Verify: the quota scenario tests assert the reviewer and the model chosen, not only the number of calls.",
+    "Guardrail: do not change retry budgets, attempt limits, the chains or gate policy, and do not restore the rest of the PR 189 branch."
+  ],
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.",
+  "description": "Selection uses the current time each time it runs. If a quota block expires while a backup model is reviewing, the final replay picks the primary again, calls the recorded backup wrong, and throws away a valid verdict. The integrity cause is not retried. Reproduced on main 0e43344 by moving the clock 15 minutes. The fix existed in 37c5390 (PR 189) and was lost when that PR closed. Two related faults: a new quota error extends an unrelated model's block in the same pool (a 5-minute Opus block became 50 minutes after a Sonnet error), and the list of unread files and line spans is lost after a model switch. One quota integration test also passes without proving which model ran.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:29:03Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "2b4a3e43223c4a289f505c8802024b0a",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    }
+  ]
+}
