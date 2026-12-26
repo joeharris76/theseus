@@ -9,6 +9,17 @@
     "Negative check: a hold for another reason, such as a fork or an incomplete file list, is still not retried."
   ],
   "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.\n\n25 Dec 2026: the earlier open question is answered from the code on main (0e43344) and the sqlglot run history: the sweep does not retry this hold. Until it is fixed, comment /review on the pull request after the policy change lands.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-26T23:30:27Z",
+      "session": "cf3774477a7242a6bd38bd1ee6b6ab11",
+      "source": "Owner's choice form, 26 December 2026",
+      "text": "Theseus may retry once by itself, per pull request head, after a review is refused because the review policy changed. The refusal does not use a model attempt."
+    }
+  ],
   "description": "A review refuses to run when the base branch's review policy or guidance changed after the run was queued. That refusal is right, but nothing retries it. The held run ends as success and saves no state, and the sweep's stateless path (cli.py _stateless_retry) only retries a head that has a failed or cancelled run. The status stays pending until someone comments /review or pushes. Seen on BenchBox PR 5255 (heads e5f9c22415 and f4920ae001) and on benchbox-sqlglot PR 282 (head 026b6e436c), held at 22:55 UTC on 24 December by run 51668089378 and still unreviewed 19 hours later. Completed sweeps after the hold left it alone; run 51802803654 logged 'sweep dispatched 0 retries'.",
   "links": [
     "https://github.com/BenchBox-dev/BenchBox/pull/5255",
@@ -30,6 +41,14 @@
       "op": "update",
       "op_id": "3f8c08b8fe6d4e23808e14e1134e7726",
       "session_id": "4f6ad4d31eed4e3587fe37299bef7a61"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:30:27Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "44b37f691ba64d9b96c909a087564047",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
 }
