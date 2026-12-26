@@ -200,6 +200,13 @@
       "status": "dropped",
       "title": "Compare omp pin evidence with the live base tip and require tracked fixtures"
     },
+    "omp-pin-gate-older-bypasses-20261226": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium-high",
+      "status": "open",
+      "title": "Close three older ways round the omp pin gate"
+    },
     "omp-reusable-bump-and-watch-workflows-20261210": {
       "claim": null,
       "needs": [

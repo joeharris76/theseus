@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "Decision gate: do (1) and (3) first; they are small refusals. (2) adds reads to every pull request and makes every open branch update after a pin change, so the owner decides it separately.",
+    "Verify (1): a policy with a repeated mapping key at any level is refused, with tests for the omp and consumer reproductions on really merged text.",
+    "Verify (3): a policy path that is not a regular file at the head is refused (test).",
+    "Verify: harmless policy changes on a current branch still pass, and all four repositories' current policies load.",
+    "Guardrail: keep the rule from PR 209 that a branch behind a pin or source change must be updated."
+  ],
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.",
+  "description": "Found by the independent review of PR 209; all three exist on main 0e43344. (1) High: the gate compares parsed YAML, where the last repeated key wins. A pull request can add a hidden second omp or consumer block; if the base later moves the original block, the merged file uses the hidden one, with no evidence. (2) Medium: with a criss-cross history, GitHub can leave review.yml out of the file list, so the gate never looks. (3) Medium: if review.yml is replaced by a symlink to an identical file, later edits to the target are not seen as policy changes. Each needs write access or an unusual history; no use of them is known.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:51:27Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "fe7df0b029e04690bbc0809e2e57d0db",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    }
+  ]
+}
