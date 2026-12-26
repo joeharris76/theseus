@@ -64,6 +64,13 @@
       "status": "open",
       "title": "Consider: fold the gate guard job into the gate job so ignored events start fewer runner jobs"
     },
+    "consumer-lock-update-command-20261226": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Add a command that prepares a consumer lock update"
+    },
     "corpus-data-pr-bar-reviewer-adoption-20261210": {
       "claim": null,
       "needs": [],
