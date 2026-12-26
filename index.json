@@ -20,6 +20,15 @@
       "status": "done",
       "title": "Move Theseus to Theseus 0.3.14"
     },
+    "adopt-theseus-0-3-15-20261226": {
+      "claim": null,
+      "needs": [
+        "release-0-3-15-20261226"
+      ],
+      "priority": "high",
+      "status": "open",
+      "title": "Move the Theseus lock from 0.3.14 to 0.3.15"
+    },
     "agent-leftover-branches-and-clone-drift-20261109": {
       "claim": null,
       "needs": [],
