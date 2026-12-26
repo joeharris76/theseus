@@ -5,6 +5,7 @@
     "Verify, if changed: provider errors, timeouts and missing candidates each have a test that asserts the model that answered.",
     "Guardrail: do not cause an outage or use up quota to test this, and keep the current attempt limits."
   ],
+  "blocked_reason": "Waiting for a real hosted review that times out without naming a provider.",
   "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.",
   "description": "A timeout with no provider named does not exclude the model from the next attempt. That may waste an attempt, but a timeout can also mean the review is too big, so switching models every time could repeat expensive work.",
   "sessions": [
@@ -14,6 +15,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "8b37b3156c2d47e0b94f7dd6bd8dc056",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:29:25Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "cb92f27b150949d5bfe6b81ed436afd9",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]

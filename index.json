@@ -582,7 +582,7 @@
       "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "open",
+      "status": "blocked",
       "title": "Decide what a hanging model request should do, using a real case"
     },
     "review-quota-own-provider-20261223": {
