@@ -197,7 +197,7 @@
       "claim": null,
       "needs": [],
       "priority": "medium",
-      "status": "open",
+      "status": "dropped",
       "title": "Compare omp pin evidence with the live base tip and require tracked fixtures"
     },
     "omp-reusable-bump-and-watch-workflows-20261210": {
