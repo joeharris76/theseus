@@ -548,6 +548,13 @@
       "status": "open",
       "title": "Report configured models that are not served or not in the omp catalog"
     },
+    "review-dispute-identity-and-mention-primitive-20261226": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Use one helper for the @ mark and one for matching disputes"
+    },
     "review-eval-shared-settings-20261224": {
       "claim": null,
       "needs": [

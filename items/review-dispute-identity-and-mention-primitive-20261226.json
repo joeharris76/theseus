@@ -1,0 +1,19 @@
+{
+  "acceptance": [
+    "Decision gate: start only after 0.3.15 is adopted, and only if it removes more code than it adds.",
+    "Verify: marked and unmarked claims, several replies, cut replies and planted rebuttals behave as before (existing tests pass unchanged).",
+    "Guardrail: sanitising, canonicalising and hashing stay separate steps, and mention protection stays."
+  ],
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.",
+  "description": "render.py and dashboard.py each have the same @ marking expression, and callers combine claim_hash and canonical_claim themselves. No wrong result is known; this removes repeated code.",
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-26T23:29:27Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "a689a0728da145e48e0d74b00463acf0",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    }
+  ]
+}
