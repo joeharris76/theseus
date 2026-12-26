@@ -588,7 +588,7 @@
     "review-marked-at-paths-20261224": {
       "claim": null,
       "needs": [],
-      "priority": "medium",
+      "priority": "low",
       "status": "open",
       "title": "Accept file paths that contain @ when the reviewer copies the brief's mark"
     },
