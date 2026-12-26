@@ -169,13 +169,15 @@ def refusals(
 ) -> list[str]:
     if policy_path not in files:
         return []
+    base = parse_document(read_side("base", policy_path))
     before, head = parse_document(merge_base_text), parse_document(head_text)
+    if pin_section(base) != pin_section(before) or _declared_source(base) != _declared_source(before):
+        return ["the base branch changed the omp pin or omp_source since this branch left it; update the branch"]
     before_pin, head_pin = pin_section(before), pin_section(head)
     before_source, head_source = _declared_source(before), _declared_source(head)
     if before_source or head_source:
         if before_source == head_source and before_pin == head_pin:
             return []
-        base = parse_document(read_side("base", policy_path))
         return _source_refusals(base, head, comments, head_sha, attesters, unedited, read_side, read_source)
     if before_pin == head_pin:
         return []
@@ -203,10 +205,6 @@ def refusals(
         pin_digest = omp_pin.pin_digest(omp_pin.parse_pin({"omp": head_pin}))
     except omp_pin.PinError as exc:
         reasons.append(f"the bumped omp pin is not a valid pin: {exc}")
-        return reasons
-    base = parse_document(read_side("base", policy_path))
-    if pin_section(base) not in (before_pin, head_pin):
-        reasons.append("the base branch changed the omp pin since this branch left it; rebase and requalify")
         return reasons
     omp_config = overlay_path(base)
     overlay = read_side("head", omp_config)
