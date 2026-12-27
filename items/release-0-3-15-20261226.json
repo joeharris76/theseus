@@ -6,7 +6,7 @@
     "Verify: the release notes say what changed, including that some false invisible-character findings need a dispute.",
     "Guardrail: tag only a merged head of main with a review-gate success, and never re-tag a published version."
   ],
-  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.\n\nThe owner approved merging and publishing without asking again once every gate passes.",
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.\n\nThe owner approved merging and publishing without asking again once every gate passes.\n\n27 Dec 2026: PR 214 merges the exact reviewed heads of 210, 211, 212 and 213 with the version bump, because the branch must be up to date and each separate merge costs a 35 minute test run. 209 is already on main. The combined review found that an older checker could still attest a pin, so pin evidence moved to contract=3. Follow-up for the next change: docs/gateway-host.md line 47 should say 'contract 2 or later'.",
   "description": "Release the three safety fixes together. BenchBox adopts first, then Theseus, benchbox-datagen and benchbox-sqlglot.",
   "sessions": [
     {
@@ -15,6 +15,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "add03d426d2d4699ad35a627d89b43a8",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-27T00:49:30Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "c73b022bdc6d40aeb35bc60548033329",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
