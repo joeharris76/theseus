@@ -13,6 +13,7 @@
     "Decision gate: if real reviews start failing after the merge, stop and ask the owner before rolling back.",
     "Rollback: revert the lock pull request, which restores 0.3.14, through the normal checks."
   ],
+  "closing_note": "PR #215 merged at 2026-12-27 16:40:54 UTC as 34b08a4633 after SHIP and green checks. Verified both actual post-merge jobs used e642c6b24e (0.3.15) and succeeded: verdict / sweep at 16:41:52 UTC https://github.com/joeharris76/theseus/actions/runs/52139259294/job/161224250524 and gate / sweep at 16:42:15 UTC https://github.com/joeharris76/theseus/actions/runs/52139259200/job/161224237726 . If review execution regresses, consult the owner before reverting #215 through the normal gates.",
   "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.\n\nThe release is tracked in the Theseus tracker as release-0-3-15-20261226, and BenchBox goes first with adopt-theseus-0-3-15-20261226 in its own tracker.\n\n27 December 2026: decision gate met. BenchBox receipts on e642c6b24e: review sweep job 161208027509 (16:03:08Z), gate sweep job 161207995151 (16:04:39Z), ordinary review job 161208327730 with a SHIP (16:05:39Z).\n\n27 Dec: PR #215 changes only the lock and both caller refs. Lock check passed, both wheel copies and hashes independently checked. Independent review: https://github.com/joeharris76/theseus/pull/215#issuecomment-8124642062 . Hosted review SHIP on 7e5fdd5982. Do not count those pre-merge reviews as either post-merge sweep.",
   "description": "Take the quota, invisible-character and policy-retry fixes, after BenchBox has proven the release.",
   "sessions": [
@@ -63,6 +64,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "965d35c68cf6453fad848d6acfce24b3",
+      "session_id": "ce9c92e5010f4adf8721ba8a4c6d524a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9aa2f237bfe2a3b0ab928514",
+      "at": "2026-12-27T16:42:45Z",
+      "client": "omp-coding-agent",
+      "generation": "7039821385494364a51811ca4df71d20",
+      "op": "finish",
+      "op_id": "2ebf3fe8ff5f493c8f5404f23fa61a6d",
       "session_id": "ce9c92e5010f4adf8721ba8a4c6d524a"
     }
   ]
