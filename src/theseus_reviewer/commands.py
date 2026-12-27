@@ -4,6 +4,7 @@ import contextlib
 import functools
 import os
 import re
+import tempfile
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -138,8 +139,8 @@ def build_omp(
 ) -> Invocation:
     if effort and effort not in OMP_THINKING_LEVELS:
         raise ValueError(f"unknown OMP thinking level {effort!r}")
-    review_cwd = scratch / "omp-cwd"
-    review_cwd.mkdir(parents=True, exist_ok=True)
+    scratch.mkdir(parents=True, exist_ok=True)
+    review_cwd = Path(tempfile.mkdtemp(prefix="omp-cwd-", dir=scratch))
     overlay = write_overlay(scratch, overlay_text)
     thinking: tuple[str, ...] = ("--thinking", effort) if effort else ()
     omp = binary if binary is not None else omp_pin.required_binary()

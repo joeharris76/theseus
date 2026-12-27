@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import absence, capacity, commands, coverage, evidence, omp_pin, providers
+from . import absence, capacity, commands, coverage, evidence, omp_pin, providers, render
 from ._vendor import yaml
 from .candidate_canaries import (
     CANARIES,
@@ -29,6 +29,10 @@ from .candidate_chain import (
     CLAUDE_TOKEN,
     CR_SOURCE,
     LONG_SOURCE,
+    MENTION_CONTROL_TOKEN,
+    MENTION_IDENTIFIER_TOKEN,
+    MENTION_IDENTIFIERS,
+    MENTION_MARKED_TOKEN,
     NATIVE_TOKEN,
     TRANSPORT_HEAD,
     TRANSPORT_PROMPT,
@@ -558,6 +562,23 @@ def transport_checks(run: ClientRun) -> list[Check]:
     return [_check("live-prompt-transport", (14,), failures)]
 
 
+def mention_checks(run: ClientRun) -> list[Check]:
+    failures = _run_failures(run, succeeds=True)
+    prompt = _prompt_text(run.upstream)
+    if MENTION_CONTROL_TOKEN not in prompt:
+        failures.append(
+            "the unmarked control mention did not leak: omp stopped expanding it or never received it,"
+            " so this check proves nothing"
+        )
+    if MENTION_MARKED_TOKEN in prompt:
+        failures.append("omp expanded a mention the brief marked")
+    if any(render.neutralize_mentions(f"@{name}") != f"@{name}" for name in MENTION_IDENTIFIERS):
+        failures.append("the brief marks the identifier probe, so unmarked identifiers were not tested")
+    if MENTION_IDENTIFIER_TOKEN in prompt:
+        failures.append("omp expanded an identifier mention the brief leaves unmarked")
+    return [_check("live-mention-expansion", (14,), failures)]
+
+
 def control_checks(run: ClientRun) -> list[Check]:
     traced = evidence.trace("omp", run.stdout)
     blind = []
@@ -734,6 +755,7 @@ def live_checks(runs: Mapping[str, ClientRun]) -> list[Check]:
         *read_line_checks(runs["read-lines"]),
         *control_checks(runs["control"]),
         *transport_checks(runs["prompt-transport"]),
+        *mention_checks(runs["mention-expansion"]),
         *provider_checks(runs),
         *breach_checks(runs["roster-breach"]),
         *quota_checks(runs["quota-walk"], runs["quota-terminal"]),
