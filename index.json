@@ -450,7 +450,7 @@
       "claim": null,
       "needs": [],
       "priority": "low",
-      "status": "open",
+      "status": "blocked",
       "title": "Remember a backup provider's quota block when the primary is blocked too"
     },
     "release-0-3-0-20261205": {
