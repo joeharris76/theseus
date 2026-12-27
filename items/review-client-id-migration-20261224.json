@@ -7,6 +7,17 @@
     "Guardrail: change only the secret names in the two callers and their tests or documents. Finish before Theseus removes the fallback."
   ],
   "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.\n\n2026-12-24: PR https://github.com/joeharris76/theseus/pull/207 changes Theseus's callers and has an independent review approval of head ee0ba4338. It stays a draft until the owner stores REVIEW_CLIENT_ID in the theseus environment. benchbox-datagen is not covered by this work.",
+  "decisions": [
+    {
+      "actor": "omp-app-client-id-migration",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2026-12-27T14:37:18Z",
+      "session": "bb7d081be5184bd6abef15d70d618c02",
+      "source": "Owner message in the client-ID migration session, 2026-12-27",
+      "text": "The owner stored REVIEW_CLIENT_ID in the theseus environment by running theseus infra seed and theseus infra setup. No agent set or read the value."
+    }
+  ],
   "description": "Theseus's review callers pass REVIEW_APP_ID, which Theseus accepts only as a temporary fallback for REVIEW_CLIENT_ID. When Theseus removes it (remove-review-app-id-fallback-20261224 in the Theseus tracker), every review here would stop.",
   "sessions": [
     {
@@ -41,6 +52,14 @@
       "generation": "b5dd67a55c884a16a9b031f5d2f6854d",
       "op": "take",
       "op_id": "f942edfb9cb3dbfaee9a7e87bbe4e58f",
+      "session_id": "bb7d081be5184bd6abef15d70d618c02"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2026-12-27T14:37:18Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "a085efbf226e493c29312c4498a0a471",
       "session_id": "bb7d081be5184bd6abef15d70d618c02"
     }
   ]
