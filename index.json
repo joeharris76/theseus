@@ -488,19 +488,14 @@
       "title": "Publish Theseus 0.3.14 with the mention-mark fixes"
     },
     "release-0-3-15-20261226": {
-      "claim": {
-        "expires_at": "2026-12-28T02:16:33Z",
-        "generation": "d9f9e0e11e69494dad6442ac4d1dc780",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86"
-      },
+      "claim": null,
       "needs": [
         "review-quota-replay-and-expiry-20261226",
         "invisible-character-unsafe-check-removal-20261226",
         "review-held-on-policy-change-20261224"
       ],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Release Theseus 0.3.15 with the quota, invisible-character and policy-retry fixes"
     },
     "release-passive-payload-review": {
