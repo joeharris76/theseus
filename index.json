@@ -658,12 +658,17 @@
       "title": "Count a trusted attester's thread reply as a dispute"
     },
     "reviewer-false-positive-invisible-character-on-ascii-files-20261210": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-28T16:30:03Z",
+        "generation": "eb0af74a4f3e4c07996b5cc1882452b9",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9aa2f237bfe2a3b0ab928514"
+      },
       "needs": [
         "invisible-character-unsafe-check-removal-20261226"
       ],
       "priority": "medium-high",
-      "status": "open",
+      "status": "active",
       "title": "Stop the reviewer reporting invisible characters in ASCII-only files"
     },
     "reviewer-invisible-character-guard-misses-high-findings-20261223": {
