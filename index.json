@@ -21,12 +21,17 @@
       "title": "Move Theseus to Theseus 0.3.14"
     },
     "adopt-theseus-0-3-15-20261226": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-28T16:34:16Z",
+        "generation": "7039821385494364a51811ca4df71d20",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9aa2f237bfe2a3b0ab928514"
+      },
       "needs": [
         "release-0-3-15-20261226"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "active",
       "title": "Move the Theseus lock from 0.3.14 to 0.3.15"
     },
     "agent-leftover-branches-and-clone-drift-20261109": {
