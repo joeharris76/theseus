@@ -153,10 +153,15 @@
       "title": "Keep the machine-significant path prefix when review markers are trimmed"
     },
     "omp-bump-gate-merge-base-and-deterministic-pass-20261210": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2026-12-28T02:12:45Z",
+        "generation": "fe65058ed81a4351ad7f0688a032afb1",
+        "renewals": 0,
+        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86"
+      },
       "needs": [],
       "priority": "medium-high",
-      "status": "open",
+      "status": "active",
       "title": "Check an omp pin against the right base, and trust only tracked fixtures"
     },
     "omp-bundled-fixtures-and-attest-cli-20261210": {
