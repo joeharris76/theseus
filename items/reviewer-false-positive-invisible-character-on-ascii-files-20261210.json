@@ -10,7 +10,12 @@
   ],
   "acceptance_met": [
     "Decision gate: run the transport test on the pinned omp 19.8.9 before writing a fix. Put harmless @file canaries in decorators, paths, diff text and disputes, and show from the captured requests and tool calls that the named files were NOT read. Record the result here.",
-    "If the test passes: stop inserting U+200B in exactly the positions proven safe, and keep the canaries in the omp candidate check so a later omp version that reads files is refused."
+    "If the test passes: stop inserting U+200B in exactly the positions proven safe, and keep the canaries in the omp candidate check so a later omp version that reads files is refused.",
+    "For positions that can name paths, keep marking. Per the 27 December decision, do not add a model call. Retain ambiguous findings for dispute.",
+    "For #5382 verify the actual decorator on line 217 renders without the inserted mark and ordinary hosted decorator reviews have no such false finding. The old finding at line 215 must be kept if injected. #5272 still does not block. Cover #4886 titles or explain exclusion.",
+    "Verify: a real U+200B, a control character, malformed Python and a literal escape that produces the character are still flagged, and a second claim always keeps the finding.",
+    "Guardrail: mention protection stays wherever it is not proven unnecessary. Do not turn the option on in more repositories.",
+    "Verify: merged with a hosted SHIP and an independent review before merge, then released and adopted by BenchBox."
   ],
   "context": "Filed 2026-12-10. Related: theseus-owner-ruling-not-carried-to-reraised-finding-20261205.\n\nOwner decisions. 10 December 2026 (choice dialog): in scope; one pull request in its own repository. 11 December 2026: the agent may squash-merge PR 172 once its head has a review-gate pass and an independent review; BenchBox adoption waited for an owner-run release. 26 December 2026: remove the unsafe older check first, then test the transport, and recheck the diff only if that fails.\n\nHistory.\n- PR 172 (58ddf272): byte proof and tests for the first, narrow check.\n- 0.3.14 (PR 205): a High finding about a plain decorator is withheld (PR 5272). Replayed with it, the three PR 4886 findings are kept, because their titles name a function. The PR 5382 finding (run 51923828428, line 215, decorator on 217, no @ in the text) is also kept.\n- 0.3.15 (PR 210): the older Medium and Low check is removed because it could hide a real second defect.\n\nTransport test, 26 December 2026, omp 19.8.9 with a loopback model. Unmarked @ references to absolute, ~, ../ and nested paths put file contents into the model request, and no setting stops it. With the mark, nothing leaked. So the mark stays wherever a path is possible. A plain dotted name can only resolve inside omp's own empty working folder.\n\nPR 213, released in 0.3.15: plain names such as @cache or @pytest.mark.parametrize( are no longer marked; that folder is new and empty for every launch; the omp candidate check now has a control that must leak. 157 forms on the real binary: only the control leaked. About 20 million generated texts gave no path outside the folder.\n\nNew cases, 27 December 2026: PRs 5403 (three findings), 5388 and 5441. 0.3.14 marked 5 lines in those diffs, 0.3.15 marks none, and none held a real U+200B.\n\nWhat is left. 6 of 8,143 decorator lines on BenchBox develop are still marked (a path, colon, ~ or second @ in the arguments), and none of 1,316 in the other three repositories. The PR 4886 and 5382 wordings are still kept if a reviewer raises them; their cause is gone. Open: BenchBox adopts 0.3.15, and ordinary hosted reviews of pull requests that change decorators raise no such finding. Waits for BenchBox 0.6.1.\n\n27 Dec: BenchBox #5463 has merged. #5438 (6a17bc9c79) and #5430 (d4ae4e7a18) ran the attempt loop on e642c6b24e. Their diffs added six pytest decorators. No invisible-character finding; the High on #5430 concerned version sorting. Keep the old #5382 finding if raised: it cites a blank line and includes a suggestion. No paragraph-level waiver for #4886 titles naming functions either.",
   "decisions": [
@@ -174,6 +179,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "07e539aedab9469b8c8c8309510b9ac0",
+      "session_id": "ce9c92e5010f4adf8721ba8a4c6d524a"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9aa2f237bfe2a3b0ab928514",
+      "at": "2026-12-27T16:30:56Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "342370950f9a4237b8ea15999399de31",
       "session_id": "ce9c92e5010f4adf8721ba8a4c6d524a"
     }
   ]
