@@ -416,6 +416,23 @@ def _latest_state(repo: str, pr: int, names: Sequence[str], workflow_paths: Coll
     return None
 
 
+def _reviewer_job(repo: str, run_id: int) -> dict[str, Any]:
+    listing = get_json(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")
+    jobs = listing.get("jobs")
+    if not isinstance(jobs, list) or listing.get("total_count") != len(jobs):
+        raise GitHubError(f"run {run_id} has no complete reviewer job evidence")
+    reviewers = [job for job in jobs if str(job.get("name", "")).split(" / ")[-1] == "review"]
+    if len(reviewers) != 1:
+        raise GitHubError(f"run {run_id} does not identify one reviewer job")
+    if reviewers[0].get("status") != "completed":
+        raise GitHubError(f"run {run_id} has an unsettled reviewer job")
+    return reviewers[0]
+
+
+def run_reviewer_ran(repo: str, run_id: int) -> bool:
+    return _reviewer_job(repo, run_id).get("conclusion") != "skipped"
+
+
 def run_review_started(repo: str, run_id: int, pr: int, base: str) -> bool:
     run = get_json(f"repos/{repo}/actions/runs/{run_id}")
     pulls = head_pulls(repo, run) if run.get("event") == "pull_request_target" else None
@@ -425,16 +442,7 @@ def run_review_started(repo: str, run_id: int, pr: int, base: str) -> bool:
     names = {state_artifact_name(pr), attempt_state_artifact_name(pr), "review-verdict-attempt-1"}
     if any(item.get("name") in names for item in artifacts.get("artifacts", [])):
         return True
-    listing = get_json(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")
-    jobs = listing.get("jobs")
-    if not isinstance(jobs, list) or listing.get("total_count") != len(jobs):
-        raise GitHubError(f"run {run_id} has no complete reviewer job evidence")
-    reviewers = [job for job in jobs if str(job.get("name", "")).split(" / ")[-1] == "review"]
-    if len(reviewers) != 1:
-        raise GitHubError(f"run {run_id} does not identify one reviewer job")
-    job = reviewers[0]
-    if job.get("status") != "completed":
-        raise GitHubError(f"run {run_id} has an unsettled reviewer job")
+    job = _reviewer_job(repo, run_id)
     if job.get("conclusion") == "skipped":
         return False
     expected = {"Run the attempt loop", *(f"Resume the attempt loop after attempt {n}" for n in range(1, 5))}

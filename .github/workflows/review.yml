@@ -694,6 +694,12 @@ jobs:
           JOB_TOKEN: ${{ github.token }}
         run: theseus drive --policy "$POLICY_PATH" dispatch
 
+      - name: Stop for a policy change
+        if: always() && steps.publish.outputs.fail_for_retry == 'true'
+        run: |
+          echo "::error::the review policy changed while this review was queued, so nothing was reviewed"
+          exit 1
+
       - name: Fail the run when the gate was not posted from it
         if: always() && steps.publish.outputs.gate_failed == 'true'
         run: |
