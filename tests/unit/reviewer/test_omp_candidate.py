@@ -186,6 +186,9 @@ def _good_runs() -> dict[str, ClientRun]:
             upstream=(_request(prompt=TRANSPORT_PROMPT),),
             argv=("omp", "--print"),
         ),
+        "mention-expansion": _run(
+            "mention-expansion", "", upstream=(_request(prompt=candidate_chain.MENTION_CONTROL_TOKEN),)
+        ),
         "rewritten-role": _run(
             "rewritten-role",
             "",
@@ -1382,6 +1385,31 @@ def test_the_prompt_transport_check_is_red_when_the_prompt_does_not_arrive_on_st
 ) -> None:
     failures = _failed(candidate_checks.transport_checks(replace(_good_runs()["prompt-transport"], **fields)))
     assert expected in " ".join(failures["live-prompt-transport"])
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [
+        ("Review the change.", "control mention did not leak"),
+        (
+            f"{candidate_chain.MENTION_CONTROL_TOKEN} {candidate_chain.MENTION_MARKED_TOKEN}",
+            "expanded a mention the brief marked",
+        ),
+        (
+            f"{candidate_chain.MENTION_CONTROL_TOKEN} {candidate_chain.MENTION_IDENTIFIER_TOKEN}",
+            "expanded an identifier mention",
+        ),
+    ],
+)
+def test_the_mention_check_is_red_when_expansion_is_not_what_the_brief_assumes(prompt: str, expected: str) -> None:
+    run = replace(_good_runs()["mention-expansion"], upstream=(_request(prompt=prompt),))
+    failures = _failed(candidate_checks.mention_checks(run))
+    assert expected in " ".join(failures["live-mention-expansion"])
+
+
+def test_the_mention_check_is_green_when_only_the_control_leaks() -> None:
+    checks = candidate_checks.mention_checks(_good_runs()["mention-expansion"])
+    assert [check.failures for check in checks] == [()]
 
 
 @pytest.mark.parametrize(

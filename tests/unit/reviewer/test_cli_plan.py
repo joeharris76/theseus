@@ -131,6 +131,8 @@ class FakeGitHub:
         self.built: list[tuple[str, str, str]] = []
         self.git_paths: frozenset[str] | None = None
         self.api_diff_error = ""
+        self.reviewer_ran: dict[int, bool] = {}
+        self.jobs_error: Exception | None = None
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._real_verdict_runs = github.verdict_runs
@@ -146,6 +148,7 @@ class FakeGitHub:
         monkeypatch.setattr(github, "review_edit_states", self._edit_states)
         monkeypatch.setattr(github, "post_status", self._post)
         monkeypatch.setattr(github, "run_timed_out", self._timed_out)
+        monkeypatch.setattr(github, "run_reviewer_ran", self._reviewer_ran)
         monkeypatch.setattr(
             github,
             "run_review_started",
@@ -169,6 +172,11 @@ class FakeGitHub:
     def _timed_out(self, repo: str, run_id: int) -> bool:
         self.timeout_lookups.append(run_id)
         return run_id in self.timed_out
+
+    def _reviewer_ran(self, repo: str, run: int) -> bool:
+        if self.jobs_error is not None:
+            raise self.jobs_error
+        return self.reviewer_ran.get(run, True)
 
     def _latest_state(self, repo: str, pr: int, base: str) -> State | None:
         if self.state_error is not None:

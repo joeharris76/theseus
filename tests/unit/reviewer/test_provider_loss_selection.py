@@ -10,12 +10,13 @@ from typing import Any
 import pytest
 
 from theseus_reviewer import attempts as attempt_files
-from theseus_reviewer import cli, providers, report, retry, status_text, unavailable
+from theseus_reviewer import cli, local, providers, report, retry, status_text, unavailable
 from theseus_reviewer._vendor import yaml
 from theseus_reviewer.absence import AUTH, ERROR, Absence, classify
 from theseus_reviewer.classify import SIZE_BUCKETS, fallback_classification
 from theseus_reviewer.jev import JevError
 from theseus_reviewer.policy import PolicyError, RetryRules, parse_policy
+from theseus_reviewer.recovery import JEV, RETRY, Recovery
 from theseus_reviewer.selection import (
     ABSENT,
     PENDING,
@@ -25,6 +26,7 @@ from theseus_reviewer.selection import (
     SelectionInput,
     next_step,
     pool_resets,
+    retry_gap,
 )
 
 from .conftest import POLICY_PATH
@@ -881,3 +883,150 @@ def test_a_reviewer_on_a_concrete_model_spent_in_another_pool_is_skipped_not_sub
     assert unavailable.causes(exhausted, [], {}) == (unavailable.QUOTA,)
     held = next_step(replace(selection, pool_blocked_until={}), [])
     assert held.reviewer is not None and held.resolution is not None and held.resolution.target == FABLE[0]
+
+
+SCOPED_OPUS = "anthropic/claude-opus-5-5"
+SCOPED_SONNET = "anthropic/claude-sonnet-5-5"
+
+
+def _two_model_input(*names: str, **overrides: Any) -> SelectionInput:
+    models = {"large": SCOPED_OPUS, "medium": SCOPED_SONNET}
+    return _input(
+        **{
+            "chain": [_reviewer(name, pool="claude", model=f"@{name}") for name in names],
+            "candidates": {name: [models[name]] for name in names},
+            "served": _served(SCOPED_OPUS, SCOPED_SONNET),
+            "capacities": dict.fromkeys(names, 872_000),
+            "pool_providers": {"claude": "anthropic"},
+            **overrides,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(("large", 5), ("medium", 50)), (("medium", 50), ("large", 5))],
+)
+def test_each_model_in_a_pool_block_becomes_available_at_its_own_time(
+    first: tuple[str, int], second: tuple[str, int]
+) -> None:
+    blocks: dict[str, PoolBlock] = {}
+    for name, minutes in (first, second):
+        attempt = Attempt(1, name, ABSENT, "quota", reset_at=NOW + timedelta(minutes=minutes), provider="anthropic")
+        blocks = pool_resets(_two_model_input("large", "medium", pool_blocked_until=blocks), [attempt])
+    block = blocks["claude"]
+    assert block.expiry(SCOPED_OPUS) == NOW + timedelta(minutes=5)
+    assert block.expiry(SCOPED_SONNET) == NOW + timedelta(minutes=50)
+    assert PoolBlock.from_json(block.to_json()) == block
+
+    def chosen(name: str, minutes: int) -> str:
+        at = NOW + timedelta(minutes=minutes)
+        return next_step(_two_model_input(name, pool_blocked_until=blocks, now=at), []).kind
+
+    assert (chosen("large", 1), chosen("medium", 1)) == (PENDING, PENDING)
+    assert (chosen("large", 6), chosen("medium", 6)) == (REVIEW, PENDING)
+    assert chosen("medium", 51) == REVIEW
+    blocked = next_step(_two_model_input("large", pool_blocked_until=blocks), [])
+    assert f"pool blocked until {(NOW + timedelta(minutes=5)).isoformat()}" in blocked.reasons[0]
+
+
+def test_a_shorter_quota_does_not_shorten_the_block_on_the_same_model() -> None:
+    held = PoolBlock(NOW + timedelta(minutes=50), "anthropic", NOW, True, (SCOPED_OPUS,))
+    again = Attempt(1, "large", ABSENT, "quota", reset_at=NOW + timedelta(minutes=5), provider="anthropic")
+    block = pool_resets(_two_model_input("large", pool_blocked_until={"claude": held}), [again])["claude"]
+    assert block.expiry(SCOPED_OPUS) == NOW + timedelta(minutes=50)
+
+
+def test_an_old_block_past_the_hour_cap_does_not_outlast_a_newer_one() -> None:
+    recorded = NOW - timedelta(minutes=50)
+    held = PoolBlock(NOW + timedelta(hours=5), "anthropic", recorded, True, (SCOPED_OPUS,))
+    fresh = Attempt(1, "medium", ABSENT, "quota", reset_at=NOW + timedelta(minutes=30), provider="anthropic")
+    block = pool_resets(_two_model_input("medium", pool_blocked_until={"claude": held}), [fresh])["claude"]
+    assert block.expiry(SCOPED_OPUS) == NOW + timedelta(minutes=10)
+    assert block.expiry(SCOPED_SONNET) == NOW + timedelta(minutes=30)
+
+
+def test_a_later_quota_does_not_revive_a_model_whose_block_already_ended() -> None:
+    held = PoolBlock(
+        NOW + timedelta(minutes=30),
+        "anthropic",
+        NOW - timedelta(minutes=10),
+        True,
+        (SCOPED_OPUS, SCOPED_SONNET),
+        ((SCOPED_OPUS, NOW - timedelta(minutes=1)),),
+    )
+    selection = _two_model_input("large", "medium", pool_blocked_until={"claude": held})
+    block = pool_resets(selection, [Attempt(1, "medium", ABSENT, "quota", provider="anthropic")])["claude"]
+    assert block.models == (SCOPED_SONNET,)
+
+
+@pytest.mark.parametrize("reader", ["hosted", "local"])
+def test_pool_blocks_load_from_the_old_format_and_round_trip_in_the_new_one(reader: str, tmp_path: Path) -> None:
+    until = NOW + timedelta(minutes=50)
+    stored = {
+        "until": until.isoformat(),
+        "provider": "anthropic",
+        "recorded_at": NOW.isoformat(),
+        "primary": True,
+        "models": [SCOPED_OPUS, SCOPED_SONNET],
+    }
+    scoped = PoolBlock(
+        until,
+        "anthropic",
+        NOW,
+        True,
+        (SCOPED_OPUS, SCOPED_SONNET),
+        ((SCOPED_OPUS, NOW + timedelta(minutes=5)),),
+    )
+
+    def load(value: dict[str, Any]) -> PoolBlock:
+        if reader == "local":
+            local._store_pool_blocks(tmp_path / "blocks.json", {"claude": value})
+            return local._load_pool_blocks(tmp_path / "blocks.json")["claude"]
+        data = {"pr": 7, "head_sha": "a" * 40, "outcome": "pending", "updated_at": NOW.isoformat()}
+        return retry.State.from_json({**data, "pool_blocked_until": {"claude": value}}).pool_blocked_until["claude"]
+
+    old = load(stored)
+    assert (old.expiry(SCOPED_OPUS), old.expiry(SCOPED_SONNET)) == (until, until)
+    assert load(scoped.to_json()) == scoped
+
+
+def test_a_provider_switch_keeps_the_files_and_spans_the_earlier_attempt_did_not_read() -> None:
+    unseen = (("a.py", "diff.patch", 1, 9),)
+    history = [
+        Attempt(1, "large", ABSENT, "incomplete", unread=("a.py",), unseen=unseen),
+        Attempt(2, "large", ABSENT, "quota", provider="anthropic", target=OPUS[0]),
+    ]
+    assert retry_gap(history, "large", 3) == (("a.py",), unseen)
+
+
+def test_a_provider_switch_between_two_invalid_answers_leaves_two_counted_attempts() -> None:
+    retried = Recovery(RETRY, JEV, "formatting", 0.9, 0.9)
+    invalid = Attempt(1, "large", ABSENT, "invalid", recovery=retried)
+    switched = Attempt(2, "large", ABSENT, "quota", provider="anthropic", target=OPUS[0])
+    selection = _input()
+    step = next_step(selection, [invalid, switched])
+    assert step.reviewer is not None and step.reviewer.name == "large"
+    step = next_step(selection, [invalid, switched, replace(invalid, slot=3)])
+    assert step.reviewer is not None and step.reviewer.name == "huge"
+
+
+def test_exhausting_every_candidate_stops_selection_within_the_attempt_limit() -> None:
+    selection = _input(served=_served(*(providers.strip_effort(item) for item in OPUS)))
+    attempts: list[Attempt] = []
+    while (step := next_step(selection, attempts)).kind == REVIEW:
+        assert step.reviewer is not None and step.resolution is not None
+        target = step.resolution.target
+        attempts.append(
+            Attempt(
+                len(attempts) + 1,
+                step.reviewer.name,
+                ABSENT,
+                "quota",
+                provider=providers.provider_of(target),
+                target=target,
+            )
+        )
+        assert len(attempts) <= selection.max_attempts
+    assert step.kind == PENDING
+    assert attempts

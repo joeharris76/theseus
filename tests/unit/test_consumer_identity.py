@@ -160,7 +160,7 @@ def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkey
 
 def test_bump_evidence_comes_only_from_the_consumers_attesters():
     line = (
-        f"Omp candidate check: contract=2 version=1.2.3 platform=darwin-arm64 "
+        f"Omp candidate check: contract=3 version=1.2.3 platform=darwin-arm64 "
         f"sha256={'1' * 64} pin={'2' * 64} overlay={'3' * 64} head={HEAD} result=releasable"
     )
     stamp = "2026-11-01T11:00:00Z"

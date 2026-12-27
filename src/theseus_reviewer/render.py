@@ -40,10 +40,15 @@ SLOT_MAX_BYTES = {
 _SHA = re.compile(r"[0-9a-f]{40}")
 _SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?")
-_MENTION_AT = re.compile(r"@(?=[^@ \t\r\n\f\v])")
+_MENTION_AT = re.compile(
+    r"@(?=[^@ \t\r\n\f\v])"
+    r"(?![A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*"
+    r"(?:[(),\[\]{}`\"'][A-Za-z0-9_.,()\[\]{}<>=!?;*+\-`\"']*)?"
+    r"(?=[ \t\r\n]|\Z))"
+)
 
 
-def _neutralize_mentions(text: str) -> str:
+def neutralize_mentions(text: str) -> str:
     return _MENTION_AT.sub("\u200b@", text)
 
 
@@ -159,7 +164,7 @@ def render_file_priority(rows: Sequence[tuple[str, int, str]]) -> str:
     for path, score, impact in rows:
         if not isinstance(score, int) or not 1 <= score <= 5:
             raise ValueError(f"file priority score out of range 1-5: {path!r}={score!r}")
-        line = _neutralize_mentions(f"{path} | {score} | {impact}")
+        line = neutralize_mentions(f"{path} | {score} | {impact}")
         size += len(line.encode("utf-8")) + 1
         if size > SLOT_MAX_BYTES["file_priority"]:
             break
@@ -558,8 +563,8 @@ def assemble_values(
         "max_defects": max_defects,
         "prior_rule": prior_rule,
         "retry_note": retry_note,
-        "reviewer_guidance": reviewer_guidance or "none",
-        "change_data": _neutralize_mentions(change_data),
+        "reviewer_guidance": neutralize_mentions(reviewer_guidance or "none"),
+        "change_data": neutralize_mentions(change_data),
         "response_template": response_template(prior_ids),
     }
 

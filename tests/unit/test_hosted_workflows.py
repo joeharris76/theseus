@@ -959,3 +959,12 @@ def test_a_sweep_dispatch_runs_the_sweep_and_health_jobs_and_never_a_review() ->
     }
     assert inputs["pr"]["required"] is False and "repository_dispatch" not in caller["on"]
     assert "(github.event_name == 'workflow_dispatch' && inputs.sweep)) && 'sweep'" in caller["concurrency"]["group"]
+
+
+def test_a_policy_change_hold_fails_the_run_only_after_everything_is_posted() -> None:
+    review = load(WORKFLOWS / "review.yml")
+    names = [step.get("name") for step in review["jobs"]["review"]["steps"]]
+    failing = step_named(review, "review", "Stop for a policy change")
+    assert failing["if"] == "always() && steps.publish.outputs.fail_for_retry == 'true'"
+    assert names.index("Post the result") < names.index("Dispatch the gate for the reviewed head")
+    assert names.index("Dispatch the gate for the reviewed head") < names.index("Stop for a policy change")

@@ -5,6 +5,7 @@ import json
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -14,6 +15,8 @@ from theseus_reviewer import (
     attempts,
     capacity,
     cli,
+    driver,
+    local,
     omp_pin,
     protocol,
     report,
@@ -1392,3 +1395,81 @@ def test_a_reviewer_skipped_for_unknown_capacity_is_retried_by_the_sweep(
     )
     assert not retry.due_for_retry(state, HEAD, NOW + timedelta(minutes=1), policy.retry)
     assert retry.due_for_retry(state, HEAD, NOW + timedelta(hours=2), policy.retry)
+
+
+PRIMARY = "anthropic/claude-opus-5-5"
+BACKUP = "openai-codex/gpt-6.1-sol"
+
+
+def _blocked_during_review(policy: Policy, tmp_path: Path, target: str) -> tuple[dict, datetime]:
+    created = datetime.now(UTC) - timedelta(minutes=30)
+    plan = _plan(policy, ("small",))
+    reviewer = plan["chain"][0]["name"]
+    pool = plan["chain"][0]["pool"]
+    block = selection.PoolBlock(created + timedelta(minutes=5), "anthropic", created, True, (PRIMARY,))
+    plan |= {
+        "created_at": created.isoformat(),
+        "candidates": {reviewer: [PRIMARY, BACKUP]},
+        "served": {"models": [PRIMARY, BACKUP]},
+        "pool_blocked_until": {pool: block.to_json()},
+    }
+    (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    (tmp_path / "diff.patch").write_text(DIFF, encoding="utf-8")
+    (tmp_path / "classification.json").write_text(json.dumps(_classification("small").to_json()), encoding="utf-8")
+    resolved = {"target": target, "nominal": PRIMARY, "answered_by": target}
+    _write(tmp_path / "attempts", 1, reviewer, verdict=_v("ok"), resolved=resolved)
+    return plan, created
+
+
+def _finalize_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
+    return _run_cli(
+        monkeypatch,
+        tmp_path,
+        "finalize",
+        "--plan",
+        str(tmp_path / "plan.json"),
+        "--attempts-dir",
+        str(tmp_path / "attempts"),
+        "--out-dir",
+        str(tmp_path / "o"),
+        "--classification",
+        str(tmp_path / "classification.json"),
+    )
+
+
+@pytest.mark.parametrize(("target", "state"), [(BACKUP, "success"), (PRIMARY, "pending")])
+def test_a_block_that_ends_during_the_review_replays_at_the_plan_time(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, state: str
+) -> None:
+    _blocked_during_review(policy, tmp_path, target)
+    assert _finalize_cli(monkeypatch, tmp_path)["state"] == state
+
+
+def test_the_local_decision_accepts_a_backup_review_that_outlived_the_block(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan, _ = _blocked_during_review(policy, tmp_path, BACKUP)
+    monkeypatch.setenv("GITHUB_RUN_ID", RUN_ID)
+    layout = SimpleNamespace(
+        plan=tmp_path,
+        attempts=tmp_path / "attempts",
+        classification=tmp_path / "classification.json",
+        workspace=None,
+    )
+    run = SimpleNamespace(run_id=RUN_ID, layout=layout, reporter=SimpleNamespace(say=lambda _: None))
+    assert local._decided(run, plan, None).blocked is False
+
+
+def test_a_quota_found_at_finalize_is_recorded_at_the_real_time(
+    policy: Policy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan, created = _blocked_during_review(policy, tmp_path, BACKUP)
+    reviewer = plan["chain"][0]["name"]
+    missing = Absence("quota", "429", provider="openai-codex")
+    resolved = {"target": BACKUP, "nominal": PRIMARY}
+    _write(tmp_path / "attempts", 1, reviewer, missing=missing, resolved=resolved)
+    _finalize_cli(monkeypatch, tmp_path)
+    stored = json.loads((tmp_path / "o" / driver.STATE_FILE).read_text(encoding="utf-8"))
+    [block] = stored["pool_blocked_until"].values()
+    assert datetime.fromisoformat(block["recorded_at"]) >= created + timedelta(minutes=30)
+    assert block["models"] == [BACKUP]

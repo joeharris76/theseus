@@ -46,6 +46,10 @@ class PoolBlock:
     recorded_at: datetime
     primary: bool = False
     models: tuple[str, ...] = ()
+    expiries: tuple[tuple[str, datetime], ...] = ()
+
+    def expiry(self, model: str) -> datetime:
+        return dict(self.expiries).get(model, effective_until(self))
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -57,6 +61,8 @@ class PoolBlock:
             data["primary"] = True
         if self.models:
             data["models"] = list(self.models)
+        if self.expiries:
+            data["expiries"] = {model: until.isoformat() for model, until in self.expiries}
         return data
 
     @classmethod
@@ -67,6 +73,11 @@ class PoolBlock:
             datetime.fromisoformat(data["recorded_at"]),
             bool(data.get("primary")),
             tuple(str(item) for item in data.get("models") or ()),
+            tuple(
+                sorted(
+                    (str(model), datetime.fromisoformat(until)) for model, until in (data.get("expiries") or {}).items()
+                )
+            ),
         )
 
 
@@ -178,22 +189,18 @@ def _may_retry(history: Sequence[Attempt]) -> bool:
     return last.absence in RETRYABLE_ABSENCES
 
 
-def retry_unread(attempts: Sequence[Attempt], reviewer: str, slot: int) -> tuple[str, ...]:
+def retry_gap(
+    attempts: Sequence[Attempt], reviewer: str, slot: int
+) -> tuple[tuple[str, ...], tuple[tuple[str, str, int, int], ...]]:
     history = sorted(
         (item for item in attempts if item.reviewer == reviewer and item.slot < slot), key=lambda a: a.slot
     )
     if not history or not _may_retry(history):
-        return ()
-    return history[-1].unread if history[-1].absence == INCOMPLETE else ()
-
-
-def retry_unseen(attempts: Sequence[Attempt], reviewer: str, slot: int) -> tuple[tuple[str, str, int, int], ...]:
-    history = sorted(
-        (item for item in attempts if item.reviewer == reviewer and item.slot < slot), key=lambda a: a.slot
-    )
-    if not history or not _may_retry(history):
-        return ()
-    return history[-1].unseen if history[-1].absence == INCOMPLETE else ()
+        return (), ()
+    reviewed = next((item for item in reversed(history) if not _substituted_away(item)), None)
+    if reviewed is None or reviewed.absence != INCOMPLETE:
+        return (), ()
+    return reviewed.unread, reviewed.unseen
 
 
 def _quota_models(selection: SelectionInput, attempt: Attempt) -> frozenset[str]:
@@ -209,8 +216,7 @@ def _quota_models(selection: SelectionInput, attempt: Attempt) -> frozenset[str]
 def _spent_models(selection: SelectionInput, quota_attempts: Sequence[Attempt]) -> frozenset[str]:
     spent = {model for attempt in quota_attempts for model in _quota_models(selection, attempt)}
     for block in selection.pool_blocked_until.values():
-        if effective_until(block) > selection.now:
-            spent.update(block.models)
+        spent.update(model for model in block.models if block.expiry(model) > selection.now)
     return frozenset(spent)
 
 
@@ -254,13 +260,12 @@ def _skip_reason(
             None,
         )
     block = selection.pool_blocked_until.get(reviewer.pool)
-    if (
-        block is not None
-        and effective_until(block) > selection.now
-        and (_pool_wide(reviewer, selection, unscoped_pools, block) or _all_spent(options, spent))
-    ):
+    pool_wide = _pool_wide(reviewer, selection, unscoped_pools, block)
+    if block is not None and effective_until(block) > selection.now and (pool_wide or _all_spent(options, spent)):
+        models = () if pool_wide else {providers.strip_effort(item) for item in options} & set(block.models)
+        until = min((block.expiry(model) for model in models), default=effective_until(block))
         return (
-            f"skipped: {reviewer.pool} pool blocked until {effective_until(block).isoformat()}, "
+            f"skipped: {reviewer.pool} pool blocked until {until.isoformat()}, "
             f"{_source(block.provider)} returned a quota error at {block.recorded_at.isoformat()}",
             None,
         )
@@ -363,7 +368,16 @@ def pool_resets(selection: SelectionInput, attempts: Sequence[Attempt]) -> dict[
                 continue
             if kept.primary and not primary:
                 continue
-            merged = tuple(sorted({*kept.models, *models})) if kept.models and models else ()
-            winner = block if block.until >= kept.until else kept
-            resets[pool] = replace(winner, models=merged)
+            expiries: dict[str, datetime] = {}
+            if kept.models and models:
+                expiries = {model: kept.expiry(model) for model in kept.models if kept.expiry(model) > selection.now}
+                for model in models:
+                    expiries[model] = max(block.until, expiries.get(model, block.until))
+            winner = block if block.until >= effective_until(kept) else kept
+            latest = effective_until(winner)
+            resets[pool] = replace(
+                winner,
+                models=tuple(sorted(expiries)),
+                expiries=tuple(sorted((model, until) for model, until in expiries.items() if until < latest)),
+            )
     return resets

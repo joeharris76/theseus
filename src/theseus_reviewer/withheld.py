@@ -7,21 +7,15 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, display_path, mentions_of, sanitize
+from .verdict import MAX_SUMMARY, SHIP, SHIP_WITH_FIXES, Finding, Verdict, display_path, sanitize
 
 MAX_RECORD_BYTES = 262144
-MAX_SCANNED_BYTES = 4 * 1024 * 1024
 MAX_PARSED_BYTES = 256 * 1024
 MIN_QUOTE = 40
 SETTLEABLE = ("Medium", "Low")
 MIN_SHARED_WORDS = 3
 NOTE_BUDGET = 3000
 MAX_NOTE = 240
-INVISIBLE_CLAIM = re.compile(
-    r"(?:invalid|unexpected|stray)\s+(?:invisible|hidden|zero[- ]?width|non[- ]?printing|unprintable)\s+"
-    r"(?:unicode\s+)?(?:characters?|chars?|code ?points?)\b",
-    re.IGNORECASE,
-)
 _MARK = (
     r"(?:(?:an?|the|added|invisible|stray|hidden|literal) )*(?:U\+200B|zero[- ]width (?:space|character))"
     r"(?: (?:zero[- ]width (?:space|character)|character|\((?:U\+200B|zero[- ]width space)\)))?"
@@ -45,18 +39,6 @@ MARK_SENTENCES = tuple(
 )
 _LABEL = re.compile(r"(?:Problem|Impact|Fix): ")
 _REJECTED_SOURCE = re.compile(r"rejects|cannot", re.I)
-WHITESPACE_CLAIM = re.compile(r"\b(?:spaces?|tabs?|whitespace|trailing|leading|blank|newlines?|line endings?)\b", re.I)
-ENCODABLE = re.compile(
-    rb"\\|&#|%c|:c\}|\b\d{3,}\b|&[A-Za-z][A-Za-z0-9]*;|%[0-9A-Fa-f]{2}|\bU&'|\bX'|"
-    rb"\b(?:N?CHAR|CHR|UNICHR|UNISTR|fromCharCode|fromCodePoint|CODE_POINTS_TO_STRING|unhex|decode|lookup|fromhex|unichr|bytes|bytearray|struct|codecs|encode|from_bytes|ord|char\w*|normalize|format|rune)\b|\b0x[0-9A-Fa-f]{2}",
-    re.IGNORECASE,
-)
-MENTION_MARK = re.compile(rb"@[^@\s]")
-PRESENCE = re.compile(
-    r"\b(?:invalid|contains?|containing|has|have|found|unexpected|stray|embedded|present|includes?)\b", re.I
-)
-HANDLING = re.compile(r"strip|reject|handl|validat|sanitiz|filter|normaliz|remov|detect|escap|check|scrub|allow", re.I)
-ESCAPE_NAMED = re.compile(r"\\[ux][0-9a-fA-F]|U\+[0-9a-fA-F]{2,}|&#x?[0-9a-fA-F]+;|\bescape")
 _WHITESPACE = re.compile(r"\s+")
 _SIGNIFICANT = re.compile(r"[a-z0-9_]{4,}")
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
@@ -129,10 +111,6 @@ def _head_text(workspace: Path, path: str) -> str | None:
         return None
 
 
-def _names_a_mention(cited: list[bytes], mentions: frozenset[str]) -> bool:
-    return any(token in mentions for line in cited for token in mentions_of(line.decode("ascii")))
-
-
 def _printable_ascii_bytes(workspace: Path, finding: Finding) -> bytes | None:
     if not _PRINTABLE_ASCII.issuperset(finding.file.encode("utf-8")):
         return None
@@ -144,22 +122,11 @@ def _printable_ascii_bytes(workspace: Path, finding: Finding) -> bytes | None:
         or not target.is_relative_to(root)
         or not _PRINTABLE_ASCII.issuperset(str(target.relative_to(root)).encode("utf-8"))
         or not target.is_file()
-        or target.stat().st_size > MAX_SCANNED_BYTES
+        or target.stat().st_size > MAX_PARSED_BYTES
     ):
         return None
     data = target.read_bytes()
     return data if _PRINTABLE_ASCII.issuperset(data) else None
-
-
-def _cites_only_mentions(data: bytes, finding: Finding) -> bool:
-    lines = data.split(b"\n")
-    cited = lines[finding.line - 1 : finding.end_line or finding.line]
-    return (
-        ENCODABLE.search(data) is None
-        and (finding.end_line or finding.line) <= len(lines)
-        and all(MENTION_MARK.search(line) for line in cited)
-        and _names_a_mention(cited, finding.mentions)
-    )
 
 
 def _recorded_decision(workspace: Path, records: Mapping[str, str]) -> Reason:
@@ -183,26 +150,6 @@ def _recorded_decision(workspace: Path, records: Mapping[str, str]) -> Reason:
         headings = " > ".join(line.strip() for line in quote.splitlines() if line.lstrip().startswith("#"))
         where = f' under "{headings[:80]}"' if headings else ""
         return f"it argues against an owner decision recorded in {display_path(path)[:80]}{where} on the base branch"
-
-    return reason
-
-
-def _absent_invisible_character(workspace: Path) -> Reason:
-    def reason(finding: Finding) -> str | None:
-        text = f"{finding.title} {finding.detail}"
-        if (
-            finding.severity not in SETTLEABLE
-            or INVISIBLE_CLAIM.search(finding.title) is None
-            or PRESENCE.search(text) is None
-            or ESCAPE_NAMED.search(text)
-            or WHITESPACE_CLAIM.search(text)
-            or HANDLING.search(text)
-        ):
-            return None
-        data = _printable_ascii_bytes(workspace, finding)
-        if data is None or not _cites_only_mentions(data, finding):
-            return None
-        return "its cited lines carry an @ that the review brief prefixes with a zero-width space, and the file holds only printable ASCII"
 
     return reason
 
@@ -237,7 +184,7 @@ def _absent_brief_mark(workspace: Path) -> Reason:
     def reason(finding: Finding) -> str | None:
         label = _mark_claim_label(finding) if finding.file.endswith(".py") else None
         data = _printable_ascii_bytes(workspace, finding) if label is not None else None
-        if label is None or data is None or len(data) > MAX_PARSED_BYTES:
+        if label is None or data is None:
             return None
         try:
             with warnings.catch_warnings():
@@ -263,7 +210,7 @@ def withhold(
 ) -> Verdict:
     if verdict.listed > len(verdict.defects):
         return verdict
-    checks = [_absent_invisible_character(workspace), _absent_brief_mark(workspace)] if verify_invisible else []
+    checks = [_absent_brief_mark(workspace)] if verify_invisible else []
     if records:
         checks.append(_recorded_decision(workspace, records))
     kept: list[Finding] = []
