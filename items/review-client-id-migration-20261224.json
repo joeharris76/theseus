@@ -33,6 +33,15 @@
       "op": "update",
       "op_id": "98a510d222b3ca4aa3ab054844025b74",
       "session_id": "9a258af4312941e78ae3931bbd6129c8"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2026-12-27T14:37:15Z",
+      "client": "omp-coding-agent",
+      "generation": "b5dd67a55c884a16a9b031f5d2f6854d",
+      "op": "take",
+      "op_id": "f942edfb9cb3dbfaee9a7e87bbe4e58f",
+      "session_id": "bb7d081be5184bd6abef15d70d618c02"
     }
   ]
 }
