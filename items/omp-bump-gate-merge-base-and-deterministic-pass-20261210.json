@@ -8,7 +8,7 @@
     "Verify: each policy is parsed once per evaluation, and docs/consumer-policy.md says what the sweep really catches.",
     "Guardrail: keep contract=2 evidence tied to the exact head. No pass without a hosted review."
   ],
-  "context": "Owner decisions (2026-12-10): A1=local Mac execution (no GitHub macOS runners), decoupled from head_sha; A2=clear strictly pin-only PRs deterministically in review-gate without an LLM review round; A5=diagnose 19.4.9/19.4.11 first — diagnosis confirmed omp 19.4.9-19.4.11 have a real upstream auth-gateway snapshot-cache staleness bug (cached generation 1 auth-broker-snapshot.enc skips snapshot sync when broker is at generation 2), so 19.4.8 remains the newest safe build and candidate_chain.py must NOT mask this bug.\n\nL2 review refinements: (1) Deterministic LLM-free gate PASS applies ONLY to same-repo PRs (not forks) whose changed files equal [policy_path] strictly (bump PRs that also modify *.jsonl fixtures still pass omp_bump_gate refusals with owner evidence and go through normal review-verdict). (2) URL invariance is consumer-agnostic: https scheme, hostname matching merge-base pin build hosts, single shared parent URL directory across builds, and filename matching merge-base filename per platform (or ending in -<platform> for newly added platforms). (3) Config-bound evidence format uses config=<sha256 of trusted base omp_config UTF-8 bytes> while preserving backwards-compatible acceptance of legacy head=<40-hex> comments.\n\n24 Dec 2026: status corrected. The claim expired on 11 December, so this was shown as active with nobody working on it. Main at 3fcb1279 still reads pull.base.sha and has no deterministic pass without a review verdict, so the work is not delivered. Scope change to weigh first: Theseus now reads its pin from BenchBox (PR 204), so this applies to BenchBox's pin pull requests only. Overlaps omp-pin-gate-live-base-20261222; settle the base-commit rule once for both.",
+  "context": "Owner decisions (2026-12-10): A1=local Mac execution (no GitHub macOS runners), decoupled from head_sha; A2=clear strictly pin-only PRs deterministically in review-gate without an LLM review round; A5=diagnose 19.4.9/19.4.11 first — diagnosis confirmed omp 19.4.9-19.4.11 have a real upstream auth-gateway snapshot-cache staleness bug (cached generation 1 auth-broker-snapshot.enc skips snapshot sync when broker is at generation 2), so 19.4.8 remains the newest safe build and candidate_chain.py must NOT mask this bug.\n\nL2 review refinements: (1) Deterministic LLM-free gate PASS applies ONLY to same-repo PRs (not forks) whose changed files equal [policy_path] strictly (bump PRs that also modify *.jsonl fixtures still pass omp_bump_gate refusals with owner evidence and go through normal review-verdict). (2) URL invariance is consumer-agnostic: https scheme, hostname matching merge-base pin build hosts, single shared parent URL directory across builds, and filename matching merge-base filename per platform (or ending in -<platform> for newly added platforms). (3) Config-bound evidence format uses config=<sha256 of trusted base omp_config UTF-8 bytes> while preserving backwards-compatible acceptance of legacy head=<40-hex> comments.\n\n24 Dec 2026: status corrected. The claim expired on 11 December, so this was shown as active with nobody working on it. Main at 3fcb1279 still reads pull.base.sha and has no deterministic pass without a review verdict, so the work is not delivered. Scope change to weigh first: Theseus now reads its pin from BenchBox (PR 204), so this applies to BenchBox's pin pull requests only. Overlaps omp-pin-gate-live-base-20261222; settle the base-commit rule once for both.\n\n27 Dec 2026: PR 209 merged as 7969452da2 on 27 December at 00:27 UTC with a hosted SHIP and an independent SHIP on 235c0210c7. The first independent pass found that a branch could revert a newer pin; the rule 'update a branch that is behind a pin or source change' closes it. Three older gaps are in omp-pin-gate-older-bypasses-20261226.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:5024bea06baab243276d95e7",
@@ -131,6 +131,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "7172108584a14d9b908eeaf426dd55ad",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-27T00:49:40Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "b7b68d7a34f14e6aa3ebf59829b1e33d",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
