@@ -559,9 +559,9 @@
     },
     "review-client-id-migration-20261224": {
       "claim": {
-        "expires_at": "2026-12-28T14:37:15Z",
-        "generation": "b5dd67a55c884a16a9b031f5d2f6854d",
-        "renewals": 0,
+        "expires_at": "2026-12-28T16:12:28Z",
+        "generation": "4da9e8b30a8c49bf92cf35372484b82a",
+        "renewals": 1,
         "worker": "omp-app-client-id-migration"
       },
       "needs": [],
