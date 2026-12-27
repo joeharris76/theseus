@@ -1,0 +1,21 @@
+{
+  "acceptance": [
+    "Decision gate: exercise the public brief builder with a valid near-limit file containing repeated @/ tokens plus a decision record. Record the input and rendered byte counts. If not reproducible, explain the bound and stop.",
+    "If reproduced, keep the input cap and use the smallest consistent validation or capacity change. Show the supported guidance is represented fully or refused with an actionable message before model execution. Test immediately below and above the effective limit, multibyte guidance and ordinary plain decorators.",
+    "Do not truncate guidance, drop decision records, remove mention protection, raise the overall prompt budget or enable a new consumer. Keep existing canaries and check both local and hosted brief construction."
+  ],
+  "description": "Theseus #213 now protects reviewer guidance against file expansion. guidance.check accepts up to 16,384 bytes. cli.py adds a decision-records line, then render.py adds three bytes per marked @ before enforcing the 32,768-byte slot. A valid extreme trusted file may therefore prevent a review. This is a boundary risk, not a reported production failure.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/213#issuecomment-8107421263"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9aa2f237bfe2a3b0ab928514",
+      "at": "2026-12-27T16:32:28Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "f3e5ed09ca9542ebad9b7f9128883dc1",
+      "session_id": "ce9c92e5010f4adf8721ba8a4c6d524a"
+    }
+  ]
+}
