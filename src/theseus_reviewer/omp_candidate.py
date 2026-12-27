@@ -306,6 +306,16 @@ def _git(*args: str) -> subprocess.CompletedProcess[str] | None:
         return None
 
 
+def _committed(root: Path, path: Path) -> bool:
+    if not path.is_relative_to(root):
+        return False
+    recorded = _git("rev-parse", "--verify", "--quiet", f"HEAD:{path.relative_to(root).as_posix()}")
+    actual = _git("hash-object", "--", str(path))
+    if recorded is None or actual is None:
+        return False
+    return recorded.returncode == 0 == actual.returncode and recorded.stdout == actual.stdout
+
+
 def unattested_inputs(args: argparse.Namespace) -> str | None:
     """Why the checked inputs do not belong to the commit the evidence line would attest, or None."""
     top = _git("rev-parse", "--show-toplevel")
@@ -313,14 +323,23 @@ def unattested_inputs(args: argparse.Namespace) -> str | None:
         return "the working directory is not a git checkout"
     root = Path(top.stdout.strip()).resolve()
     for flag, name in (("--pin", args.pin), ("--omp-config", args.omp_config)):
-        path = Path(name).resolve()
-        listed = _git("ls-files", "--error-unmatch", "--", str(path)) if path.is_relative_to(root) else None
-        if listed is None or listed.returncode != 0:
-            return f"{flag} {name} is not a file tracked in the checkout at {root}"
+        if not _committed(root, Path(name).resolve()):
+            return f"{flag} {name} is not a file committed unchanged in the checkout at {root}"
     consumer = yaml.safe_load(Path(args.pin).read_text(encoding="utf-8")).get("consumer")
     prefix = consumer.get("omp_fixture_prefix") if isinstance(consumer, dict) else None
-    if isinstance(prefix, str) and Path(args.fixtures).resolve() != (root / prefix.rstrip("/")).resolve():
-        return f"--fixtures {args.fixtures} is not the policy's omp_fixture_prefix {prefix} in the checkout"
+    fixtures = Path(args.fixtures).resolve()
+    if isinstance(prefix, str):
+        if fixtures != (root / prefix.rstrip("/")).resolve():
+            return f"--fixtures {args.fixtures} is not the policy's omp_fixture_prefix {prefix} in the checkout"
+    elif not fixtures.is_relative_to(root):
+        return None
+    manifest = fixtures / "manifest.json"
+    if not _committed(root, manifest):
+        return f"fixture {manifest} is not a file committed unchanged in the checkout at {root}"
+    for entry in json.loads(manifest.read_text(encoding="utf-8"))["streams"].values():
+        named = fixtures / entry["file"]
+        if not _committed(root, named.parent.resolve() / named.name):
+            return f"fixture {named} is not a file committed unchanged in the checkout at {root}"
     return None
 
 
