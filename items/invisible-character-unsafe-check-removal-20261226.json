@@ -8,6 +8,15 @@
     "Verify: tests that pinned the old behaviour are replaced by tests of the new one, and the lost behaviour is stated in the pull request and release notes.",
     "Guardrail: do not widen the newer decorator check, and do not turn the option on in more repositories."
   ],
+  "acceptance_met": [
+    "Decision gate: this is a safety release, not the fix for the false findings. Do not close reviewer-false-positive-invisible-character-on-ascii-files-20261210 with it.",
+    "Verify: the @cache finding with a second claim blocks at Medium and at Low, with the second claim in the title and in the detail, including unusual wording. The tests fail on 0e43344.",
+    "Verify: a real U+200B, a control character, malformed Python, a coding declaration that produces the character, and a literal escape that produces it at runtime are all still flagged.",
+    "Verify: a missing, oversized or unsafe source file keeps the finding.",
+    "Verify: the PR 5272 finding still does not block. Replay PR 5382 with its original line number and the PR 4886 titles, and record each result, including any false finding that comes back.",
+    "Verify: tests that pinned the old behaviour are replaced by tests of the new one, and the lost behaviour is stated in the pull request and release notes.",
+    "Guardrail: do not widen the newer decorator check, and do not turn the option on in more repositories."
+  ],
   "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.\n\n27 Dec 2026: PR 210, head c1d5d0c5c5: hosted SHIP and independent SHIP. Replays: PR 5272 does not block; PR 5382 with its original line and the PR 4886 title form are kept. Ships through PR 214.",
   "description": "withheld._absent_invisible_character drops a Medium or Low finding when the file is printable ASCII and the text mentions an invisible character. It cannot tell that the finding also makes another claim. Reproduced on main 0e43344: a finding that also said 'the function returns zero for every price' was dropped and the verdict became SHIP. BenchBox has the option on, so this is live. Remove this check. Known cost: some false invisible-character findings at Medium and Low will need a dispute again until reviewer-false-positive-invisible-character-on-ascii-files-20261210 is solved.",
   "sessions": [
@@ -34,6 +43,14 @@
       "generation": "28777448dafe476fa16e74b8f6c6c475",
       "op": "take",
       "op_id": "d420b2dcdbb740eb90891ac1e7ece251",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-27T02:12:16Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "afcb52ec553e43a59860aa47f43a41d9",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
