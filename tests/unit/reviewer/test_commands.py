@@ -42,6 +42,20 @@ def test_build_passes_explicit_effort_through(policy: Policy, tmp_path: Path) ->
     assert invocation.stdin_path.read_text(encoding="utf-8") == PROMPT
 
 
+def test_build_launches_omp_in_a_new_empty_folder_each_time(policy: Policy, tmp_path: Path) -> None:
+    stale = tmp_path / "omp-cwd"
+    stale.mkdir()
+    (stale / "cache").write_text("planted", encoding="utf-8")
+    reviewer = policy.reviewers["small"]
+    first = build(reviewer, WS, PROMPT, tmp_path, "18.20.0")
+    (first.cwd / "cache").write_text("left by the last run", encoding="utf-8")
+    second = build(reviewer, WS, PROMPT, tmp_path, "18.20.0")
+    assert second.cwd not in (first.cwd, stale)
+    assert second.cwd.parent == tmp_path
+    assert list(second.cwd.iterdir()) == []
+    assert second.argv[second.argv.index("--cwd") + 1] == str(second.cwd)
+
+
 def test_build_rejects_invalid_effort(policy: Policy, tmp_path: Path) -> None:
     reviewer = replace(policy.reviewers["small"], effort="turbo")
     with pytest.raises(ValueError, match="thinking level"):

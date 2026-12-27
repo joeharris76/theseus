@@ -576,6 +576,27 @@ def fetch_optional_text(token: str, repo: str, path: str, ref: str) -> str | Non
         raise CheckError(f"GitHub contents for {path} at {ref} are not UTF-8: {exc}") from exc
 
 
+def _fetch_branch(token: str, repo: str, branch: str) -> Any:
+    return _request(token, f"{API_ROOT}/repos/{repo}/branches/{urllib.parse.quote(branch, safe='')}")
+
+
+def fetch_branch_tip(token: str, repo: str, branch: str) -> str:
+    from . import github
+
+    try:
+        return github.tip_of(_fetch_branch(token, repo, branch), branch)
+    except github.GitHubError as exc:
+        raise CheckError(str(exc)) from exc
+
+
+def fetch_merge_base(token: str, repo: str, base: str, head: str) -> str:
+    comparison = _request(token, f"{API_ROOT}/repos/{repo}/compare/{base}...{head}?per_page=1")
+    sha = (comparison.get("merge_base_commit") or {}).get("sha")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise CheckError(f"GitHub names no merge base of {base} and {head}")
+    return sha
+
+
 def fetch_bump_refusals(
     token: str,
     repo: str,
@@ -594,14 +615,6 @@ def fetch_bump_refusals(
     if policy_path not in files and complete:
         return []
     head_repo = ((pull["head"].get("repo") or {}).get("full_name")) or repo
-    base_ref = pull["base"].get("sha") or pull["base"]["ref"]
-
-    def read_overlay() -> str:
-        omp_config = omp_bump_gate.overlay_path(base_text)
-        overlay = fetch_text(token, head_repo, omp_config, pull["head"]["sha"])
-        if overlay != fetch_text(token, repo, omp_config, base_ref):
-            raise omp_bump_gate.BumpEvidenceError("the reviewer overlay differs from base; rebase and requalify")
-        return overlay
 
     def unedited(node_id: str) -> bool:
         try:
@@ -610,15 +623,10 @@ def fetch_bump_refusals(
             return False
         return last_edited_at is None and not includes_created_edit
 
-    def read_side(side: str, path: str) -> str:
-        if side == "base":
-            return fetch_text(token, repo, path, pull["base"]["ref"])
-        return fetch_text(token, head_repo, path, pull["head"]["sha"])
-
     @functools.cache
     def branch_info(repository: str, branch: str) -> Any:
         try:
-            return _request(token, f"{API_ROOT}/repos/{repository}/branches/{urllib.parse.quote(branch, safe='')}")
+            return _fetch_branch(token, repository, branch)
         except CheckError as exc:
             raise github.GitHubError(str(exc)) from exc
 
@@ -629,17 +637,22 @@ def fetch_bump_refusals(
             raise github.GitHubError(str(exc)) from exc
 
     try:
-        base_text = fetch_text(token, repo, policy_path, base_ref)
-        head_text = fetch_text(token, head_repo, policy_path, pull["head"]["sha"])
+        base_sha = fetch_branch_tip(token, repo, pull["base"]["ref"])
+        head_sha = pull["head"]["sha"]
+
+        def read_side(side: str, path: str) -> str:
+            if side == "base":
+                return fetch_text(token, repo, path, base_sha)
+            return fetch_text(token, head_repo, path, head_sha)
+
         return omp_bump_gate.refusals(
             [*files, policy_path],
-            base_text,
-            head_text,
+            fetch_text(token, repo, policy_path, fetch_merge_base(token, repo, base_sha, head_sha)),
+            read_side("head", policy_path),
             comments,
-            pull["head"]["sha"],
+            head_sha,
             policy_path=policy_path,
             fixture_prefix=fixture_prefix,
-            read_overlay=read_overlay,
             read_side=read_side,
             read_source=functools.partial(omp_source.resolve, branch_info=branch_info, file_at=file_at),
             attesters=attesters,

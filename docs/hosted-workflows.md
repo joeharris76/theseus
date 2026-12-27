@@ -138,6 +138,10 @@ Concurrency stays with the caller. The example `review-gate.yml` still cancels a
 
 A failing subprocess posts no status of its own, so no success is published on its behalf.
 
+When the trusted checkout's policy inputs differ from the live base tip, the run reviews nothing and posts `pending`. The `review` job then fails in the step `Stop for a policy change`, after posting, so the sweep's recovery of a run that ended without a result dispatches one replacement review under the current policy. If that run fails too, the sweep surfaces the failure and dispatches nothing more. The job fails only where the sweep can recover it: a `pull_request_target` run or a dispatch naming the head, on a same-repository pull request with no saved state and no decisive status for that head. Otherwise the run succeeds and the status asks for `/review`.
+
+The recovery ignores a newer successful run whose `review` job was skipped, such as a title edit, so it cannot hide a failed run. If that run's jobs cannot be read, the sweep logs it and dispatches nothing.
+
 `theseus reset-backoff --pr N --head SHA --reason TEXT` records an attester's exact-head reset after an owner instruction. It permits one review through the existing backoff, not a reroll of a decisive verdict. A successful guard-only comment run or a dispatch refused by prepare does not consume it. Trusted attempt/state artifacts or a started attempt-loop step consume it even if the review later fails, times out or is cancelled. Missing or unreadable evidence holds the reset rather than granting another attempt.
 
 When no artifact exists, the Jobs API must prove the trusted `review` job was skipped or all five attempt-loop steps were skipped. Renaming that job, `Run the attempt loop`, or `Resume the attempt loop after attempt N` requires updating `github.run_review_started`; unrecognized or incomplete evidence fails closed.

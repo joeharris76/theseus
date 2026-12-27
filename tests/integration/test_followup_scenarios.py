@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from theseus_reviewer.render import _neutralize_mentions
+from theseus_reviewer.render import neutralize_mentions
 
 from .fake_github import ACCOUNTS, OWNER_TOKEN
 from .harness import CHECKER, Harness
@@ -215,16 +215,18 @@ def test_dispute_round_accepts_a_citation_to_any_valid_filename(harness: Harness
     ("rebuttal", "accepted"),
     [
         ("Dispute: the line starts with `@pytest` and has no U+200B.", True),
-        ("Dispute: the line starts with @pytest, and `@` is followed by text.", True),
+        ("Dispute: the line starts with `@scope/pytest` and has no U+200B.", True),
+        ("Dispute: the line starts with @scope/pytest, and `@` is followed by text.", True),
         ("Dispute: the file at 58c154a76d3353b500adecbc4246a6eac8768754 is plain ASCII.", True),
-        ("Dispute: `@pytest` at 58c154a76d3353b500adecbc4246a6eac8768754 is plain ASCII.", True),
-        ("Dispute: the line starts with `@pytest` and has no U+200B.", False),
+        ("Dispute: `@scope/pytest` at 58c154a76d3353b500adecbc4246a6eac8768754 is plain ASCII.", True),
+        ("Dispute: the line starts with `@scope/pytest` and has no U+200B.", False),
     ],
 )
 def test_a_dispute_restated_as_the_brief_shows_it_is_accepted(harness: Harness, rebuttal: str, accepted: bool) -> None:
     _first_round(harness, 58)
     harness.github.reply(58, 0, rebuttal, {**ACCOUNTS[OWNER_TOKEN]}, "OWNER")
-    shown = _neutralize_mentions(rebuttal)
+    shown = neutralize_mentions(rebuttal)
+    assert ("\u200b@" in shown) == ("@scope" in rebuttal)
     harness.script_omp(
         [
             {

@@ -208,7 +208,7 @@ def test_the_3585_attempt_records_name_the_files_the_retry_brief_must_carry(poli
     (directory / attempts.artifact_name(1)).write_text(json.dumps(recorded), encoding="utf-8")
     loaded = attempts.load(directory, plan, str(first["run_id"]))
     assert loaded.errors == []
-    carried = selection.retry_unread(loaded.attempts, "large", 2)
+    carried, _ = selection.retry_gap(loaded.attempts, "large", 2)
     brief = _brief(plan, tmp_path, carried)
     assert "in 6 of the required files" in _feedback(brief)
     assert _marked(brief) == sorted(UNREAD)
@@ -220,13 +220,13 @@ def _attempt(slot: int, reviewer: str, kind: str, *unread: str, detail: str = "d
 
 def test_a_retry_carries_the_unread_files_only_after_an_evidence_incomplete_absence_of_the_same_reviewer() -> None:
     history = [_attempt(1, "large", INCOMPLETE, *UNREAD)]
-    assert selection.retry_unread(history, "large", 2) == UNREAD
-    assert selection.retry_unread(history, "huge", 2) == ()
-    assert selection.retry_unread(history, "large", 1) == ()
-    assert selection.retry_unread([_attempt(1, "large", INVALID, *UNREAD)], "large", 2) == ()
-    assert selection.retry_unread([_attempt(1, "large", INCOMPLETE)], "large", 2) == ()
+    assert selection.retry_gap(history, "large", 2) == (UNREAD, ())
+    assert selection.retry_gap(history, "huge", 2) == ((), ())
+    assert selection.retry_gap(history, "large", 1) == ((), ())
+    assert selection.retry_gap([_attempt(1, "large", INVALID, *UNREAD)], "large", 2) == ((), ())
+    assert selection.retry_gap([_attempt(1, "large", INCOMPLETE)], "large", 2) == ((), ())
     spent = [*history, _attempt(2, "large", INCOMPLETE, *UNREAD)]
-    assert selection.retry_unread(spent, "large", 3) == ()
+    assert selection.retry_gap(spent, "large", 3) == ((), ())
 
 
 def test_replay_accepts_the_retry_then_escalation_and_rejects_a_skipped_retry(policy: Policy) -> None:

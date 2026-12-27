@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import hashlib
+import shlex
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from conftest import CONSUMER_ALPHA, CONSUMER_BETA
-from theseus_reviewer import gate, omp_pin, status_text
+from theseus_reviewer import gate, omp_candidate, omp_pin, status_text
 from theseus_reviewer import review_check as check
+from theseus_reviewer._vendor import yaml
 
 ALPHA = gate.load_gate_config(".github/review.yml", CONSUMER_ALPHA)
 BETA = gate.load_gate_config(".github/review.yml", CONSUMER_BETA)
@@ -31,7 +35,7 @@ def _evidence(
     version: str = "18.13.2", sha: str = "c3" * 32, pin: str = NEW_DIGEST, head: str = HEAD, **fields: Any
 ) -> dict[str, Any]:
     line = (
-        f"Omp candidate check: contract=2 version={version} platform=darwin-arm64 sha256={sha} pin={pin} "
+        f"Omp candidate check: contract=3 version={version} platform=darwin-arm64 sha256={sha} pin={pin} "
         f"overlay={OVERLAY_DIGEST} head={head} "
         "result=releasable"
     )
@@ -50,9 +54,15 @@ def _pull(changed: int = 1) -> dict[str, Any]:
     return {"changed_files": changed, "base": {"ref": "develop"}, "head": {"sha": HEAD, "repo": {"full_name": "o/r"}}}
 
 
+def _base_is(monkeypatch: pytest.MonkeyPatch, ref: str) -> None:
+    monkeypatch.setattr(check, "fetch_branch_tip", lambda _token, _repo, _branch: ref)
+    monkeypatch.setattr(check, "fetch_merge_base", lambda _token, _repo, _base, _head: ref)
+
+
 @pytest.fixture
 def texts(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     served = {"develop": OLD, HEAD: NEW}
+    _base_is(monkeypatch, "develop")
     monkeypatch.setattr(check, "fetch_review_edit", lambda _token, _node: (None, False))
 
     def fetch(_token, _repo, path, ref):
@@ -108,8 +118,9 @@ def test_a_pin_bump_with_no_owner_evidence_is_held(texts: dict[str, str]) -> Non
         _evidence(updated_at=None),
         _evidence(created_at=None, updated_at=None),
         _evidence(created_at="invalid", updated_at="invalid"),
-        _evidence(body=_evidence()["body"].replace("contract=2 ", "")),
-        _evidence(body=_evidence()["body"].replace("contract=2", "contract=1")),
+        _evidence(body=_evidence()["body"].replace("contract=3 ", "")),
+        _evidence(body=_evidence()["body"].replace("contract=3", "contract=1")),
+        _evidence(body=_evidence()["body"].replace("contract=3", "contract=2")),
         _evidence(version="18.13.1"),
         _evidence(head="b" * 40),
         _evidence(sha="e9" * 32),
@@ -231,11 +242,8 @@ def test_evidence_for_an_earlier_head_does_not_survive_a_later_push(texts: dict[
 
 
 def test_a_base_overlay_change_invalidates_old_head_evidence(texts: dict[str, str]) -> None:
-    base = "d" * 40
-    texts[base] = OLD
-    texts[f"overlay:{base}"] = "models: {new: true}"
-    pull = {**_pull(), "base": {"ref": "develop", "sha": base}}
-    reasons = _refusals([_evidence()], [POLICY_PATH], pull)
+    texts["overlay:develop"] = "models: {new: true}"
+    reasons = _refusals([_evidence()], [POLICY_PATH])
     assert "rebase and requalify" in " ".join(reasons)
 
 
@@ -243,6 +251,7 @@ def test_an_unreadable_policy_fails_closed(monkeypatch: pytest.MonkeyPatch) -> N
     def unreadable(*_args: object) -> str:
         raise check.CheckError("HTTP 500")
 
+    _base_is(monkeypatch, "develop")
     monkeypatch.setattr(check, "fetch_text", unreadable)
     with pytest.raises(check.CheckError):
         _refusals([], [POLICY_PATH], _pull())
@@ -279,6 +288,129 @@ def _sourced(repository: str = SOURCE_REPO) -> str:
     return f"retry: 1\nconsumer:\n  omp_source:\n    repository: {repository}\n    branch: main\n    policy: .github/review.yml\n"
 
 
+STALE, FORK, TIP = "d" * 40, "e" * 40, "f" * 40
+BEHIND = "the base branch changed the omp pin or omp_source since this branch left it; update the branch"
+OVERLAY_PATH = ".github/review-omp-config.yml"
+
+
+@pytest.fixture
+def moved(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], str]:
+    """A base branch at TIP, ahead of both the merge base FORK and the pull request's recorded base STALE."""
+    files = {(ref, POLICY_PATH): OLD for ref in (STALE, FORK, TIP)} | {(HEAD, POLICY_PATH): NEW}
+    files |= {(ref, OVERLAY_PATH): OVERLAY for ref in (STALE, FORK, TIP, HEAD)}
+
+    def fetch(_token, _repo, path, ref):
+        if (ref, path) not in files:
+            raise check.CheckError(f"GitHub returned HTTP 404 for {path}@{ref}")
+        return files[(ref, path)]
+
+    def request(_token, url):
+        return {"merge_base_commit": {"sha": FORK}} if "/compare/" in url else {"commit": {"sha": TIP}}
+
+    monkeypatch.setattr(check, "fetch_text", fetch)
+    monkeypatch.setattr(check, "_request", request)
+    monkeypatch.setattr(check, "fetch_review_edit", lambda _token, _node: (None, False))
+    return files
+
+
+def _stale_refusals(comments: list[dict[str, Any]] | None = None) -> list[str]:
+    pull = _pull()
+    pull["base"]["sha"] = STALE
+    return _refusals([_evidence()] if comments is None else comments, [POLICY_PATH], pull)
+
+
+def test_an_overlay_the_base_moved_past_the_recorded_base_refuses_the_bump(moved: dict[tuple[str, str], str]) -> None:
+    moved[(TIP, OVERLAY_PATH)] = "models: {later: {}}\n"
+    refused = _stale_refusals()
+    assert len(refused) == 1 and "overlay differs from base" in refused[0]
+
+
+def test_unrelated_base_changes_do_not_refuse_the_bump(moved: dict[tuple[str, str], str]) -> None:
+    moved[(TIP, POLICY_PATH)] = OLD.replace("retry: 1", "retry: 9")
+    moved[(STALE, POLICY_PATH)] = OLD.replace("retry: 1", "retry: 0")
+    assert _stale_refusals() == []
+
+
+def test_a_change_only_the_base_made_is_not_the_pull_requests(moved: dict[tuple[str, str], str]) -> None:
+    moved[(TIP, POLICY_PATH)] = OLD.replace("retry: 1", "retry: 9")
+    moved[(HEAD, POLICY_PATH)] = OLD.replace(OVERLAY_PATH, "other/overlay.yml")
+    assert _stale_refusals([]) == []
+
+
+def test_a_pin_the_base_moved_since_the_branch_point_refuses_the_bump(moved: dict[tuple[str, str], str]) -> None:
+    moved[(TIP, POLICY_PATH)] = OLD.replace("b2" * 32, "e5" * 32)
+    assert _stale_refusals() == [BEHIND]
+
+
+@pytest.mark.parametrize("head", [OLD, NEW], ids=["older-merge-base", "squash-merged-parent"])
+def test_a_branch_behind_a_pin_change_must_be_updated_whatever_its_head_holds(
+    moved: dict[tuple[str, str], str], head: str
+) -> None:
+    moved[(TIP, POLICY_PATH)] = NEW
+    moved[(HEAD, POLICY_PATH)] = head
+    assert _stale_refusals() == [BEHIND]
+
+
+def _merged(directory: Path, base: str, ancestor: str, head: str) -> str:
+    paths = [directory / name for name in ("base", "ancestor", "head")]
+    for path, text in zip(paths, (base, ancestor, head), strict=True):
+        path.write_text(text, encoding="utf-8")
+    merge = subprocess.run(["git", "merge-file", "-p", *paths], capture_output=True, encoding="utf-8", check=True)
+    return merge.stdout
+
+
+TAIL = "evidence:\n  required: true\n  note: a\n  other: b\n"
+
+
+@pytest.mark.parametrize(
+    ("ancestor", "base", "repeated", "key"),
+    [
+        (OLD, NEW, OLD[OLD.index("omp:\n") :], "omp"),
+        (_sourced(), _sourced("acme/other"), _sourced()[_sourced().index("consumer:\n") :], "consumer"),
+    ],
+    ids=["pin", "omp_source"],
+)
+def test_a_repeated_block_that_would_merge_back_a_replaced_setting_is_refused(
+    moved: dict[tuple[str, str], str], tmp_path: Path, ancestor: str, base: str, repeated: str, key: str
+) -> None:
+    ancestor, base = ancestor + TAIL, base + TAIL
+    head = ancestor + repeated
+    assert yaml.safe_load(_merged(tmp_path, base, ancestor, head))[key] == yaml.safe_load(ancestor)[key]
+    moved[(FORK, POLICY_PATH)], moved[(TIP, POLICY_PATH)], moved[(HEAD, POLICY_PATH)] = ancestor, base, head
+    assert _stale_refusals([]) == [BEHIND]
+
+
+@pytest.mark.parametrize("unreadable", [(TIP, POLICY_PATH), (TIP, OVERLAY_PATH), (FORK, POLICY_PATH)])
+def test_unreadable_base_settings_refuse_the_bump(
+    moved: dict[tuple[str, str], str], unreadable: tuple[str, str]
+) -> None:
+    del moved[unreadable]
+    with pytest.raises(check.CheckError, match="HTTP 404"):
+        _stale_refusals()
+
+
+@pytest.mark.parametrize(("endpoint", "message"), [("/compare/", "no merge base"), ("/branches/", "no readable tip")])
+def test_a_missing_merge_base_or_base_tip_refuses_the_bump(
+    moved: dict[tuple[str, str], str], monkeypatch: pytest.MonkeyPatch, endpoint: str, message: str
+) -> None:
+    answer = check._request
+    monkeypatch.setattr(check, "_request", lambda token, url: {} if endpoint in url else answer(token, url))
+    with pytest.raises(check.CheckError, match=message):
+        _stale_refusals()
+
+
+def test_the_refusal_names_a_command_the_checker_accepts(moved: dict[tuple[str, str], str]) -> None:
+    command = shlex.split(_stale_refusals([])[0].split("`")[1])
+    assert command[:2] == ["theseus", "omp-candidate-check"]
+    args = omp_candidate._parser().parse_args(command[2:])
+    assert (args.version, args.pin, args.omp_config, args.fixtures) == (
+        "18.13.2",
+        POLICY_PATH,
+        OVERLAY_PATH,
+        ALPHA.consumer.omp_fixture_prefix,
+    )
+
+
 @pytest.fixture
 def sources(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str, str], str]:
     """Files by (repository, ref, path); every source branch points at one commit."""
@@ -298,6 +430,7 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str, str], str]:
             raise check.CheckError(f"GitHub returned HTTP 404 for {repo}/{path}")
         return files[(repo, ref, path)]
 
+    _base_is(monkeypatch, "develop")
     monkeypatch.setattr(check, "fetch_text", fetch)
     monkeypatch.setattr(check, "_request", lambda _token, _url: {"commit": {"sha": tip}, "protected": True})
     monkeypatch.setattr(check, "fetch_review_edit", lambda _token, _node: (None, False))
@@ -329,15 +462,16 @@ def test_a_source_is_compared_with_the_live_base_branch_not_the_recorded_base(
     assert len(refused) == 1 and "the reviewer overlay in effect differ" in refused[0]
 
 
-def test_a_source_the_live_base_already_adopted_needs_no_second_approval(
-    sources: dict[tuple[str, str, str], str],
+def test_a_branch_behind_an_adopted_source_must_be_updated(
+    sources: dict[tuple[str, str, str], str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     recorded = "e" * 40
     sources[("o/r", recorded, POLICY_PATH)] = OLD
     sources[("o/r", "develop", POLICY_PATH)] = _sourced()
     pull = _pull()
     pull["base"]["sha"] = recorded
-    assert _refusals([], [POLICY_PATH], pull) == []
+    monkeypatch.setattr(check, "fetch_merge_base", lambda _token, _repo, _base, _head: recorded)
+    assert _refusals([], [POLICY_PATH], pull) == [BEHIND]
 
 
 def test_adopting_an_identical_source_needs_the_owners_approval(sources: dict[tuple[str, str, str], str]) -> None:

@@ -160,7 +160,7 @@ def test_gate_passes_the_configured_login_to_receipt_and_promotion_checks(monkey
 
 def test_bump_evidence_comes_only_from_the_consumers_attesters():
     line = (
-        f"Omp candidate check: contract=2 version=1.2.3 platform=darwin-arm64 "
+        f"Omp candidate check: contract=3 version=1.2.3 platform=darwin-arm64 "
         f"sha256={'1' * 64} pin={'2' * 64} overlay={'3' * 64} head={HEAD} result=releasable"
     )
     stamp = "2026-11-01T11:00:00Z"
@@ -189,8 +189,7 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
         HEAD,
         policy_path="config/review.yml",
         fixture_prefix="fixtures/omp/",
-        read_overlay=lambda: "",
-        read_side=lambda _side, _path: "",
+        read_side=lambda _side, _path: base,
         read_source=lambda _source: pytest.fail("no policy here names a source"),
         attesters=frozenset({"beta-owner"}),
         unedited=lambda _node: True,
@@ -206,7 +205,6 @@ def test_bump_refusal_uses_the_consumers_policy_path_and_fixture_prefix():
             HEAD,
             policy_path="config/review.yml",
             fixture_prefix=None,
-            read_overlay=lambda: "",
             read_side=lambda _side, _path: "",
             read_source=lambda _source: pytest.fail("no policy here names a source"),
             attesters=frozenset(),

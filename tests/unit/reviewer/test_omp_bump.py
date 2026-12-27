@@ -377,12 +377,42 @@ def test_an_untracked_pin_or_overlay_is_not_attested(tmp_path: Path, monkeypatch
     assert "--omp-config" in str(omp_candidate.unattested_inputs(_inputs(policy, fresh, FIXTURES)))
 
 
-@pytest.mark.parametrize(("inside", "stamped"), [(True, True), (False, False)])
+def _git(repo: Path, *args: str) -> None:
+    import subprocess
+
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e", *args], cwd=repo, check=True)
+
+
+def _spoil(repo: Path, path: Path, state: str) -> None:
+    if state == "modified":
+        _git(repo, "update-index", "--assume-unchanged", str(path))
+        path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        return
+    _git(repo, "rm", "-q", "--cached", str(path))
+    if state == "ignored":
+        (repo / ".gitignore").write_text(f"{path.name}\n", encoding="utf-8")
+        _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-q", "-m", state)
+
+
+@pytest.mark.parametrize("name", ["manifest.json", "read_lines.jsonl"])
+@pytest.mark.parametrize("state", ["ignored", "untracked", "modified"])
+@pytest.mark.parametrize("prefix", ["fixtures/reviewers/omp_candidate/", None])
+def test_fixtures_not_committed_unchanged_are_not_attested(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str | None, state: str, name: str
+) -> None:
+    repo, policy, overlay = _checkout(tmp_path, monkeypatch, prefix)
+    fixtures = repo / "fixtures/reviewers/omp_candidate"
+    _spoil(repo, fixtures / name, state)
+    assert name in str(omp_candidate.unattested_inputs(_inputs(policy, overlay, fixtures)))
+
+
+@pytest.mark.parametrize(("source", "stamped"), [("committed", True), ("outside", False), ("ignored", False)])
 def test_the_command_stamps_an_evidence_line_only_for_attested_inputs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    inside: bool,
+    source: str,
     stamped: bool,
 ) -> None:
     repo, policy, overlay = _checkout(tmp_path, monkeypatch, "fixtures/reviewers/omp_candidate/")
@@ -408,8 +438,11 @@ def test_the_command_stamps_an_evidence_line_only_for_attested_inputs(
             chain_factory=lambda *_: _chain_from(_good_runs()),
         ),
     )
+    fixtures = repo / "fixtures/reviewers/omp_candidate"
+    if source == "ignored":
+        _spoil(repo, fixtures / "read_lines.jsonl", source)
     args = ["check", "--version", "18.12.1", "--pin", str(policy), "--omp-config", str(overlay)]
-    args += ["--fixtures", str(repo / "fixtures/reviewers/omp_candidate" if inside else FIXTURES), "--platform", HOST]
+    args += ["--fixtures", str(FIXTURES if source == "outside" else fixtures), "--platform", HOST]
     omp_candidate.main(args)
     captured = capsys.readouterr()
     assert (omp_candidate.EVIDENCE_PREFIX in captured.out) is stamped

@@ -440,6 +440,21 @@ def test_publish_still_succeeds_when_the_minimise_step_cannot_read_the_policy_fl
     assert [item[0] for item in sink.calls] == ["comment", "review", "status", "gate"]
 
 
+@pytest.mark.parametrize("held", [True, False])
+def test_publish_asks_for_a_failed_run_only_after_posting_a_policy_change_hold(
+    held: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outputs: Path, sink: RecordingSink
+) -> None:
+    environment = _environment(tmp_path)
+    _plan(environment.layout, fail_for_retry=held)
+    _final(environment.layout.final, state=False)
+    monkeypatch.setattr(cli, "guard_decision", lambda plan: (0, False))
+
+    assert driver.publish(environment, argparse.Namespace()) == 0
+
+    assert [item[0] for item in sink.calls] == ["status", "gate"]
+    assert ("fail_for_retry=true" in outputs.read_text(encoding="utf-8")) == held
+
+
 def test_publish_posts_only_the_status_and_gate_when_no_comment_or_review_was_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outputs: Path, sink: RecordingSink
 ) -> None:

@@ -52,6 +52,9 @@ UNREPORTED = SEP.join((NOT_REVIEWED, "a selected reviewer did not report", PUSH_
 OMP_INSTALL = SEP.join((NOT_REVIEWED, "pinned omp build could not be installed", "/review retries"))
 GATEWAY_DOWN = SEP.join((NOT_REVIEWED_YET, "model gateway unreachable", RETRIES_HOURLY, RETRIES_NOW))
 EDITED = SEP.join((EDITED_REASON, "verdict withheld", PUSH_NEW_HEAD))
+POLICY_CHANGED_REASON = "review policy changed while queued"
+POLICY_RETRY_COMING = SEP.join((NOT_REVIEWED_YET, POLICY_CHANGED_REASON, "one automatic retry, then /review"))
+POLICY_RETRY_MANUAL = SEP.join((NOT_REVIEWED, POLICY_CHANGED_REASON, "/review retries"))
 
 GATE_EVALUATING = "Evaluating this head"
 GATE_PASS = "Pass"
