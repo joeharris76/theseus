@@ -629,9 +629,9 @@
     },
     "review-quota-replay-and-expiry-20261226": {
       "claim": {
-        "expires_at": "2026-12-27T23:35:06Z",
-        "generation": "f8a0ef11aac34037960badb9ae42497d",
-        "renewals": 0,
+        "expires_at": "2026-12-28T02:11:45Z",
+        "generation": "f6d6da8f123a4a7c83e76dc437f91752",
+        "renewals": 1,
         "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86"
       },
       "needs": [],
