@@ -593,15 +593,10 @@
       "title": "Make the weekly evaluation notice shared model changes"
     },
     "review-held-on-policy-change-20261224": {
-      "claim": {
-        "expires_at": "2026-12-28T02:12:24Z",
-        "generation": "ab7a406918344454b71af3634d3a9b21",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Retry a review that was held because the review policy changed while it waited: the sweep never does"
     },
     "review-large-passive-payloads": {

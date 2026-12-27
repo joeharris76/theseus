@@ -17,6 +17,7 @@
     "Guardrail: a review never runs on, or posts a verdict from, an outdated policy, and a held run never counts as a pass.",
     "Negative check: other holds, such as a fork or an incomplete file list, are still not retried (test)."
   ],
+  "closing_note": "Merged in PR 214 (merge e642c6b24e) from the reviewed head of PR 212, 2cb34501a2. A confirmed policy change still reviews nothing and posts pending; the review job then fails, so the sweep's existing recovery starts one replacement for the same head. A second hold asks for /review and starts no third run. Tests: test_policy_retry.py (the benchbox-sqlglot PR 282 case fails on the old source), test_driver.py and test_hosted_workflows.py, covering a changed head, a run in flight, title edits, a decided head, an unconfirmed change and an unreadable job listing. Independent review: SHIP; no sequence led to a third run or a pass from a held run. Limit: a run started by a /review comment is not retried automatically. Live confirmation belongs to the BenchBox item.",
   "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.\n\n25 Dec 2026: the earlier open question is answered from the code on main (0e43344) and the sqlglot run history: the sweep does not retry this hold. Until it is fixed, comment /review on the pull request after the policy change lands.\n\n27 Dec 2026: PR 212, head 2cb34501a2: hosted SHIP and independent SHIP. A confirmed policy change fails the run after posting, so the existing recovery starts one replacement; no new state, reason or permission. Two Low limits and two text points moved to sweep-recovery-text-and-reads-20261226. Ships through PR 214.",
   "decisions": [
     {
@@ -90,6 +91,15 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "1e33162542c14355aacff3892d0f5ea9",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-27T02:12:37Z",
+      "client": "omp-coding-agent",
+      "generation": "ab7a406918344454b71af3634d3a9b21",
+      "op": "finish",
+      "op_id": "181886a9f39641748a9b5e09c4d52f1c",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
