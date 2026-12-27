@@ -446,6 +446,13 @@
       "status": "open",
       "title": "Decide whether an attested metadata-only gate pass should prove Theseus source was reviewed"
     },
+    "quota-block-of-backup-provider-lost-20261226": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Remember a backup provider's quota block when the primary is blocked too"
+    },
     "release-0-3-0-20261205": {
       "claim": null,
       "needs": [
