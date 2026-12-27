@@ -685,6 +685,13 @@
       "status": "open",
       "title": "Say that an owner ruling was refused because its reason is over 200 characters"
     },
+    "sweep-recovery-text-and-reads-20261226": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Tidy the sweep recovery: clearer text after two failures, fewer reads, no pending over an exempt pass"
+    },
     "theseus-77-pin-fix-and-attest-gap-2807-20261112": {
       "claim": null,
       "needs": [],
