@@ -26,7 +26,7 @@
         "release-0-3-15-20261226"
       ],
       "priority": "high",
-      "status": "open",
+      "status": "blocked",
       "title": "Move the Theseus lock from 0.3.14 to 0.3.15"
     },
     "agent-leftover-branches-and-clone-drift-20261109": {
