@@ -8,9 +8,11 @@
   ],
   "acceptance_met": [
     "Decision gate: the owner confirms the App client ID is stored in the review environment, or runs the theseus infra setup that stores it. An agent never sets or reads the secret value.",
-    "Verify: theseus infra status exits 0 including the client ID."
+    "Verify: both callers pass REVIEW_CLIENT_ID and no longer pass REVIEW_APP_ID; the repository's own wiring check passes.",
+    "Verify: theseus infra status exits 0 including the client ID.",
+    "Guardrail: change only the secret names in the two callers and their tests or documents. Finish before Theseus removes the fallback."
   ],
-  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.\n\n2026-12-24: PR https://github.com/joeharris76/theseus/pull/207 changes Theseus's callers and has an independent review approval of head ee0ba4338. It stays a draft until the owner stores REVIEW_CLIENT_ID in the theseus environment. benchbox-datagen is not covered by this work.",
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks; Theseus gate, policy, workflow and lock changes also need a recorded independent review of that head. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset or weaken a check. Commit as Joe Harris with no agent trailers. Put no credentials, raw logs or host configuration in the tracker or pull requests. If the first real fix does not hold, stop and ask the owner.\n\n2026-12-24: PR https://github.com/joeharris76/theseus/pull/207 changes Theseus's callers and has an independent review approval of head ee0ba4338. It stays a draft until the owner stores REVIEW_CLIENT_ID in the theseus environment. benchbox-datagen is not covered by this work.\n\nPR 207 merged as 9e2e650f529b (head 7a10891d6eeb, hosted SHIP and recorded independent review). On main, gate sweep 52130858717 and verdict sweep 52130858712 minted a token with client-id and no app-id warning. Review run 52131095145 also minted one but reposted an earlier verdict, so one ordinary review that runs the reviewer is still to be seen.",
   "decisions": [
     {
       "actor": "omp-app-client-id-migration",
@@ -72,6 +74,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "0b6d5d356a038610271b5dbc60c87efa",
+      "session_id": "bb7d081be5184bd6abef15d70d618c02"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2026-12-27T15:36:43Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "f94b63ee7cc93dd2f6af118fbe86c1b0",
       "session_id": "bb7d081be5184bd6abef15d70d618c02"
     }
   ]
