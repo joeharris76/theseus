@@ -9,7 +9,7 @@
     "Verify: the quota scenario tests assert the reviewer and the model chosen, not only the number of calls.",
     "Guardrail: do not change retry budgets, attempt limits, the chains or gate policy, and do not restore the rest of the PR 189 branch."
   ],
-  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.",
+  "context": "Guardrails: work in a linked worktree and publish one focused pull request. Merge only with a hosted SHIP on the exact head and green required checks. Theseus gate, policy, selection, workflow, release and lock changes also need an independent review of the final head recorded on the pull request BEFORE merge; any later commit needs it again. BenchBox lands through make pr-preflight, pr-open and pr-arm. Never bypass a gate, admin-merge, edit a ruleset, weaken a check, or post an owner ruling. Commit as Joe Harris with no agent trailers. No credentials, raw logs or host configuration in the tracker or pull requests. Contest a review finding once with evidence; if it is maintained and there is no small real fix, ask the owner.\n\n27 Dec 2026: PR 211, head 6cb3f98de7: hosted SHIP and independent SHIP. Every acceptance case has a test. Ships through PR 214.",
   "description": "Selection uses the current time each time it runs. If a quota block expires while a backup model is reviewing, the final replay picks the primary again, calls the recorded backup wrong, and throws away a valid verdict. The integrity cause is not retried. Reproduced on main 0e43344 by moving the clock 15 minutes. The fix existed in 37c5390 (PR 189) and was lost when that PR closed. Two related faults: a new quota error extends an unrelated model's block in the same pool (a 5-minute Opus block became 50 minutes after a Sonnet error), and the list of unread files and line spans is lost after a model switch. One quota integration test also passes without proving which model ran.",
   "sessions": [
     {
@@ -27,6 +27,14 @@
       "generation": "f8a0ef11aac34037960badb9ae42497d",
       "op": "take",
       "op_id": "9c60820a124f46c1af77833a93979494",
+      "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86",
+      "at": "2026-12-27T00:49:33Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "63a73af0ab6745d680d5944eb12fa156",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
     }
   ]
