@@ -1351,6 +1351,14 @@ def test_missing_or_ambiguous_attempt_evidence_fails_closed(
         github.run_review_started(REPO, 123, PR, BASE)
 
 
+@pytest.mark.parametrize(("conclusion", "ran"), [("skipped", False), ("success", True), ("failure", True)])
+def test_a_run_reviewed_only_when_its_reviewer_job_was_not_skipped(
+    monkeypatch: pytest.MonkeyPatch, conclusion: str, ran: bool
+) -> None:
+    _review_evidence(monkeypatch, {"name": "verdict / review", "status": "completed", "conclusion": conclusion})
+    assert github.run_reviewer_ran(REPO, 123) is ran
+
+
 def test_untrusted_attempt_evidence_is_never_used(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(github, "get_json", lambda path: _run(event="pull_request"))
     with pytest.raises(github.GitHubError, match="not a trusted"):

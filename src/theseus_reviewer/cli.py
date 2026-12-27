@@ -807,7 +807,9 @@ def _checkout_commit(root: Path) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def _stale_policy_input(repo: str, base_ref: str, policy_path: Path, consumer: Consumer, root: Path) -> str | None:
+def _stale_policy_input(
+    repo: str, base_ref: str, policy_path: Path, consumer: Consumer, root: Path
+) -> tuple[str, bool] | None:
     """Why the trusted checkout's policy inputs cannot be trusted against the live base branch, or None.
 
     The checkout was taken when the run started; the branch can have moved since. Only the files
@@ -816,7 +818,7 @@ def _stale_policy_input(repo: str, base_ref: str, policy_path: Path, consumer: C
     try:
         policy_rel = policy_path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
-        return "the review policy is outside the trusted checkout: owner review"
+        return "the review policy is outside the trusted checkout: owner review", False
     tip = github.branch_tip(repo, base_ref)
     if _checkout_commit(root) == tip:
         return None
@@ -830,8 +832,34 @@ def _stale_policy_input(repo: str, base_ref: str, policy_path: Path, consumer: C
     for name in dict.fromkeys(item for item in names if item):
         local = root / name
         if github.file_at(repo, tip, name) != (local.read_bytes() if local.is_file() else None):
-            return f"the trusted checkout's {name} differs from the {base_ref} tip {tip[:12]}: owner review"
+            return f"the trusted checkout's {name} differs from the {base_ref} tip {tip[:12]}: owner review", True
     return None
+
+
+def _plan_policy_change_hold(
+    plan: dict[str, Any], pull: Mapping[str, Any], event_name: str, event: Mapping[str, Any]
+) -> None:
+    if str((pull["head"].get("repo") or {}).get("full_name") or "").casefold() != plan["repo"].casefold():
+        plan["hold_status"] = status_text.FORK
+        return
+    inputs = event.get("inputs") or {}
+    titled = event_name == "pull_request_target" or (event_name == "workflow_dispatch" and bool(inputs.get("head")))
+    plan["fail_for_retry"] = titled and _sweep_reads_runs_for(plan)
+    coming = plan["fail_for_retry"] and inputs.get("reason") != sweep.STATELESS_RETRY_REASON
+    plan["hold_status"] = status_text.POLICY_RETRY_COMING if coming else status_text.POLICY_RETRY_MANUAL
+
+
+def _sweep_reads_runs_for(plan: Mapping[str, Any]) -> bool:
+    repo, pr, head = plan["repo"], plan["pr"], plan["head_sha"]
+    try:
+        changed_at = github.base_changed_at(repo, pr)
+        state = _state_after_base_change(repo, pr, changed_at, plan["base_ref"])
+        if state is not None and state.head_sha == head:
+            return False
+        return not _has_decisive_status(repo, head, plan["status_context"], plan["bot_login"], pr, changed_at)
+    except (github.GitHubError, KeyError, TypeError, ValueError) as exc:
+        _summary(f"review-verdict: no automatic retry, the head's history could not be read: {exc}")
+        return False
 
 
 def command_plan(args: argparse.Namespace) -> int:
@@ -872,7 +900,10 @@ def command_plan(args: argparse.Namespace) -> int:
         plan.update({"decision": HOLD, "decision_reason": f"the base tip's policy inputs could not be read: {exc}"})
         return _finish_plan(out_dir, plan)
     if stale is not None:
-        plan.update({"decision": HOLD, "decision_reason": stale})
+        reason, policy_changed = stale
+        plan.update({"decision": HOLD, "decision_reason": reason})
+        if policy_changed:
+            _plan_policy_change_hold(plan, pull, event_name, event)
         return _finish_plan(out_dir, plan)
     files = [ChangedFile.from_api(item) for item in github.get_paginated(f"repos/{repo}/pulls/{pr}/files?per_page=100")]
     if github.get_json(f"repos/{repo}/pulls/{pr}")["head"]["sha"] != plan["head_sha"]:
@@ -2302,7 +2333,9 @@ def command_finalize(args: argparse.Namespace) -> int:
     elif plan["decision"] == FORK:
         final = report.fixed(retry.PENDING, status_text.FORK)
     elif plan["decision"] == HOLD:
-        final = report.fixed(retry.PENDING, status_text.not_reviewed_reason(plan["decision_reason"]))
+        final = report.fixed(
+            retry.PENDING, plan.get("hold_status") or status_text.not_reviewed_reason(plan["decision_reason"])
+        )
     elif plan["decision"] == REVIEW and getattr(args, "omp_install", OMP_INSTALLED) == OMP_INSTALL_FAILED:
         previous = retry.State.from_json(plan["previous_state"]) if plan.get("previous_state") else None
         final = report.omp_install_failed()
@@ -2627,7 +2660,14 @@ def _stateless_retry(
 ) -> str | None:
     if not any(run.head == head and run.conclusion in (*sweep.FAILED, "cancelled") for run in relevant):
         return None
-    head_runs = sweep.for_head(sweep.with_timeouts(relevant, lambda run: github.run_timed_out(repo, run)), head)
+    try:
+        settling = sweep.without_unreviewed_successes(
+            sweep.for_head(relevant, head), lambda run: github.run_reviewer_ran(repo, run)
+        )
+    except github.GitHubError as exc:
+        _summary(f"retry not dispatched for #{number}: whether a newer run reviewed the head could not be read: {exc}")
+        return None
+    head_runs = sweep.with_timeouts(settling, lambda run: github.run_timed_out(repo, run))
     if not sweep.newest_failed(head_runs):
         return None
     if sweep.stateless_failures(head_runs) == 0:

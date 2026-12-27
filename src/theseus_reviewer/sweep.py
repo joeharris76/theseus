@@ -89,6 +89,18 @@ def for_head(runs: Iterable[Run], head: str) -> tuple[Run, ...]:
     return tuple(run for run in runs if run.head == head)
 
 
+def without_unreviewed_successes(runs: tuple[Run, ...], reviewer_ran: Callable[[int], bool]) -> tuple[Run, ...]:
+    kept: list[Run] = []
+    for index, run in enumerate(runs):
+        if run.conclusion == "success":
+            older = runs[index + 1 :]
+            if not any(item.conclusion in (*FAILED, "cancelled") for item in older) or reviewer_ran(run.id):
+                return (*kept, *runs[index:])
+        else:
+            kept.append(run)
+    return tuple(kept)
+
+
 def stateless_failures(runs: Iterable[Run], since: datetime | None = None) -> int:
     count = 0
     for run in runs:

@@ -597,6 +597,8 @@ def publish(env: Environment, args: argparse.Namespace) -> int:
     _post_gate(env, sink, plan)
     if has_state:
         cli._output({"state_recorded": "true"})
+    if plan.get("fail_for_retry"):
+        cli._output({"fail_for_retry": "true"})
     _minimize_superseded(env, sink, plan)
     _mirror_check_run(env, sink)
     _update_dashboard(env, sink, plan)
