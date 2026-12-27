@@ -22,6 +22,15 @@
       "session": "cf3774477a7242a6bd38bd1ee6b6ab11",
       "source": "Owner's choice form, 26 December 2026",
       "text": "Approach (b), deciding from the file alone, is withdrawn: a file cannot show that a finding makes no other claim. First test whether omp 19.8.9 takes @ text without reading the file it names. If it does, stop inserting the mark where that is proven safe. If it does not, have the reviewer recheck such a finding against the original diff."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9aa2f237bfe2a3b0ab928514",
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-27T16:30:01Z",
+      "session": "ce9c92e5010f4adf8721ba8a4c6d524a",
+      "source": "Joe, 27 December 2026 choice dialog, What should count as fixing #5382? Answer: prevention.",
+      "text": "For #5382 accept prevention rather than suppression of its saved High finding. Leave the plain decorator unchanged. If that claim recurs, dispute it. Retain the narrow #5272 check, preserve mixed findings and keep path protection. No extra model call."
     }
   ],
   "description": "## Problem\nOn BenchBox #4886 (2026-12-10) the hosted reviewer raised three Medium findings for an 'invalid invisible character' in files that contain only ASCII; each was cleared by dispute and re-review.\n\n## Decision\nIn scope. Reproduce on #4886's head and find the origin. If a deterministic check produces it, fix the check; if model text only, add a verification step that rejects a finding whose cited characters are absent; if it does not reproduce, record the review ids and close.\n\n## Verification\nReplay of #4886 raises no such finding; a file with a real zero-width or control character is still flagged.\n\n## Guardrails\nNo platform-named exceptions; no review, lock, admission or ruleset bypass; no secrets; plain-English durable text; commit as Joe Harris with no agent attribution; one PR in its own repository; hosted review SHIP before merge.",
@@ -141,6 +150,14 @@
       "op": "update",
       "op_id": "6cbfa8f8e1094c59b8eb6b7b5fa2ca6a",
       "session_id": "cf3774477a7242a6bd38bd1ee6b6ab11"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:9aa2f237bfe2a3b0ab928514",
+      "at": "2026-12-27T16:30:01Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "b5b1f9ca04e04a1c9b48fde3ad2ec72d",
+      "session_id": "ce9c92e5010f4adf8721ba8a4c6d524a"
     }
   ]
 }
