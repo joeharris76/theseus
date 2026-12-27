@@ -132,15 +132,10 @@
       "title": "Switch Theseus hosted reviews to Claude 5.6"
     },
     "invisible-character-unsafe-check-removal-20261226": {
-      "claim": {
-        "expires_at": "2026-12-28T02:12:09Z",
-        "generation": "28777448dafe476fa16e74b8f6c6c475",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:d3e4180b5c13aff229863d86"
-      },
+      "claim": null,
       "needs": [],
       "priority": "high",
-      "status": "active",
+      "status": "done",
       "title": "Stop the older invisible-character check hiding real defects"
     },
     "local-review-rebuttal-needs-same-head-and-preflight-kill-20261111": {
