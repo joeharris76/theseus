@@ -386,9 +386,9 @@ def test_an_incomplete_attempt_records_its_unseen_hunks_and_the_retry_reads_them
     _write(tmp_path, 1, "small", missing=Absence(INCOMPLETE, "unseen", unread=(CHECKER,), unseen=unseen))
     loaded = attempt_files.load(tmp_path, _plan(policy, ("small",)), RUN_ID)
     assert loaded.errors == []
-    assert selection.retry_unseen(loaded.attempts, "small", 2) == unseen
-    assert selection.retry_unseen(loaded.attempts, "medium", 2) == ()
-    assert selection.retry_unseen(loaded.attempts, "small", 1) == ()
+    assert selection.retry_gap(loaded.attempts, "small", 2) == ((CHECKER,), unseen)
+    assert selection.retry_gap(loaded.attempts, "medium", 2) == ((), ())
+    assert selection.retry_gap(loaded.attempts, "small", 1) == ((), ())
 
 
 @pytest.mark.parametrize("bad", ["x", [["a", "b", 1]], [["a", "b", 1, "2"]], [[1, "b", 1, 2]], [["a", "b", True, 2]]])

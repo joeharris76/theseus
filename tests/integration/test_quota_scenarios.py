@@ -129,9 +129,12 @@ def test_a_quota_on_one_reviewers_models_does_not_skip_the_rest_of_its_pool(harn
     harness.github.open_pull(95, "feat/quota")
     harness.script_omp([_quota("anthropic"), SHIP])
 
-    harness.review(95)
+    run = harness.review(95)
 
-    assert harness.omp_calls() == 2
+    assert [(item["reviewer"], item["resolved"]["target"]) for item in run.attempts()] == [
+        ("medium", "anthropic/claude-sonnet-5-5:high"),
+        ("medium", "openai-codex/gpt-6.1-sol:medium"),
+    ]
     assert [item["state"] for item in harness.github.review_statuses(head)] == ["success"]
     block = _recorded_block(harness, 95)
     assert "anthropic/claude-sonnet-5-5" in block["models"]
