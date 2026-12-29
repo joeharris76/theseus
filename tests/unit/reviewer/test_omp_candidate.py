@@ -145,6 +145,26 @@ def _probe_runs() -> dict[str, ClientRun]:
     return runs
 
 
+def _answered_walk(provider: str = "", model: str = "") -> str:
+    events = [json.loads(line) for line in _read("quota_walk.jsonl").splitlines() if line.strip()]
+    answers = [item for item in events if item["type"] == "message_end" and item["message"]["role"] == "assistant"]
+    refused, fallback = answers[0], answers[-1]["message"]
+    final = {
+        **fallback,
+        "provider": provider or fallback["provider"],
+        "model": model or fallback["model"],
+        "content": [{"type": "text", "text": json.dumps(candidate_chain.VERDICT)}],
+        "stopReason": "stop",
+    }
+    for key in ("errorStatus", "errorMessage", "errorId"):
+        final.pop(key, None)
+    session = next(item for item in events if item["type"] == "session")
+    ended = {"type": "agent_end", "messages": [refused["message"], final]}
+    return "".join(
+        f"{json.dumps(item)}\n" for item in (session, refused, {"type": "message_end", "message": final}, ended)
+    )
+
+
 def _good_runs() -> dict[str, ClientRun]:
     return {
         "review": _run(
@@ -175,6 +195,12 @@ def _good_runs() -> dict[str, ClientRun]:
             _read("quota_walk.jsonl"),
             1,
             upstream=(_request(),),
+            model_chain=tuple(providers.strip_effort(item) for item in providers.candidates("@default", CONFIG)),
+        ),
+        "quota-answer": _run(
+            "quota-answer",
+            _answered_walk(),
+            upstream=(_request(), _request()),
             model_chain=tuple(providers.strip_effort(item) for item in providers.candidates("@default", CONFIG)),
         ),
         "quota-terminal": _run("quota-terminal", _read("quota_terminal.jsonl"), 1, upstream=(_request(),)),
@@ -1472,6 +1498,47 @@ def test_quota_walk_follows_the_configured_next_candidate_instead_of_a_fixed_pro
     changed = replace(run, stdout=stdout, model_chain=(PRIMARY, chosen))
     assert candidate_checks.quota_checks(changed, _good_runs()["quota-terminal"])[0].ok
     assert not candidate_checks.quota_checks(replace(changed, stdout=run.stdout), _good_runs()["quota-terminal"])[0].ok
+
+
+def test_a_fallback_that_is_tried_but_never_answers_is_refused() -> None:
+    walk = _good_runs()["quota-walk"]
+    assert candidate_checks.quota_checks(walk, _good_runs()["quota-terminal"])[0].ok
+    assert not candidate_checks.quota_answer_checks(walk)[0].ok
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"exit_code": 1},
+        {"model_chain": (PRIMARY,)},
+        {"stdout": _answered_walk(*PRIMARY.split("/"))},
+        {"stdout": _answered_walk().replace("decision", "opinion")},
+    ],
+    ids=["failed-run", "no-fallback", "answered-by-the-refused-model", "no-verdict"],
+)
+def test_the_fallback_answer_check_requires_a_verdict_from_the_first_fallback(fields) -> None:
+    run = _good_runs()["quota-answer"]
+    assert candidate_checks.quota_answer_checks(run)[0].ok
+    assert not candidate_checks.quota_answer_checks(replace(run, **fields))[0].ok
+
+
+def test_the_relay_answers_a_fallback_request_from_the_primary_and_names_the_fallback() -> None:
+    message = {"role": "assistant", "provider": "anthropic", "model": "claude-sonnet-5-5"}
+    reply = f"data: {json.dumps({'type': 'done', 'message': message})}\n\ndata: [DONE]\n\n".encode()
+    named = []
+    with candidate_stub.UpstreamStub([candidate_stub.UpstreamTurn(200, reply)]) as gateway:
+        with candidate_stub.FallbackRelay(gateway.url, PRIMARY) as relay:
+            for requested in (PRIMARY, "openai-codex/gpt-6.1-sol"):
+                request = urllib.request.Request(
+                    f"{relay.origin}/v1/pi/stream", data=json.dumps({"modelId": requested}).encode(), method="POST"
+                )
+                with urllib.request.urlopen(request, timeout=10) as answer:
+                    first, *rest = answer.read().splitlines()
+                assert b"data: [DONE]" in rest
+                answered = json.loads(first.removeprefix(b"data: "))["message"]
+                named.append(f"{answered['provider']}/{answered['model']}")
+        assert [item["body"]["modelId"] for item in gateway.requests] == [PRIMARY, PRIMARY]
+    assert named == [PRIMARY, "openai-codex/gpt-6.1-sol"]
 
 
 def test_quota_walk_rejects_a_missing_configured_fallback() -> None:
