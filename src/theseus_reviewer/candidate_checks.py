@@ -702,6 +702,10 @@ def quota_answer_checks(run: ClientRun) -> list[Check]:
                 f"the final message is {final.get('stopReason')!r} from {answering}, expected 'stop' from {then}"
             )
     failures.extend(answer_failures(run.stdout))
+    if len(run.upstream) < 2:
+        failures.append(
+            f"{len(run.upstream)} request(s) reached the stub upstream, expected a refused one and an answered one"
+        )
     return [_check("live-quota-fallback-answer", (4, 6, 9), failures)]
 
 

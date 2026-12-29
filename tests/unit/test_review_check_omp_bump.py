@@ -35,7 +35,7 @@ def _evidence(
     version: str = "18.13.2", sha: str = "c3" * 32, pin: str = NEW_DIGEST, head: str = HEAD, **fields: Any
 ) -> dict[str, Any]:
     line = (
-        f"Omp candidate check: contract=3 version={version} platform=darwin-arm64 sha256={sha} pin={pin} "
+        f"Omp candidate check: contract=4 version={version} platform=darwin-arm64 sha256={sha} pin={pin} "
         f"overlay={OVERLAY_DIGEST} head={head} "
         "result=releasable"
     )
@@ -118,9 +118,10 @@ def test_a_pin_bump_with_no_owner_evidence_is_held(texts: dict[str, str]) -> Non
         _evidence(updated_at=None),
         _evidence(created_at=None, updated_at=None),
         _evidence(created_at="invalid", updated_at="invalid"),
-        _evidence(body=_evidence()["body"].replace("contract=3 ", "")),
-        _evidence(body=_evidence()["body"].replace("contract=3", "contract=1")),
-        _evidence(body=_evidence()["body"].replace("contract=3", "contract=2")),
+        _evidence(body=_evidence()["body"].replace("contract=4 ", "")),
+        _evidence(body=_evidence()["body"].replace("contract=4", "contract=1")),
+        _evidence(body=_evidence()["body"].replace("contract=4", "contract=2")),
+        _evidence(body=_evidence()["body"].replace("contract=4", "contract=3")),
         _evidence(version="18.13.1"),
         _evidence(head="b" * 40),
         _evidence(sha="e9" * 32),

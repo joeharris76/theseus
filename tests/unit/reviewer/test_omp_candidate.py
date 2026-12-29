@@ -1513,8 +1513,9 @@ def test_a_fallback_that_is_tried_but_never_answers_is_refused() -> None:
         {"model_chain": (PRIMARY,)},
         {"stdout": _answered_walk(*PRIMARY.split("/"))},
         {"stdout": _answered_walk().replace("decision", "opinion")},
+        {"upstream": (_request(),)},
     ],
-    ids=["failed-run", "no-fallback", "answered-by-the-refused-model", "no-verdict"],
+    ids=["failed-run", "no-fallback", "answered-by-the-refused-model", "no-verdict", "no-second-request"],
 )
 def test_the_fallback_answer_check_requires_a_verdict_from_the_first_fallback(fields) -> None:
     run = _good_runs()["quota-answer"]
