@@ -317,8 +317,8 @@ def _classify(stdout: str, exit_code: int, now: datetime | None = None) -> absen
     return absence.classify("omp", exit_code, stdout, "", timed_out=False, now=now or datetime.now(UTC))
 
 
-def review_stream_failures(stdout: str) -> list[str]:
-    failures = session_failures(stdout)
+def answer_failures(stdout: str) -> list[str]:
+    failures = []
     try:
         verdict = parse_output("omp", stdout)
     except ValueError as exc:
@@ -326,14 +326,19 @@ def review_stream_failures(stdout: str) -> list[str]:
     else:
         if not isinstance(verdict, dict) or "decision" not in verdict:
             failures.append("the final answer carries no decision")
+    outcome = _classify(stdout, 0)
+    if outcome.kind != absence.OK:
+        failures.append(f"a clean exit classifies as {outcome.kind}")
+    return failures
+
+
+def review_stream_failures(stdout: str) -> list[str]:
+    failures = [*session_failures(stdout), *answer_failures(stdout)]
     traced = evidence.trace("omp", stdout)
     if not traced.reads:
         failures.append("the trace credits no read call")
     if not traced.greps:
         failures.append("the trace credits no grep call")
-    outcome = _classify(stdout, 0)
-    if outcome.kind != absence.OK:
-        failures.append(f"a clean exit classifies as {outcome.kind}")
     return failures
 
 
@@ -683,6 +688,27 @@ def quota_checks(walk: ClientRun, terminal: ClientRun) -> list[Check]:
     ]
 
 
+def quota_answer_checks(run: ClientRun) -> list[Check]:
+    failures = _run_failures(run, succeeds=True)
+    if len(run.model_chain) < 2:
+        failures.append("the configured reviewer role has no fallback candidate to answer")
+    else:
+        first, then = run.model_chain[:2]
+        failures.extend(walk_failures(run.stdout, first=first, then=then))
+        final = next(reversed(assistant_messages(run.stdout)), {})
+        answering = f"{final.get('provider')}/{final.get('model')}"
+        if (answering, final.get("stopReason")) != (then, "stop"):
+            failures.append(
+                f"the final message is {final.get('stopReason')!r} from {answering}, expected 'stop' from {then}"
+            )
+    failures.extend(answer_failures(run.stdout))
+    if len(run.upstream) < 2:
+        failures.append(
+            f"{len(run.upstream)} request(s) reached the stub upstream, expected a refused one and an answered one"
+        )
+    return [_check("live-quota-fallback-answer", (4, 6, 9), failures)]
+
+
 def auth_checks(upstream: ClientRun, bad_token: ClientRun) -> list[Check]:
     walked = {f"{item.get('provider')}" for item in assistant_messages(upstream.stdout)} - {QUOTA_PROVIDER}
     gateway = _run_failures(bad_token, succeeds=False)
@@ -759,6 +785,7 @@ def live_checks(runs: Mapping[str, ClientRun]) -> list[Check]:
         *provider_checks(runs),
         *breach_checks(runs["roster-breach"]),
         *quota_checks(runs["quota-walk"], runs["quota-terminal"]),
+        *quota_answer_checks(runs["quota-answer"]),
         *auth_checks(runs["upstream-auth"], runs["bad-token"]),
     ]
 

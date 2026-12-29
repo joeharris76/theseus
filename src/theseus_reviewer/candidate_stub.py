@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import http.server
 import json
 import threading
@@ -150,6 +151,56 @@ class UpstreamStub(_Listener):
                 self.send_header("content-type", turn.content_type)
                 self.end_headers()
                 self.wfile.write(turn.body)
+
+            def log_message(self, *args: Any) -> None:
+                return
+
+        return Handler
+
+
+class FallbackRelay(_Listener):
+    def __init__(self, gateway: str, primary: str) -> None:
+        super().__init__()
+        self.gateway = gateway.removeprefix("http://")
+        self.primary = primary
+
+    def _relabel(self, line: bytes, requested: str) -> bytes:
+        if not line.startswith(b"data: {"):
+            return line
+        event = json.loads(line.removeprefix(b"data: "))
+        provider, _, model = requested.partition("/")
+        for message in event.values():
+            if isinstance(message, dict) and message.get("role") == "assistant":
+                message.update(provider=provider, model=model)
+        return b"data: " + json.dumps(event).encode("utf-8") + b"\n"
+
+    def _handler(self) -> type[http.server.BaseHTTPRequestHandler]:
+        relay = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self._forward(None, "")
+
+            def do_POST(self) -> None:
+                body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))
+                requested = str(body.get("modelId", ""))
+                self._forward(json.dumps({**body, "modelId": relay.primary}).encode("utf-8"), requested)
+
+            def _forward(self, body: bytes | None, requested: str) -> None:
+                connection = http.client.HTTPConnection(relay.gateway, timeout=30)
+                try:
+                    headers = {"content-type": JSON_BODY, "authorization": self.headers.get("authorization", "")}
+                    connection.request(self.command, self.path, body=body, headers=headers)
+                    answer = connection.getresponse()
+                    data = answer.read()
+                    if requested not in ("", relay.primary):
+                        data = b"".join(relay._relabel(line, requested) for line in data.splitlines(keepends=True))
+                    self.send_response(answer.status)
+                    self.send_header("content-type", answer.getheader("content-type", JSON_BODY))
+                    self.end_headers()
+                    self.wfile.write(data)
+                finally:
+                    connection.close()
 
             def log_message(self, *args: Any) -> None:
                 return

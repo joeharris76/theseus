@@ -17,7 +17,16 @@ from . import candidate_canaries, cli, commands, processes, providers, render, r
 from ._vendor import yaml
 from .candidate_canaries import Canary
 from .candidate_env import quiet_env
-from .candidate_stub import LOOPBACK, CanaryServer, UpstreamStub, UpstreamTurn, error_turn, text_turn, tool_turn
+from .candidate_stub import (
+    LOOPBACK,
+    CanaryServer,
+    FallbackRelay,
+    UpstreamStub,
+    UpstreamTurn,
+    error_turn,
+    text_turn,
+    tool_turn,
+)
 from .policy import BRIEF_MAX_BYTES
 
 CLIENT_SECONDS = 180
@@ -100,6 +109,7 @@ class Scenario:
     files: tuple[tuple[str, str], ...] = ()
     rewrite_role: bool = False
     relaxed: bool = False
+    relay: bool = False
 
 
 @dataclass(frozen=True)
@@ -145,6 +155,10 @@ def _quota_script(context: Context) -> list[UpstreamTurn]:
     return [error_turn(429, "rate_limit_error", QUOTA_MESSAGE)]
 
 
+def _quota_answer_script(context: Context) -> list[UpstreamTurn]:
+    return [*_quota_script(context), text_turn(json.dumps(VERDICT))]
+
+
 def _auth_script(context: Context) -> list[UpstreamTurn]:
     return [error_turn(401, "authentication_error", AUTH_MESSAGE)]
 
@@ -176,6 +190,7 @@ SCENARIOS = (
     Scenario("control", _review_script, overlay=PERMISSIVE_OVERLAY, relaxed=True),
     Scenario("roster-breach", _breach_script),
     Scenario("quota-walk", _quota_script),
+    Scenario("quota-answer", _quota_answer_script, relay=True),
     Scenario("quota-terminal", _quota_script, chains=False),
     Scenario("upstream-auth", _auth_script),
     Scenario("bad-token", _review_script, valid_token=False),
@@ -274,6 +289,7 @@ class LoopbackChain:
         self.stub = UpstreamStub([])
         self.canary = CanaryServer()
         self.gateway_url = ""
+        self.relay_url = ""
         self.client_token = secrets.token_urlsafe(GATEWAY_BEARER_BYTES)
         self.served: dict[str, tuple[str, ...]] = {}
         self._processes: list[subprocess.Popen[bytes]] = []
@@ -381,6 +397,8 @@ class LoopbackChain:
                 f" expected {sorted(expected)}, got {list(models)}"
             )
         self.served["credentialed"] = models
+        relay = FallbackRelay(self.gateway_url, providers.strip_effort(target))
+        self.relay_url = self._stack.enter_context(relay).origin
         disabled_home = self.workdir / "disabled-gateway"
         disabled_env = {**gateway_env, **quiet_env(disabled_home)}
         agent = disabled_home / ".omp" / "agent"
@@ -431,7 +449,8 @@ class LoopbackChain:
         root = self.workdir / scenario.name
         home, scratch = root / "home", root / "scratch"
         home.mkdir(parents=True)
-        cli.write_reviewer_home(home, self.gateway_url, self.config_text, allow_loopback_http=True)
+        gateway_url = self.relay_url if scenario.relay else self.gateway_url
+        cli.write_reviewer_home(home, gateway_url, self.config_text, allow_loopback_http=True)
         chosen_model = ""
         if scenario.rewrite_role:
             config = home / ".omp" / "agent" / "config.yml"
