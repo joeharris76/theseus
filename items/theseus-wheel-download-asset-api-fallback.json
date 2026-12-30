@@ -6,7 +6,7 @@
     "Guardrail: do not weaken the checksum or allowed-host rules, do not add unauthenticated routes, do not change the lock format for existing consumers without a compatible reader; shipped through a Theseus release with hosted SHIP and an independent review.",
     "Verify: the fallback ships in a Theseus release; BenchBox adoption is an ordinary BenchBox lock update outside this item."
   ],
-  "context": "Moved from BenchBox tracker (theseus-wheel-download-asset-api-fallback) on 2026-12-05. Owner decision 2026-11-08: tracker item only; not fixed in the release-remediation run. Evidence: the 2026-11-08 HTTP 504 outage on release download links lasted about an hour and stopped every hosted review and CI install; the asset API served the exact locked bytes throughout. BenchBox locks Theseus 0.2.28 (BenchBox #4674). Priority low unchanged. The existing Theseus items omp-pin-bump-workflow-20261205 and own-omp-pin-19-20261205 concern the omp pin, not the Theseus wheel download, so this is not a duplicate.",
+  "context": "Moved from BenchBox tracker (theseus-wheel-download-asset-api-fallback) on 2026-12-05. Owner decision 2026-11-08: tracker item only; not fixed in the release-remediation run. Evidence: the 2026-11-08 HTTP 504 outage on release download links lasted about an hour and stopped every hosted review and CI install; the asset API served the exact locked bytes throughout. BenchBox locks Theseus 0.2.28 (BenchBox #4674). Priority low unchanged. The existing Theseus items omp-pin-bump-workflow-20261205 and own-omp-pin-19-20261205 concern the omp pin, not the Theseus wheel download, so this is not a duplicate.\n\n28 December 2026: in BenchBox run 52228208776 (PR 5494) both locked wheel links returned HTTP 403 at 'Install the reviewer pin from the trusted base lock'. Another review installed the same release 46 seconds later, and a rerun of the failed job passed. So a 403 from the download links can be temporary too, and a short retry would have been enough here. Include 403 in the simulated failures.",
   "description": "On 2026-11-08 GitHub's release download links (github.com/joeharris76/theseus/releases/download/v0.2.4/...) returned HTTP 504 for about an hour, so every hosted review and CI Theseus install failed before review started. The release-asset API (GET /repos/joeharris76/theseus/releases/assets/<id> with Accept: application/octet-stream) returned the exact locked bytes (sha256 c0c4c201...ce49e8c) throughout. On origin/main (9588ca8) src/theseus_reviewer/bootstrap.py tries the lock's artifact.urls (and an optional mirror) but has no asset-API route. Add that route as a fallback while keeping the SHA-256 check and the allowed-host policy.",
   "links": [
     "https://github.com/joeharris76/theseus/blob/main/src/theseus_reviewer/bootstrap.py",
@@ -28,6 +28,14 @@
       "op": "update",
       "op_id": "fe52be0ea0ef46258d485206a9a1093d",
       "session_id": "96083f528035407b86830a211a5b3ac6"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
+      "at": "2026-12-30T13:24:33Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "859576b7156c447baf303c976084e839",
+      "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
     }
   ]
 }
