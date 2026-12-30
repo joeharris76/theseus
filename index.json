@@ -506,15 +506,10 @@
       "title": "Release Theseus 0.3.15 with the quota, invisible-character and policy-retry fixes"
     },
     "release-0-3-16-20261230": {
-      "claim": {
-        "expires_at": "2026-12-31T13:28:48Z",
-        "generation": "0851efedb6534a678d993c7c90ff0ba5",
-        "renewals": 0,
-        "worker": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9"
-      },
+      "claim": null,
       "needs": [],
       "priority": "medium",
-      "status": "active",
+      "status": "done",
       "title": "Release Theseus 0.3.16 with the stronger omp backup check"
     },
     "release-passive-payload-review": {
