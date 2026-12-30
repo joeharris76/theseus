@@ -1,0 +1,24 @@
+{
+  "acceptance": [
+    "Decision gate: the owner approves publishing. Ask first whether the BenchBox pin decision (omp-pin-upgrade-decision-20261230) should wait for it.",
+    "Verify: follow RELEASING.md. The full suite, lint and build pass on the exact release commit, and its CI is green.",
+    "Verify: the release change has a hosted SHIP and a recorded independent review of its final head before merge.",
+    "Verify: both published wheel copies match the tested build's SHA-256.",
+    "Verify: on the released wheel, a recorded stream in which the backup never answers fails live-quota-fallback-answer, and a contract=3 evidence line is refused.",
+    "Guardrail: no reviewer behaviour, routing or retry change is added to this release without its own review. Never move or reuse a published tag."
+  ],
+  "description": "PR 216 is on main but in no release. Released 0.3.15 accepts an omp build whose backup model is tried but never answers. PR 216 adds a check that needs a usable answer from the backup, and raises the pin evidence to contract=4. BenchBox has an omp 19.9.0 proposal open (PR 5608), which 0.3.15 would judge by the weaker check. The only other change since 0.3.15 is Theseus's own callers (PR 207) and its lock.",
+  "links": [
+    "https://github.com/joeharris76/theseus/pull/216"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
+      "at": "2026-12-30T13:22:39Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "0b11c608df90461d941f58f900c4375c",
+      "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
+    }
+  ]
+}

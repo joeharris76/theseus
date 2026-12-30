@@ -498,6 +498,13 @@
       "status": "done",
       "title": "Release Theseus 0.3.15 with the quota, invisible-character and policy-retry fixes"
     },
+    "release-0-3-16-20261230": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Release Theseus 0.3.16 with the stronger omp backup check"
+    },
     "release-passive-payload-review": {
       "claim": null,
       "needs": [
