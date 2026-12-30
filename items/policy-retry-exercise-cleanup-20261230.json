@@ -1,0 +1,22 @@
+{
+  "acceptance": [
+    "Decision gate: the owner deletes the repository or approves its deletion. Until then, disabling its workflows is enough to stop the cost, also with the owner's approval.",
+    "Verify, before deletion: the run numbers and results are in the closing note of review-refused-on-policy-change-not-retried-20261225 (BenchBox tracker).",
+    "Keep the lab folder until small-review-fallback-check-20261230 and backup-reviewer-blocks-more-20261230 (BenchBox tracker) are closed, because both can reuse it. Then delete it.",
+    "Guardrail: delete nothing else."
+  ],
+  "description": "The private repository joeharris76/theseus-policy-retry-exercise served the test of 29 December 2026. Its scheduled sweeps still run, six times from 20:57 UTC on 29 December to 10:57 UTC on 30 December, and use Actions minutes for nothing. The folder ~/Developer/worktrees/failover-lab (9 MB) holds the raw model comparison.",
+  "links": [
+    "https://github.com/joeharris76/theseus-policy-retry-exercise"
+  ],
+  "sessions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
+      "at": "2026-12-30T13:23:18Z",
+      "client": "omp-coding-agent",
+      "op": "create",
+      "op_id": "05b3d87a73a4436894f5d0687f08cf8c",
+      "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
+    }
+  ]
+}

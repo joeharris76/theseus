@@ -425,6 +425,13 @@
       "status": "done",
       "title": "Bind the review plan to the policy it checked out, not a newer live base"
     },
+    "policy-retry-exercise-cleanup-20261230": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Remove the policy-retry exercise repository and the failover lab folder"
+    },
     "pr-open-bypassed-by-raw-gh-pr-create-20261101": {
       "claim": null,
       "needs": [],
