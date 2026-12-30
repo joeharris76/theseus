@@ -9,7 +9,11 @@
   ],
   "acceptance_met": [
     "Decision gate: the owner approves publishing. Ask first whether the BenchBox pin decision (omp-pin-upgrade-decision-20261230) should wait for it.",
-    "Verify: the release change has a hosted SHIP and a recorded independent review of its final head before merge."
+    "Verify: follow RELEASING.md. The full suite, lint and build pass on the exact release commit, and its CI is green.",
+    "Verify: the release change has a hosted SHIP and a recorded independent review of its final head before merge.",
+    "Verify: both published wheel copies match the tested build's SHA-256.",
+    "Verify: on the released wheel, a recorded stream in which the backup never answers fails live-quota-fallback-answer, and a contract=3 evidence line is refused.",
+    "Guardrail: no reviewer behaviour, routing or retry change is added to this release without its own review. Never move or reuse a published tag."
   ],
   "context": "30 December 2026: PR 217 (head 4ac2676664, hosted SHIP, independent review SHIP) merged as 1fc20b355e. On that tree: 6,454 passed, 13 skipped; lint and build pass; the source hash was recomputed twice. Publishing waits for main CI run 52766584118.",
   "decisions": [
@@ -76,6 +80,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "6b4038ef6466410b89a4f56a5268b510",
+      "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
+      "at": "2026-12-30T14:47:41Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "c57eeb59b5414a54b60a1574ec7c9eb8",
       "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
     }
   ]
