@@ -7,6 +7,16 @@
     "Verify: on the released wheel, a recorded stream in which the backup never answers fails live-quota-fallback-answer, and a contract=3 evidence line is refused.",
     "Guardrail: no reviewer behaviour, routing or retry change is added to this release without its own review. Never move or reuse a published tag."
   ],
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
+      "id": 1,
+      "kind": "question",
+      "recorded_at": "2026-12-30T13:24:05Z",
+      "session": "42b617544c1a4df6af57828c9a5f7fb1",
+      "text": "May Theseus 0.3.16 be published once its release checks pass? It adds only the stronger omp backup check (PR 216)."
+    }
+  ],
   "description": "PR 216 is on main but in no release. Released 0.3.15 accepts an omp build whose backup model is tried but never answers. PR 216 adds a check that needs a usable answer from the backup, and raises the pin evidence to contract=4. BenchBox has an omp 19.9.0 proposal open (PR 5608), which 0.3.15 would judge by the weaker check. The only other change since 0.3.15 is Theseus's own callers (PR 207) and its lock.",
   "links": [
     "https://github.com/joeharris76/theseus/pull/216"
@@ -18,6 +28,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "0b11c608df90461d941f58f900c4375c",
+      "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
+      "at": "2026-12-30T13:24:05Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "90fbff3b641442d3962ecaefbca9d77b",
       "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
     }
   ]
