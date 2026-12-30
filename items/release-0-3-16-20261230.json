@@ -15,6 +15,16 @@
       "recorded_at": "2026-12-30T13:24:05Z",
       "session": "42b617544c1a4df6af57828c9a5f7fb1",
       "text": "May Theseus 0.3.16 be published once its release checks pass? It adds only the stronger omp backup check (PR 216)."
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
+      "answers": 1,
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2026-12-30T13:28:46Z",
+      "session": "42b617544c1a4df6af57828c9a5f7fb1",
+      "source": "Joe, chat reply on 30 December 2026 to \"What should happen with omp 19.9.0?\": Adopt Theseus 0.3.16 first",
+      "text": "Publish 0.3.16 once its release checks pass. The owner chose to adopt 0.3.16 before the omp upgrade, and adoption needs a published release."
     }
   ],
   "description": "PR 216 is on main but in no release. Released 0.3.15 accepts an omp build whose backup model is tried but never answers. PR 216 adds a check that needs a usable answer from the backup, and raises the pin evidence to contract=4. BenchBox has an omp 19.9.0 proposal open (PR 5608), which 0.3.15 would judge by the weaker check. The only other change since 0.3.15 is Theseus's own callers (PR 207) and its lock.",
@@ -36,6 +46,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "90fbff3b641442d3962ecaefbca9d77b",
+      "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
+      "at": "2026-12-30T13:28:46Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "50e5355b04874f3680e318c0a8c5b0ba",
       "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
     }
   ]
