@@ -193,7 +193,7 @@ An environment's branch policy is checked against the default branch for `pull_r
 | `TS_OAUTH_CI_CLIENT_ID`, `TS_OAUTH_CI_SECRET` | the tailnet join, the scans, `finalize` |
 | `REVIEW_CLIENT_ID`, `REVIEW_APP_PRIVATE_KEY` | the token-mint steps only |
 
-`REVIEW_CLIENT_ID` is the App's client ID. It is required from 0.3.17, and a job that receives an empty value stops at its first step with an error. The callees no longer declare the numeric `REVIEW_APP_ID`, so GitHub refuses to start a caller that still passes it. Releases 0.3.11 to 0.3.16 accept either name: while pinned to one of them, store the client ID in the environment and replace `REVIEW_APP_ID` with `REVIEW_CLIENT_ID` in both callers, then move the pin.
+`REVIEW_CLIENT_ID` is the App's client ID. It is required from 0.3.17, and a job that receives an empty value stops at its first step with an error. The callees no longer declare the numeric `REVIEW_APP_ID`, so GitHub refuses to start a caller that still passes it. Releases 0.3.11 to 0.3.16 accept either name: while pinned to one of them, store the client ID in the environment and replace `REVIEW_APP_ID` with `REVIEW_CLIENT_ID` in both callers, then move the pin. An earlier release does not know `REVIEW_CLIENT_ID`: from there, change the callers and the pin in the same pull request.
 
 Each step names exactly the secrets it needs in its own `env:`; the job-level `env:` holds only booleans derived from them and the policy path. The App private key never reaches an environment variable. The App token is minted only after `finalize` has run and the reviewer has exited, and is passed only to `publish` and `dispatch`.
 
