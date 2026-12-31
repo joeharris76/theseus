@@ -547,7 +547,7 @@
         "review-client-id-migration-20261224"
       ],
       "priority": "low",
-      "status": "open",
+      "status": "blocked",
       "title": "Remove the REVIEW_APP_ID fallback from the reusable workflows"
     },
     "remove-unused-data-rule-20261222": {
