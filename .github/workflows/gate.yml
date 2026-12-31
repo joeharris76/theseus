@@ -43,10 +43,7 @@ on:
     secrets:
       REVIEW_CLIENT_ID:
         description: Client ID of the GitHub App that posts the gate status
-        required: false
-      REVIEW_APP_ID:
-        description: Deprecated; numeric id of that GitHub App, used only when REVIEW_CLIENT_ID is empty
-        required: false
+        required: true
       REVIEW_APP_PRIVATE_KEY:
         description: Private key of that GitHub App
         required: true
@@ -165,7 +162,7 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      HAS_APP: ${{ (secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != '') && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
+      HAS_APP: ${{ secrets.REVIEW_CLIENT_ID != '' && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
       REPO: ${{ github.repository }}
       POLICY_PATH: ${{ inputs.policy_path }}
     steps:
@@ -259,7 +256,7 @@ jobs:
         if: steps.resolve.outputs.pr != ''
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_CLIENT_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-statuses: write
           permission-pull-requests: read
@@ -373,7 +370,7 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      HAS_APP: ${{ (secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != '') && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
+      HAS_APP: ${{ secrets.REVIEW_CLIENT_ID != '' && secrets.REVIEW_APP_PRIVATE_KEY != '' }}
       REPO: ${{ github.repository }}
       POLICY_PATH: ${{ inputs.policy_path }}
     steps:
@@ -420,7 +417,7 @@ jobs:
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_CLIENT_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-statuses: write
           permission-pull-requests: read

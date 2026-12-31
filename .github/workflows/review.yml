@@ -42,10 +42,7 @@ on:
     secrets:
       REVIEW_CLIENT_ID:
         description: Client ID of the GitHub App that posts the review, status and gate
-        required: false
-      REVIEW_APP_ID:
-        description: Deprecated; numeric id of that GitHub App, used only when REVIEW_CLIENT_ID is empty
-        required: false
+        required: true
       REVIEW_APP_PRIVATE_KEY:
         description: Private key of that GitHub App
         required: true
@@ -194,7 +191,7 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      HAS_APP: ${{ secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != '' }}
+      HAS_APP: ${{ secrets.REVIEW_CLIENT_ID != '' }}
       POLICY_PATH: ${{ inputs.policy_path }}
       REVIEW_TRUSTED_BASE: ${{ needs.guard.outputs.base }}
     steps:
@@ -239,7 +236,7 @@ jobs:
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_CLIENT_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-statuses: write
 
@@ -332,7 +329,7 @@ jobs:
       pull-requests: read
     env:
       HAS_TAILNET: ${{ secrets.TS_OAUTH_CI_CLIENT_ID != '' && secrets.TS_OAUTH_CI_SECRET != '' }}
-      HAS_APP: ${{ secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != '' }}
+      HAS_APP: ${{ secrets.REVIEW_CLIENT_ID != '' }}
       POLICY_PATH: ${{ inputs.policy_path }}
       REVIEW_TRUSTED_BASE: ${{ needs.guard.outputs.base }}
     steps:
@@ -547,7 +544,7 @@ jobs:
         if: steps.prepare.outputs.post == 'true'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_CLIENT_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-statuses: write
           permission-pull-requests: write
@@ -559,7 +556,7 @@ jobs:
         continue-on-error: true
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_CLIENT_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-checks: write
 
@@ -569,7 +566,7 @@ jobs:
         continue-on-error: true
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          client-id: ${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}
+          client-id: ${{ secrets.REVIEW_CLIENT_ID }}
           private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-issues: write
 
