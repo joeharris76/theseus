@@ -525,9 +525,7 @@ def test_the_example_callers_keep_protocol_names_pin_the_callee_and_grant_the_pe
     (job,) = caller["jobs"].values()
     declared_secrets = load(WORKFLOWS / callee_name)["on"]["workflow_call"]["secrets"]
     assert job["secrets"] != "inherit" and "steps" not in job
-    assert job["secrets"] == {
-        name: f"${{{{ secrets.{name} }}}}" for name in declared_secrets if name != "REVIEW_APP_ID"
-    }
+    assert job["secrets"] == {name: f"${{{{ secrets.{name} }}}}" for name in declared_secrets}
     uses, _, ref = job["uses"].partition("@")
     assert uses == f"joeharris76/theseus/.github/workflows/{callee_name}"
     assert ref == job["with"]["theseus_ref"] == PLACEHOLDER
@@ -667,8 +665,7 @@ def test_the_guard_refuses_a_malformed_tailscale_tag(tag: str) -> None:
 
 
 APP_REFUSAL = "Refuse a caller that did not pass the App secrets"
-APP_IDENTIFIERS = frozenset({"REVIEW_CLIENT_ID", "REVIEW_APP_ID"})
-OPTIONAL_SECRETS = frozenset({"OPENAI_API_KEY"}) | APP_IDENTIFIERS
+OPTIONAL_SECRETS = frozenset({"OPENAI_API_KEY"})
 APP_JOBS = [("review.yml", "sweep"), ("review.yml", "review"), ("gate.yml", "gate"), ("gate.yml", "sweep")]
 
 
@@ -689,7 +686,6 @@ def test_a_secret_bearing_job_fails_loudly_first_when_the_app_secrets_are_empty(
     assert result.stdout.startswith("::error::")
     assert "environment review" in result.stdout
     declared = document["on"]["workflow_call"]["secrets"]
-    assert "REVIEW_CLIENT_ID" in result.stdout
     assert all(secret in result.stdout for secret in declared if secret not in OPTIONAL_SECRETS)
     assert "inherit" not in result.stdout
     assert "map each secret by name" in result.stdout
@@ -697,15 +693,15 @@ def test_a_secret_bearing_job_fails_loudly_first_when_the_app_secrets_are_empty(
 
 
 @pytest.mark.parametrize(("name", "job"), APP_JOBS)
-def test_the_app_check_accepts_either_identifier_and_refuses_neither(name: str, job: str) -> None:
+def test_the_app_check_requires_the_client_id(name: str, job: str) -> None:
     expression = load(WORKFLOWS / name)["jobs"][job]["env"]["HAS_APP"]
-    accepted = "secrets.REVIEW_CLIENT_ID != '' || secrets.REVIEW_APP_ID != ''"
-    expected = {"review.yml": accepted, "gate.yml": f"({accepted}) && secrets.REVIEW_APP_PRIVATE_KEY != ''"}[name]
+    client_id = "secrets.REVIEW_CLIENT_ID != ''"
+    expected = {"review.yml": client_id, "gate.yml": f"{client_id} && secrets.REVIEW_APP_PRIVATE_KEY != ''"}[name]
     assert expression == f"${{{{ {expected} }}}}"
 
 
 @pytest.mark.parametrize("name", CALLEES)
-def test_every_token_step_prefers_the_client_id_and_falls_back_to_the_app_id(name: str) -> None:
+def test_every_token_step_uses_the_client_id(name: str) -> None:
     minters = [
         step
         for _, step in all_steps(load(WORKFLOWS / name))
@@ -713,7 +709,7 @@ def test_every_token_step_prefers_the_client_id_and_falls_back_to_the_app_id(nam
     ]
     assert minters
     for step in minters:
-        assert step["with"]["client-id"] == "${{ secrets.REVIEW_CLIENT_ID || secrets.REVIEW_APP_ID }}"
+        assert step["with"]["client-id"] == "${{ secrets.REVIEW_CLIENT_ID }}"
         assert "app-id" not in step["with"]
 
 
@@ -736,7 +732,6 @@ def test_the_callees_declare_the_secrets_the_docs_list() -> None:
     declared = load(WORKFLOWS / "review.yml")["on"]["workflow_call"]["secrets"]
     assert set(declared) == {
         "REVIEW_CLIENT_ID",
-        "REVIEW_APP_ID",
         "REVIEW_APP_PRIVATE_KEY",
         "REVIEW_GATEWAY_TOKEN",
         "REVIEW_GATEWAY_URL",
@@ -747,7 +742,6 @@ def test_the_callees_declare_the_secrets_the_docs_list() -> None:
     }
     assert set(load(WORKFLOWS / "gate.yml")["on"]["workflow_call"]["secrets"]) == {
         "REVIEW_CLIENT_ID",
-        "REVIEW_APP_ID",
         "REVIEW_APP_PRIVATE_KEY",
     }
 
@@ -760,7 +754,7 @@ def test_an_example_caller_that_maps_the_secrets_by_name_satisfies_the_callee_ex
 ) -> None:
     (job,) = load(EXAMPLES / example)["jobs"].values()
     declared = load(WORKFLOWS / callee_name)["on"]["workflow_call"]["secrets"]
-    assert set(job["secrets"]) == set(declared) - {"REVIEW_APP_ID"}
+    assert set(job["secrets"]) == set(declared)
     assert all(spec["required"] is (name not in OPTIONAL_SECRETS) for name, spec in declared.items())
     assert all(value == f"${{{{ secrets.{name} }}}}" for name, value in job["secrets"].items())
     inputs = load(WORKFLOWS / callee_name)["on"]["workflow_call"]["inputs"]
@@ -772,7 +766,6 @@ def test_the_review_secrets_are_the_declared_names_and_no_callee_declares_the_re
     review = load(WORKFLOWS / "review.yml")["on"]["workflow_call"]["secrets"]
     assert {name for name in review if name.startswith("REVIEW_")} == {
         "REVIEW_CLIENT_ID",
-        "REVIEW_APP_ID",
         "REVIEW_APP_PRIVATE_KEY",
         "REVIEW_GATEWAY_TOKEN",
         "REVIEW_GATEWAY_URL",
