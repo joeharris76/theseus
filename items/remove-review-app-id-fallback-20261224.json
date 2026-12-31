@@ -5,7 +5,11 @@
     "Verify: the release notes name the removal, and each repository's first sweep and review on that release succeed",
     "Guardrail: no repository moves to that release before it passes REVIEW_CLIENT_ID; never print or copy a secret value"
   ],
-  "context": "24 Dec 2026: 0.3.12, 0.3.13 and 0.3.14 shipped with the fallback still in place, so the 'one release only' statement in the documentation and the 0.3.11 notes is out of date. On 24 December the callers of Theseus, benchbox-datagen and benchbox-sqlglot still pass REVIEW_APP_ID; only BenchBox passes REVIEW_CLIENT_ID. Do not remove the fallback until review-client-id-migration-20261224 (Theseus and benchbox-datagen) and fork-theseus-pin-client-id-migration-20261203 (benchbox-sqlglot) are done.\n\n25 Dec 2026: both callers read on each default branch. This replaces the 24 December note, which said benchbox-sqlglot still passed REVIEW_APP_ID.\n\n27 December: Theseus passes REVIEW_CLIENT_ID on main since PR 207. Of the four callers, only benchbox-datagen still passes REVIEW_APP_ID on its default branch.",
+  "acceptance_met": [
+    "Decision gate: BenchBox, Theseus, benchbox-datagen and benchbox-sqlglot all pass REVIEW_CLIENT_ID on their default branches; check each caller, not only the tracker items",
+    "Verify: gate.yml and review.yml declare REVIEW_CLIENT_ID as required and do not reference REVIEW_APP_ID; tests and documents match, and the 'one release only' text is gone"
+  ],
+  "context": "24 Dec 2026: 0.3.12, 0.3.13 and 0.3.14 shipped with the fallback still in place, so the 'one release only' statement in the documentation and the 0.3.11 notes is out of date. On 24 December the callers of Theseus, benchbox-datagen and benchbox-sqlglot still pass REVIEW_APP_ID; only BenchBox passes REVIEW_CLIENT_ID. Do not remove the fallback until review-client-id-migration-20261224 (Theseus and benchbox-datagen) and fork-theseus-pin-client-id-migration-20261203 (benchbox-sqlglot) are done.\n\n25 Dec 2026: both callers read on each default branch. This replaces the 24 December note, which said benchbox-sqlglot still passed REVIEW_APP_ID.\n\n27 December: Theseus passes REVIEW_CLIENT_ID on main since PR 207. Of the four callers, only benchbox-datagen still passes REVIEW_APP_ID on its default branch.\n\n31 December: all four callers pass only REVIEW_CLIENT_ID on their default branches (read from each branch). PR 219 merged as 433983da32ae with a hosted SHIP and a recorded independent review of head ed48b665f12c. Next: publish v0.3.17, move benchbox-datagen first, then benchbox-sqlglot, BenchBox and Theseus. A lock cannot move back, so each move is proven before the next group.",
   "decisions": [
     {
       "actor": "omp-app-client-id-migration",
@@ -93,6 +97,14 @@
       "generation": "6e60e78599ba4272aa649f91441ded6a",
       "op": "take",
       "op_id": "f1fe2dd2a0a6d7aa396e613b7ee0f5d3",
+      "session_id": "903ee93f73ed46f5aaba56182a1ffaef"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2026-12-31T23:54:39Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "e25bc85126b25bf2726df7331c2cd397",
       "session_id": "903ee93f73ed46f5aaba56182a1ffaef"
     }
   ]
