@@ -542,12 +542,17 @@
       "title": "Release Theseus v0.3.5, align repo settings, self-adopt reusable bump/watch workflows, and land omp 19.4.8"
     },
     "remove-review-app-id-fallback-20261224": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2027-01-01T22:20:06Z",
+        "generation": "6e60e78599ba4272aa649f91441ded6a",
+        "renewals": 0,
+        "worker": "omp-app-client-id-migration"
+      },
       "needs": [
         "review-client-id-migration-20261224"
       ],
       "priority": "low",
-      "status": "blocked",
+      "status": "active",
       "title": "Remove the REVIEW_APP_ID fallback from the reusable workflows"
     },
     "remove-unused-data-rule-20261222": {
