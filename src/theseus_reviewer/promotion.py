@@ -479,11 +479,15 @@ def _check_step(target: str, repository: str, *, nested: bool, label: str) -> No
     )
 
 
-def _workflow_references(text: str, repository: str, *, pin: str | None, nested: bool, label: str) -> set[str]:
+def _parse_workflow(text: str, label: str) -> Any:
     try:
-        document = yaml.safe_load(text)
+        return yaml.safe_load(text)
     except (yaml.YAMLError, ValueError, RecursionError) as exc:
         raise PromotionError(f"workflow {label} cannot be parsed: {exc}") from exc
+
+
+def _workflow_references(text: str, repository: str, *, pin: str | None, nested: bool, label: str) -> set[str]:
+    document = _parse_workflow(text, label)
     jobs = document.get("jobs") if isinstance(document, Mapping) else None
     found: set[str] = set()
     if not isinstance(jobs, Mapping):
@@ -1171,6 +1175,61 @@ def executed_surface(
     return frozenset(surface)
 
 
+def _declared_call_names(text: str, label: str) -> dict[str, Mapping[Any, Any]]:
+    document = _parse_workflow(text, label)
+    triggers = document.get("on", document.get(True)) if isinstance(document, Mapping) else None
+    call = triggers.get("workflow_call") if isinstance(triggers, Mapping) else None
+    declared: dict[str, Mapping[Any, Any]] = {}
+    for section in ("inputs", "secrets"):
+        names = call.get(section) if isinstance(call, Mapping) else None
+        declared[section] = names if isinstance(names, Mapping) else {}
+    return declared
+
+
+def _check_caller_contracts(workflows: Mapping[str, str], tree: Mapping[str, bytes], repository: str) -> None:
+    problems: list[str] = []
+    for caller, text in sorted(workflows.items()):
+        document = _parse_workflow(text, caller)
+        jobs = document.get("jobs") if isinstance(document, Mapping) else None
+        if not isinstance(jobs, Mapping):
+            continue
+        for job_id, job in jobs.items():
+            target = job.get("uses") if isinstance(job, Mapping) else None
+            if not isinstance(target, str) or target.strip().startswith("./"):
+                continue
+            path = _theseus_path(target.strip(), repository, caller)
+            if path is None:
+                continue
+            declared = _declared_call_names(tree[path].decode("utf-8", errors="replace"), path)
+            where = f"{caller} job {job_id}"
+            for key, section, kind in (("with", "inputs", "input"), ("secrets", "secrets", "secret")):
+                passed = job.get(key)
+                if key == "secrets" and passed == "inherit":
+                    problems.append(f"{where} uses secrets: inherit; pass each secret of {path} by name")
+                    continue
+                if passed is None:
+                    passed = {}
+                if not isinstance(passed, Mapping):
+                    problems.append(f"{where} has a {key} block that is not a mapping")
+                    continue
+                names = declared[section]
+                passed_names = {str(name).casefold() for name in passed}
+                declared_names = {str(name).casefold() for name in names}
+                problems.extend(
+                    f"{where} does not pass the {kind} {name}, which {path} requires"
+                    for name, spec in names.items()
+                    if isinstance(spec, Mapping)
+                    and spec.get("required") is True
+                    and str(name).casefold() not in passed_names
+                )
+                problems.extend(
+                    f"{where} passes the {kind} {name}, which {path} does not declare"
+                    for name in passed
+                    if str(name).casefold() not in declared_names
+                )
+    _require(not problems, "; ".join(problems))
+
+
 def is_staging_path(path: str) -> bool:
     return path == STAGED_PROMOTION_DIR or path.startswith(f"{STAGED_PROMOTION_DIR}/")
 
@@ -1500,10 +1559,12 @@ def verify_lock_change(
         "theseus lock delta_sha256 does not match the materialized upstream delta",
     )
     base_workflows: dict[str, str] = {}
+    head_callers: Mapping[str, str] = {}
     head_workflows: dict[str, str] = {}
     if workflow_loader is not None:
         base_workflows = {f"{base_sha}:{name}": text for name, text in workflow_loader(base_sha).items()}
-        head_workflows = {f"{head_sha}:{name}": text for name, text in workflow_loader(head_sha).items()}
+        head_callers = workflow_loader(head_sha)
+        head_workflows = {f"{head_sha}:{name}": text for name, text in head_callers.items()}
     executed_surface(
         new_tree,
         package=head_lock.package,
@@ -1511,6 +1572,7 @@ def verify_lock_change(
         consumer_workflows={**base_workflows, **head_workflows},
         pins={**dict.fromkeys(base_workflows, base_pin), **dict.fromkeys(head_workflows, head_lock.source_commit)},
     )
+    _check_caller_contracts(head_callers, new_tree, head_lock.repository)
     return PromotionRecord(
         head_sha=head_sha,
         old_source_sha256=old_source_sha256,
