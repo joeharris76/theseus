@@ -6,7 +6,11 @@
     "Verify the command on a throwaway repository: it reports a commit made on a detached HEAD, and reports nothing for a worktree whose commits are all on its branch.",
     "Guardrail: documentation only. Do not copy BenchBox's worktree tool into Theseus, delete no branch and remove no worktree under this item."
   ],
-  "context": "BenchBox holds the same case in its tool through PR 5722 (worktree-idle-retirement-20270101, BenchBox tracker). Recount with: git fsck --unreachable --no-progress. The count changes as reflogs expire.",
+  "acceptance_met": [
+    "Decision gate: the owner chooses to keep the unattached commits in one backup bundle outside the repository, or to let them go. Until then, run no git gc or git prune in the primary clone.",
+    "If kept: git bundle verify passes and the bundle contains all 57 commits. Record its path and size here."
+  ],
+  "context": "BenchBox holds the same case in its tool through PR 5722 (worktree-idle-retirement-20270101, BenchBox tracker). Recount with: git fsck --unreachable --no-progress. The count changes as reflogs expire.\n\n1 January 2027: backup made at ~/Developer/theseus-draft-patches/theseus-unattached-commits-20270101.bundle (2,633,025 bytes, sha256 8975ce5ecaa69d01731d76d0c8e57aefe08972f83bb937297ad5a5f7a8bf3613). git bundle verify passes, and all 57 commits were restored from it into an empty repository. The .tsv beside it lists each commit, date and subject. The hold on git gc and git prune is no longer needed for these 57. Left: the text change and its test.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:aeae53d318e6049c822f6837",
@@ -37,6 +41,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "c37f14e2779a4f96b0676b5e744c50a1",
+      "session_id": "d2f76ddbb5484177a10dbfd690801212"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:aeae53d318e6049c822f6837",
+      "at": "2027-01-01T18:19:01Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "61df7f88282d419eaa9e70988bffc40f",
       "session_id": "d2f76ddbb5484177a10dbfd690801212"
     }
   ]
