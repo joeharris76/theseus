@@ -7,6 +7,17 @@
     "Guardrail: documentation only. Do not copy BenchBox's worktree tool into Theseus, delete no branch and remove no worktree under this item."
   ],
   "context": "BenchBox holds the same case in its tool through PR 5722 (worktree-idle-retirement-20270101, BenchBox tracker). Recount with: git fsck --unreachable --no-progress. The count changes as reflogs expire.",
+  "decisions": [
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:aeae53d318e6049c822f6837",
+      "id": 1,
+      "kind": "decision",
+      "recorded_at": "2027-01-01T18:18:58Z",
+      "session": "d2f76ddbb5484177a10dbfd690801212",
+      "source": "Joe, choice reply on 1 January 2027: \"Arm #5639; restart gateway and verify reviews after merge, Back up the 57 commits, Delete theseus-policy-retry-exercise\"",
+      "text": "Keep the 57 unattached commits in one backup bundle outside the repository."
+    }
+  ],
   "description": "Git deletes a worktree's own HEAD history with its folder. A commit made off the branch (detached, amended or rebased away) can be held only by that history. CONTRIBUTING.md, Worktree hygiene, does not ask for this check. On 1 January 2027, 43 Theseus worktrees were removed after checking branches, clean status and use, but not HEAD history. Afterwards the clone had 120 commits that no ref reaches. 57 match no branch commit by tree, patch or subject: 26 stash entries, 2 scratch merges and 29 ordinary commits. Which of them the removal released is unknown. The 29 look like earlier versions of merged work, scratch tests and probes, judged by subject and by how many added lines are on main, not by reading each one. Git may delete such commits in automatic cleanup.",
   "links": [
     "https://github.com/BenchBox-dev/BenchBox/pull/5722"
@@ -18,6 +29,14 @@
       "client": "omp-coding-agent",
       "op": "create",
       "op_id": "b066c8506c694cd2b2d2f21322f977f9",
+      "session_id": "d2f76ddbb5484177a10dbfd690801212"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:aeae53d318e6049c822f6837",
+      "at": "2027-01-01T18:18:58Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "c37f14e2779a4f96b0676b5e744c50a1",
       "session_id": "d2f76ddbb5484177a10dbfd690801212"
     }
   ]
