@@ -484,7 +484,7 @@ def _check_step(target: str, repository: str, *, nested: bool, label: str) -> No
 def _parse_workflow(text: str, label: str) -> Any:
     try:
         return yaml.safe_load(text)
-    except (yaml.YAMLError, ValueError, RecursionError, AttributeError, KeyError) as exc:
+    except (yaml.YAMLError, ValueError, RecursionError, AttributeError, LookupError) as exc:
         raise PromotionError(f"workflow {label} cannot be parsed: {exc}") from exc
 
 
@@ -1191,7 +1191,7 @@ def _declared_call_names(text: str, label: str) -> dict[str, Mapping[Any, Any]]:
 def _require_call_names(names: Iterable[Any], where: str) -> None:
     _require(
         all(isinstance(name, str) and _CALL_NAME.fullmatch(name) is not None for name in names),
-        f"{where} that GitHub does not accept",
+        f"{where} that is not a plain name; rename it or put it in quotes",
     )
 
 
@@ -1227,6 +1227,7 @@ def _check_caller_contracts(workflows: Mapping[str, str], tree: Mapping[str, byt
                     continue
                 _require_call_names(passed, f"{where} has a name in its {key} block")
                 names = declared[section]
+                _require_call_names(names, f"{path} declares a name in its {section}")
                 passed_names = {name.casefold() for name in passed}
                 declared_names = {name.casefold() for name in names}
                 problems.extend(

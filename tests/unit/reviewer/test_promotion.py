@@ -889,7 +889,7 @@ def test_malformed_caller_names_hold_without_being_repeated(name: str) -> None:
         _caller(GOOD_WITH, {**GOOD_SECRETS, name: "v"}),
         _caller(GOOD_WITH, GOOD_SECRETS).replace('"call"', json.dumps(name)),
     ):
-        with pytest.raises(promotion.PromotionError, match="that GitHub does not accept") as refused:
+        with pytest.raises(promotion.PromotionError, match="that is not a plain name") as refused:
             _verify_callers({"w.yml": workflow})
         assert len(str(refused.value)) < 200 and "\n" not in str(refused.value)
 
@@ -901,7 +901,7 @@ def test_caller_names_that_are_not_text_hold() -> None:
             f"jobs:\n  ? {key}\n  : uses: {call}\n",
             f"jobs:\n  call:\n    uses: {call}\n    with:\n      ? {key}\n      : 1\n",
         ):
-            with pytest.raises(promotion.PromotionError, match="that GitHub does not accept"):
+            with pytest.raises(promotion.PromotionError, match="that is not a plain name"):
                 _verify_callers({"w.yml": workflow})
 
 
@@ -934,7 +934,13 @@ def test_many_calling_jobs_read_the_called_workflow_once_and_keep_the_message_sh
     assert len(str(refused.value)) < 2000
 
 
-@pytest.mark.parametrize("text", ['a: !!timestamp "zz"', 'a: !!bool "zz"'])
+def test_called_workflow_that_declares_a_name_that_is_not_text_holds() -> None:
+    callee = CALLEE.replace(b"OPENAI_API_KEY: {required: false}", b"on: {required: false}")
+    with pytest.raises(promotion.PromotionError, match="declares a name in its secrets that is not a plain name"):
+        _verify_callers({"w.yml": _caller(GOOD_WITH, GOOD_SECRETS)}, callee=callee)
+
+
+@pytest.mark.parametrize("text", ['a: !!timestamp "zz"', 'a: !!bool "zz"', 'a: !!int ""'])
 def test_workflow_with_an_invalid_typed_value_holds(text: str) -> None:
     with pytest.raises(promotion.PromotionError, match="cannot be parsed"):
         _verify_callers({"w.yml": text})
