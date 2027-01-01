@@ -5,6 +5,10 @@
     "Keep the lab folder until small-review-fallback-check-20261230 and backup-reviewer-blocks-more-20261230 (BenchBox tracker) are closed, because both can reuse it. Then delete it.",
     "Guardrail: delete nothing else."
   ],
+  "acceptance_met": [
+    "Verify, before deletion: the run numbers and results are in the closing note of review-refused-on-policy-change-not-retried-20261225 (BenchBox tracker)."
+  ],
+  "context": "1 January 2027: the repository still exists, all five workflows are active and scheduled sweeps still run (92 runs in total, the last at 12:58 UTC). The results are in the closing note of the BenchBox item, so nothing would be lost by deleting it. Only the owner's answer is missing. Keep the failover-lab folder: small-review-fallback-check-20261230 and backup-reviewer-blocks-more-20261230 are still open.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
@@ -35,6 +39,14 @@
       "op": "decide",
       "op_id": "93d6e8eab9324a73a84bf7490531a996",
       "session_id": "42b617544c1a4df6af57828c9a5f7fb1"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:aeae53d318e6049c822f6837",
+      "at": "2027-01-01T18:15:51Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "fcab44fca9f441488590409e485f1a58",
+      "session_id": "d2f76ddbb5484177a10dbfd690801212"
     }
   ]
 }
