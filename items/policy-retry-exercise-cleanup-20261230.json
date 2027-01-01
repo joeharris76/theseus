@@ -6,9 +6,10 @@
     "Guardrail: delete nothing else."
   ],
   "acceptance_met": [
+    "Decision gate: the owner deletes the repository or approves its deletion. Until then, disabling its workflows is enough to stop the cost, also with the owner's approval.",
     "Verify, before deletion: the run numbers and results are in the closing note of review-refused-on-policy-change-not-retried-20261225 (BenchBox tracker)."
   ],
-  "context": "1 January 2027: the repository still exists, all five workflows are active and scheduled sweeps still run (92 runs in total, the last at 12:58 UTC). The results are in the closing note of the BenchBox item, so nothing would be lost by deleting it. Only the owner's answer is missing. Keep the failover-lab folder: small-review-fallback-check-20261230 and backup-reviewer-blocks-more-20261230 are still open.",
+  "context": "1 January 2027: the repository still exists, all five workflows are active and scheduled sweeps still run (92 runs in total, the last at 12:58 UTC). The results are in the closing note of the BenchBox item, so nothing would be lost by deleting it. Only the owner's answer is missing. Keep the failover-lab folder: small-review-fallback-check-20261230 and backup-reviewer-blocks-more-20261230 are still open.\n\n1 January 2027, 18:20 UTC: the repository is deleted; GitHub now answers 404. Its README is kept as policy-retry-exercise-README.md in ~/Developer/theseus-draft-patches, because the BenchBox closing note refers to it. Left: the failover-lab folder, after both BenchBox items are closed.",
   "decisions": [
     {
       "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:2a3baa8e181da12261d7e7b9",
@@ -64,6 +65,14 @@
       "client": "omp-coding-agent",
       "op": "decide",
       "op_id": "cec68039fb104ae2bdffd7636229df28",
+      "session_id": "d2f76ddbb5484177a10dbfd690801212"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:aeae53d318e6049c822f6837",
+      "at": "2027-01-01T18:18:56Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "e1a37334ff6b40f5b775d16368e28921",
       "session_id": "d2f76ddbb5484177a10dbfd690801212"
     }
   ]
