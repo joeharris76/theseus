@@ -962,6 +962,13 @@
       "priority": "high",
       "status": "done",
       "title": "Release reviewed data and shared range changes"
+    },
+    "worktree-removal-head-history-20270101": {
+      "claim": null,
+      "needs": [],
+      "priority": "low",
+      "status": "open",
+      "title": "Check commits that no branch holds, and make the worktree cleanup rule look for them"
     }
   },
   "schema_version": 3
