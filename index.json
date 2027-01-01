@@ -576,6 +576,13 @@
       "status": "dropped",
       "title": "Recover an oversized data review after exact-head attestation becomes available"
     },
+    "review-callers-secrets-match-pinned-workflow-20270101": {
+      "claim": null,
+      "needs": [],
+      "priority": "medium",
+      "status": "open",
+      "title": "Refuse a lock change whose review callers pass the wrong secrets or inputs"
+    },
     "review-client-id-migration-20261224": {
       "claim": null,
       "needs": [],
