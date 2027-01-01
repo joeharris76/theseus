@@ -577,10 +577,15 @@
       "title": "Recover an oversized data review after exact-head attestation becomes available"
     },
     "review-callers-secrets-match-pinned-workflow-20270101": {
-      "claim": null,
+      "claim": {
+        "expires_at": "2027-01-02T21:54:59Z",
+        "generation": "26a5a6571a594efb810871eaa963b5b0",
+        "renewals": 0,
+        "worker": "omp-caller-secrets-check"
+      },
       "needs": [],
       "priority": "medium",
-      "status": "open",
+      "status": "active",
       "title": "Refuse a lock change whose review callers pass the wrong secrets or inputs"
     },
     "review-client-id-migration-20261224": {
