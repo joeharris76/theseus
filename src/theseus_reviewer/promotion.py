@@ -42,6 +42,8 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 _REPO_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _PACKAGE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
 _WORKFLOW_PATH = re.compile(r"\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml")
+_CALL_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,99}")
+_CALLER_PROBLEMS_SHOWN = 10
 
 LOCK_REQUIRED_KEYS = frozenset(
     {
@@ -482,7 +484,7 @@ def _check_step(target: str, repository: str, *, nested: bool, label: str) -> No
 def _parse_workflow(text: str, label: str) -> Any:
     try:
         return yaml.safe_load(text)
-    except (yaml.YAMLError, ValueError, RecursionError) as exc:
+    except (yaml.YAMLError, ValueError, RecursionError, AttributeError, KeyError) as exc:
         raise PromotionError(f"workflow {label} cannot be parsed: {exc}") from exc
 
 
@@ -1186,8 +1188,16 @@ def _declared_call_names(text: str, label: str) -> dict[str, Mapping[Any, Any]]:
     return declared
 
 
+def _require_call_names(names: Iterable[Any], where: str) -> None:
+    _require(
+        all(isinstance(name, str) and _CALL_NAME.fullmatch(name) is not None for name in names),
+        f"{where} that GitHub does not accept",
+    )
+
+
 def _check_caller_contracts(workflows: Mapping[str, str], tree: Mapping[str, bytes], repository: str) -> None:
     problems: list[str] = []
+    contracts: dict[str, dict[str, Mapping[Any, Any]]] = {}
     for caller, text in sorted(workflows.items()):
         document = _parse_workflow(text, caller)
         jobs = document.get("jobs") if isinstance(document, Mapping) else None
@@ -1200,7 +1210,10 @@ def _check_caller_contracts(workflows: Mapping[str, str], tree: Mapping[str, byt
             path = _theseus_path(target.strip(), repository, caller)
             if path is None:
                 continue
-            declared = _declared_call_names(tree[path].decode("utf-8", errors="replace"), path)
+            _require_call_names([job_id], f"{caller} has a job id")
+            if path not in contracts:
+                contracts[path] = _declared_call_names(tree[path].decode("utf-8", errors="replace"), path)
+            declared = contracts[path]
             where = f"{caller} job {job_id}"
             for key, section, kind in (("with", "inputs", "input"), ("secrets", "secrets", "secret")):
                 passed = job.get(key)
@@ -1212,22 +1225,25 @@ def _check_caller_contracts(workflows: Mapping[str, str], tree: Mapping[str, byt
                 if not isinstance(passed, Mapping):
                     problems.append(f"{where} has a {key} block that is not a mapping")
                     continue
+                _require_call_names(passed, f"{where} has a name in its {key} block")
                 names = declared[section]
-                passed_names = {str(name).casefold() for name in passed}
-                declared_names = {str(name).casefold() for name in names}
+                passed_names = {name.casefold() for name in passed}
+                declared_names = {name.casefold() for name in names}
                 problems.extend(
                     f"{where} does not pass the {kind} {name}, which {path} requires"
                     for name, spec in names.items()
                     if isinstance(spec, Mapping)
                     and spec.get("required") is True
-                    and str(name).casefold() not in passed_names
+                    and name.casefold() not in passed_names
                 )
                 problems.extend(
                     f"{where} passes the {kind} {name}, which {path} does not declare"
                     for name in passed
-                    if str(name).casefold() not in declared_names
+                    if name.casefold() not in declared_names
                 )
-    _require(not problems, "; ".join(problems))
+    hidden = len(problems) - _CALLER_PROBLEMS_SHOWN
+    summary = "; ".join(problems[:_CALLER_PROBLEMS_SHOWN])
+    _require(not problems, f"{summary}; and {hidden} more" if hidden > 0 else summary)
 
 
 def is_staging_path(path: str) -> bool:

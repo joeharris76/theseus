@@ -878,6 +878,68 @@ def test_caller_names_match_in_any_letter_case() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["x\n::set-output name=decision::review", "\ud800", "n" * 500, "", "a b"],
+    ids=["newline", "surrogate", "long", "empty", "space"],
+)
+def test_malformed_caller_names_hold_without_being_repeated(name: str) -> None:
+    for workflow in (
+        _caller({**GOOD_WITH, name: 1}, GOOD_SECRETS),
+        _caller(GOOD_WITH, {**GOOD_SECRETS, name: "v"}),
+        _caller(GOOD_WITH, GOOD_SECRETS).replace('"call"', json.dumps(name)),
+    ):
+        with pytest.raises(promotion.PromotionError, match="that GitHub does not accept") as refused:
+            _verify_callers({"w.yml": workflow})
+        assert len(str(refused.value)) < 200 and "\n" not in str(refused.value)
+
+
+def test_caller_names_that_are_not_text_hold() -> None:
+    call = f"{THESEUS}/.github/workflows/review.yml@{SHA_B}"
+    for key in ("0x" + "f" * 5000, "true", "1.5"):
+        for workflow in (
+            f"jobs:\n  ? {key}\n  : uses: {call}\n",
+            f"jobs:\n  call:\n    uses: {call}\n    with:\n      ? {key}\n      : 1\n",
+        ):
+            with pytest.raises(promotion.PromotionError, match="that GitHub does not accept"):
+                _verify_callers({"w.yml": workflow})
+
+
+@pytest.mark.parametrize("key", ["with", "secrets"])
+def test_caller_block_that_is_not_a_mapping_holds(key: str) -> None:
+    blocks: dict[str, Any] = {"with": GOOD_WITH, "secrets": GOOD_SECRETS, key: ["v"]}
+    with pytest.raises(promotion.PromotionError, match=f"has a {key} block that is not a mapping"):
+        _verify_callers({"w.yml": _caller(blocks["with"], blocks["secrets"])})
+
+
+def test_declared_secret_without_a_body_is_optional() -> None:
+    callee = CALLEE.replace(b"OPENAI_API_KEY: {required: false}", b"OPENAI_API_KEY:")
+    assert callee != CALLEE
+    _verify_callers({"w.yml": _caller(GOOD_WITH, GOOD_SECRETS)}, callee=callee)
+    _verify_callers({"w.yml": _caller(GOOD_WITH, {**GOOD_SECRETS, "OPENAI_API_KEY": "v"})}, callee=callee)
+
+
+def test_many_calling_jobs_read_the_called_workflow_once_and_keep_the_message_short(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reads: list[str] = []
+    original = promotion._declared_call_names
+    monkeypatch.setattr(
+        promotion, "_declared_call_names", lambda text, label: (reads.append(label), original(text, label))[1]
+    )
+    job = json.loads(_caller(GOOD_WITH, {}))["jobs"]["call"]
+    with pytest.raises(promotion.PromotionError, match="and 390 more") as refused:
+        _verify_callers({"w.yml": json.dumps({"jobs": {f"j{index}": job for index in range(200)}})})
+    assert reads == [".github/workflows/review.yml"]
+    assert len(str(refused.value)) < 2000
+
+
+@pytest.mark.parametrize("text", ['a: !!timestamp "zz"', 'a: !!bool "zz"'])
+def test_workflow_with_an_invalid_typed_value_holds(text: str) -> None:
+    with pytest.raises(promotion.PromotionError, match="cannot be parsed"):
+        _verify_callers({"w.yml": text})
+
+
 def test_caller_refusal_does_not_repeat_the_secret_value() -> None:
     with pytest.raises(promotion.PromotionError) as refused:
         _verify_callers({"w.yml": _caller(GOOD_WITH, {**GOOD_SECRETS, "REVIEW_APP_ID": "ghp_literal"})})
