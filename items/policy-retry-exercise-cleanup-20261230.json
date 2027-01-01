@@ -17,6 +17,16 @@
       "recorded_at": "2026-12-30T13:24:07Z",
       "session": "42b617544c1a4df6af57828c9a5f7fb1",
       "text": "May the private repository joeharris76/theseus-policy-retry-exercise be deleted, or will the owner delete it?"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:aeae53d318e6049c822f6837",
+      "answers": 1,
+      "id": 2,
+      "kind": "decision",
+      "recorded_at": "2027-01-01T18:18:54Z",
+      "session": "d2f76ddbb5484177a10dbfd690801212",
+      "source": "Joe, choice reply on 1 January 2027: \"Arm #5639; restart gateway and verify reviews after merge, Back up the 57 commits, Delete theseus-policy-retry-exercise\"",
+      "text": "Delete the private repository joeharris76/theseus-policy-retry-exercise."
     }
   ],
   "description": "The private repository joeharris76/theseus-policy-retry-exercise served the test of 29 December 2026. Its scheduled sweeps still run, six times from 20:57 UTC on 29 December to 10:57 UTC on 30 December, and use Actions minutes for nothing. The folder ~/Developer/worktrees/failover-lab (9 MB) holds the raw model comparison.",
@@ -46,6 +56,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "fcab44fca9f441488590409e485f1a58",
+      "session_id": "d2f76ddbb5484177a10dbfd690801212"
+    },
+    {
+      "actor": "mcp:omp-coding-agent:joe@joe-mac-mini.local:aeae53d318e6049c822f6837",
+      "at": "2027-01-01T18:18:54Z",
+      "client": "omp-coding-agent",
+      "op": "decide",
+      "op_id": "cec68039fb104ae2bdffd7636229df28",
       "session_id": "d2f76ddbb5484177a10dbfd690801212"
     }
   ]
