@@ -9,7 +9,7 @@
     "Decision gate: BenchBox, Theseus, benchbox-datagen and benchbox-sqlglot all pass REVIEW_CLIENT_ID on their default branches; check each caller, not only the tracker items",
     "Verify: gate.yml and review.yml declare REVIEW_CLIENT_ID as required and do not reference REVIEW_APP_ID; tests and documents match, and the 'one release only' text is gone"
   ],
-  "context": "24 Dec 2026: 0.3.12, 0.3.13 and 0.3.14 shipped with the fallback still in place, so the 'one release only' statement in the documentation and the 0.3.11 notes is out of date. On 24 December the callers of Theseus, benchbox-datagen and benchbox-sqlglot still pass REVIEW_APP_ID; only BenchBox passes REVIEW_CLIENT_ID. Do not remove the fallback until review-client-id-migration-20261224 (Theseus and benchbox-datagen) and fork-theseus-pin-client-id-migration-20261203 (benchbox-sqlglot) are done.\n\n25 Dec 2026: both callers read on each default branch. This replaces the 24 December note, which said benchbox-sqlglot still passed REVIEW_APP_ID.\n\n27 December: Theseus passes REVIEW_CLIENT_ID on main since PR 207. Of the four callers, only benchbox-datagen still passes REVIEW_APP_ID on its default branch.\n\n31 December: all four callers pass only REVIEW_CLIENT_ID on their default branches (read from each branch). PR 219 merged as 433983da32ae with a hosted SHIP and a recorded independent review of head ed48b665f12c. Next: publish v0.3.17, move benchbox-datagen first, then benchbox-sqlglot, BenchBox and Theseus. A lock cannot move back, so each move is proven before the next group.\n\n31 December: v0.3.17 published at 433983da32ae; its notes name the removal. benchbox-datagen moved first: PR 130, merge 2781c40e5c70. On main with 0.3.17, gate sweep 53064773147 and review sweep 53064773149 minted with client-id and no app-id warning. Before the other three move, one full review on 0.3.17 (Install omp step ran) must succeed there.",
+  "context": "24 Dec 2026: 0.3.12, 0.3.13 and 0.3.14 shipped with the fallback still in place, so the 'one release only' statement in the documentation and the 0.3.11 notes is out of date. On 24 December the callers of Theseus, benchbox-datagen and benchbox-sqlglot still pass REVIEW_APP_ID; only BenchBox passes REVIEW_CLIENT_ID. Do not remove the fallback until review-client-id-migration-20261224 (Theseus and benchbox-datagen) and fork-theseus-pin-client-id-migration-20261203 (benchbox-sqlglot) are done.\n\n25 Dec 2026: both callers read on each default branch. This replaces the 24 December note, which said benchbox-sqlglot still passed REVIEW_APP_ID.\n\n27 December: Theseus passes REVIEW_CLIENT_ID on main since PR 207. Of the four callers, only benchbox-datagen still passes REVIEW_APP_ID on its default branch.\n\n31 December: all four callers pass only REVIEW_CLIENT_ID on their default branches (read from each branch). PR 219 merged as 433983da32ae with a hosted SHIP and a recorded independent review of head ed48b665f12c. Next: publish v0.3.17, move benchbox-datagen first, then benchbox-sqlglot, BenchBox and Theseus. A lock cannot move back, so each move is proven before the next group.\n\n31 December: v0.3.17 published at 433983da32ae; its notes name the removal. benchbox-datagen moved first: PR 130, merge 2781c40e5c70. On main with 0.3.17, gate sweep 53064773147 and review sweep 53064773149 minted with client-id and no app-id warning. Before the other three move, one full review on 0.3.17 (Install omp step ran) must succeed there.\n\n1 January: no lock PR to 0.3.17 is open yet for the other three repositories. Agreed with the session that moves the shared omp pin (BenchBox PR 5639): open the benchbox-sqlglot and Theseus lock PRs only after it reports the gateway restart. Merge neither before datagen has passed a full review and the PR's own review ran Install omp with a valid verdict. BenchBox waits for that session's separate go-ahead.",
   "decisions": [
     {
       "actor": "omp-app-client-id-migration",
@@ -113,6 +113,14 @@
       "client": "omp-coding-agent",
       "op": "update",
       "op_id": "b024af19e30973b2a417b860cb4e4047",
+      "session_id": "903ee93f73ed46f5aaba56182a1ffaef"
+    },
+    {
+      "actor": "omp-app-client-id-migration",
+      "at": "2027-01-01T18:19:49Z",
+      "client": "omp-coding-agent",
+      "op": "update",
+      "op_id": "8d725a2092819de8ccedcfac5dbca60e",
       "session_id": "903ee93f73ed46f5aaba56182a1ffaef"
     }
   ]
