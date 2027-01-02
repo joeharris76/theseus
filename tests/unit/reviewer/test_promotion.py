@@ -819,6 +819,169 @@ def test_workflow_references_from_the_base_widen_the_surface() -> None:
         promotion.verify_lock_change(**inputs)
 
 
+REPO_ROOT = Path(__file__).resolve().parents[3]
+CALLEE = b"""\
+on:
+  workflow_call:
+    inputs:
+      environment: {required: true, type: string}
+      theseus_ref: {required: true, type: string, default: x}
+      gated_base: {type: string}
+    secrets:
+      REVIEW_CLIENT_ID: {required: true}
+      REVIEW_APP_PRIVATE_KEY: {required: true}
+      OPENAI_API_KEY: {required: false}
+jobs: {}
+"""
+GOOD_WITH = {"environment": "review", "theseus_ref": SHA_B}
+GOOD_SECRETS = {
+    "REVIEW_CLIENT_ID": "${{ secrets.REVIEW_CLIENT_ID }}",
+    "REVIEW_APP_PRIVATE_KEY": "${{ secrets.PRIVATE }}",
+}
+
+
+def _caller(with_: Any, secrets: Any, *, pin: str = SHA_B) -> str:
+    job = {"uses": f"{THESEUS}/.github/workflows/review.yml@{pin}", "with": with_, "secrets": secrets}
+    return json.dumps({"jobs": {"call": job}})
+
+
+def _verify_callers(head: dict[str, str], base: dict[str, str] | None = None, callee: bytes = CALLEE) -> None:
+    inputs = _preparation_inputs(new_extra={".github/workflows/review.yml": callee})
+    inputs["workflow_loader"] = lambda ref: head if ref == SHA_A else (base or {})
+    assert promotion.verify_lock_change(**inputs) is not None
+
+
+@pytest.mark.parametrize(
+    ("with_", "secrets", "message"),
+    [
+        (GOOD_WITH, {**GOOD_SECRETS, "REVIEW_APP_ID": "v"}, "passes the secret REVIEW_APP_ID"),
+        (GOOD_WITH, {"REVIEW_APP_PRIVATE_KEY": "v"}, "does not pass the secret REVIEW_CLIENT_ID"),
+        (GOOD_WITH, None, "does not pass the secret REVIEW_CLIENT_ID"),
+        ({**GOOD_WITH, "extra": 1}, GOOD_SECRETS, "passes the input extra"),
+        ({"environment": "review"}, GOOD_SECRETS, "does not pass the input theseus_ref"),
+        (GOOD_WITH, "inherit", "uses secrets: inherit"),
+    ],
+)
+def test_head_caller_that_github_would_not_start_holds(with_: Any, secrets: Any, message: str) -> None:
+    with pytest.raises(promotion.PromotionError, match=rf"w\.yml job call {message}"):
+        _verify_callers({"w.yml": _caller(with_, secrets)})
+
+
+def test_caller_names_match_in_any_letter_case() -> None:
+    _verify_callers(
+        {
+            "w.yml": _caller(
+                {name.upper(): value for name, value in GOOD_WITH.items()},
+                {name.lower(): value for name, value in GOOD_SECRETS.items()},
+            )
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["x\n::set-output name=decision::review", "\ud800", "n" * 500, "", "a b"],
+    ids=["newline", "surrogate", "long", "empty", "space"],
+)
+def test_malformed_caller_names_hold_without_being_repeated(name: str) -> None:
+    for workflow in (
+        _caller({**GOOD_WITH, name: 1}, GOOD_SECRETS),
+        _caller(GOOD_WITH, {**GOOD_SECRETS, name: "v"}),
+        _caller(GOOD_WITH, GOOD_SECRETS).replace('"call"', json.dumps(name)),
+    ):
+        with pytest.raises(promotion.PromotionError, match="that is not a plain name") as refused:
+            _verify_callers({"w.yml": workflow})
+        assert len(str(refused.value)) < 200 and "\n" not in str(refused.value)
+
+
+def test_caller_names_that_are_not_text_hold() -> None:
+    call = f"{THESEUS}/.github/workflows/review.yml@{SHA_B}"
+    for key in ("0x" + "f" * 5000, "true", "1.5"):
+        for workflow in (
+            f"jobs:\n  ? {key}\n  : uses: {call}\n",
+            f"jobs:\n  call:\n    uses: {call}\n    with:\n      ? {key}\n      : 1\n",
+        ):
+            with pytest.raises(promotion.PromotionError, match="that is not a plain name"):
+                _verify_callers({"w.yml": workflow})
+
+
+@pytest.mark.parametrize("key", ["with", "secrets"])
+def test_caller_block_that_is_not_a_mapping_holds(key: str) -> None:
+    blocks: dict[str, Any] = {"with": GOOD_WITH, "secrets": GOOD_SECRETS, key: ["v"]}
+    with pytest.raises(promotion.PromotionError, match=f"has a {key} block that is not a mapping"):
+        _verify_callers({"w.yml": _caller(blocks["with"], blocks["secrets"])})
+
+
+def test_declared_secret_without_a_body_is_optional() -> None:
+    callee = CALLEE.replace(b"OPENAI_API_KEY: {required: false}", b"OPENAI_API_KEY:")
+    assert callee != CALLEE
+    _verify_callers({"w.yml": _caller(GOOD_WITH, GOOD_SECRETS)}, callee=callee)
+    _verify_callers({"w.yml": _caller(GOOD_WITH, {**GOOD_SECRETS, "OPENAI_API_KEY": "v"})}, callee=callee)
+
+
+def test_many_calling_jobs_read_the_called_workflow_once_and_keep_the_message_short(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reads: list[str] = []
+    original = promotion._declared_call_names
+    monkeypatch.setattr(
+        promotion, "_declared_call_names", lambda text, label: (reads.append(label), original(text, label))[1]
+    )
+    job = json.loads(_caller(GOOD_WITH, {}))["jobs"]["call"]
+    with pytest.raises(promotion.PromotionError, match="and 390 more") as refused:
+        _verify_callers({"w.yml": json.dumps({"jobs": {f"j{index}": job for index in range(200)}})})
+    assert reads == [".github/workflows/review.yml"]
+    assert len(str(refused.value)) < 2000
+
+
+def test_called_workflow_that_declares_a_name_that_is_not_text_holds() -> None:
+    callee = CALLEE.replace(b"OPENAI_API_KEY: {required: false}", b"on: {required: false}")
+    with pytest.raises(promotion.PromotionError, match="declares a name in its secrets that is not a plain name"):
+        _verify_callers({"w.yml": _caller(GOOD_WITH, GOOD_SECRETS)}, callee=callee)
+
+
+@pytest.mark.parametrize("text", ['a: !!timestamp "zz"', 'a: !!bool "zz"', 'a: !!int ""'])
+def test_workflow_with_an_invalid_typed_value_holds(text: str) -> None:
+    with pytest.raises(promotion.PromotionError, match="cannot be parsed"):
+        _verify_callers({"w.yml": text})
+
+
+def test_caller_refusal_does_not_repeat_the_secret_value() -> None:
+    with pytest.raises(promotion.PromotionError) as refused:
+        _verify_callers({"w.yml": _caller(GOOD_WITH, {**GOOD_SECRETS, "REVIEW_APP_ID": "ghp_literal"})})
+    assert "ghp_literal" not in str(refused.value)
+
+
+def test_correct_head_caller_passes_whatever_the_base_caller_passes() -> None:
+    base = _caller({}, {"REVIEW_APP_ID": "v"}, pin=SHA_C)
+    inputs = _preparation_inputs(
+        old_extra={".github/workflows/review.yml": b"jobs: {}\n"},
+        new_extra={".github/workflows/review.yml": CALLEE},
+    )
+    inputs["workflow_loader"] = lambda ref: {"w.yml": _caller(GOOD_WITH, GOOD_SECRETS) if ref == SHA_A else base}
+    assert promotion.verify_lock_change(**inputs) is not None
+
+
+def test_job_that_does_not_call_theseus_has_no_caller_contract() -> None:
+    other = "jobs:\n  a:\n    uses: someone/else/.github/workflows/x.yml@v1\n    secrets: inherit\n"
+    _verify_callers({"w.yml": other + "  b:\n    uses: ./.github/workflows/local.yml\n    secrets: inherit\n"})
+
+
+def test_shipped_consumer_callers_match_the_shipped_reusable_workflows() -> None:
+    shipped = {
+        f".github/workflows/{path.name}": path.read_bytes() for path in (REPO_ROOT / ".github/workflows").glob("*.yml")
+    }
+    callers = {
+        f".github/workflows/{path.name}": path.read_text(encoding="utf-8").replace("THESEUS_COMMIT_SHA", SHA_B)
+        for path in (REPO_ROOT / "examples/consumer/.github/workflows").glob("*.yml")
+    }
+    called = "".join(callers.values())
+    assert "/gate.yml@" in called and "/review.yml@" in called
+    inputs = _preparation_inputs(new_extra=shipped)
+    inputs["workflow_loader"] = lambda ref: callers if ref == SHA_A else {}
+    assert promotion.verify_lock_change(**inputs) is not None
+
+
 def test_step_references_to_other_repositories_are_ignored() -> None:
     workflow = (
         "jobs:\n  a:\n    steps:\n"
