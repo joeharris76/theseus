@@ -70,6 +70,28 @@ def test_a_failing_listing_and_active_run_lookup_dispatches_nothing_and_fails_th
     assert harness.github.dispatches == before
 
 
+def test_a_head_held_by_a_policy_change_is_retried_once_with_more_runs_than_one_search_returns(
+    harness: Harness,
+) -> None:
+    head = harness.branch("feat/held", {CHECKER: "def checker(a, b):\n    return bool(a == b)\n"}, "wrap in bool")
+    harness.github.open_pull(71, "feat/held")
+    _failed_run(harness, 71, head, "pull_request_target", 40, "Stop for a policy change")
+    for index in range(1100):
+        run = harness.github.add_run(
+            VERDICT, event="schedule", pr=None, head_sha="0" * 40, created_at=ago(5 + index * 2)
+        )
+        harness.github.complete_run(run, "success")
+
+    first = harness.sweep()
+    _failed_run(harness, 71, head, "workflow_dispatch", 2, "Stop for a policy change")
+    second = harness.sweep()
+
+    assert (first.code, second.code) == (0, 0), first.stderr + second.stderr
+    assert harness.github.dispatches == [
+        {"workflow": VERDICT, "ref": "develop", "inputs": {"pr": "71", "head": head, "reason": "stateless-retry"}}
+    ]
+
+
 def test_a_truncated_changed_file_listing_holds_the_head_for_owner_review(harness: Harness) -> None:
     harness.branch("feat/truncated", {"NOTES.md": "A note.\n"}, "add a note")
     harness.github.reported_changed_files[90] = 3001

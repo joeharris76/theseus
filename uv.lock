@@ -124,7 +124,7 @@ wheels = [
 
 [[package]]
 name = "theseus-reviewer"
-version = "0.3.17"
+version = "0.3.18"
 source = { editable = "." }
 
 [package.dev-dependencies]
