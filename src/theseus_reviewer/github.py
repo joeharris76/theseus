@@ -517,10 +517,10 @@ def _created_runs(listing: str, start: datetime, end: datetime | None) -> list[d
     for number in range(2, (total + RUN_PAGE_SIZE - 1) // RUN_PAGE_SIZE + 1):
         _, page = _run_page(f"{query}&page={number}")
         runs.extend(page)
-    found = len({run["id"] for run in runs})
-    if found < total:
-        raise RunListingCapped(f"gh api {query} returned {found} of {total} runs")
-    return runs
+    unique = list({run["id"]: run for run in runs}.values())
+    if len(unique) < total:
+        raise RunListingCapped(f"gh api {query} returned {len(unique)} of {total} runs")
+    return unique
 
 
 def verdict_runs(repo: str, workflow: str, since: datetime) -> list[dict[str, Any]]:

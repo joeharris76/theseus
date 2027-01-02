@@ -913,6 +913,17 @@ def test_verdict_runs_refuses_when_one_second_holds_more_than_the_search_returns
         github.verdict_runs(REPO, "review-verdict.yml", now - timedelta(hours=48))
 
 
+def test_verdict_runs_counts_a_run_once_when_a_new_run_shifts_the_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    pages = [[{"id": index} for index in range(100, 0, -1)], [{"id": 1}, {"id": 0}]]
+    monkeypatch.setattr(
+        github,
+        "_gh",
+        lambda path, accept=None: json.dumps({"total_count": 101, "workflow_runs": pages["&page=2" in path]}),
+    )
+    listed = github.verdict_runs(REPO, "review-verdict.yml", datetime(2026, 10, 19, tzinfo=UTC))
+    assert [run["id"] for run in listed] == list(range(100, -1, -1))
+
+
 def _listing(*titles: str, total: int | None = None) -> str:
     runs = [{"display_title": title} for title in titles]
     return json.dumps([{"total_count": len(runs) if total is None else total, "workflow_runs": runs}])
