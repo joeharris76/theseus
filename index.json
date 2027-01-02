@@ -543,9 +543,9 @@
     },
     "remove-review-app-id-fallback-20261224": {
       "claim": {
-        "expires_at": "2027-01-02T21:44:52Z",
-        "generation": "e6190ce8f145499ba8b7fc7ad8426caa",
-        "renewals": 1,
+        "expires_at": "2027-01-03T14:11:48Z",
+        "generation": "bea1fff6007140fe9a6c8fba0592e74b",
+        "renewals": 2,
         "worker": "omp-app-client-id-migration"
       },
       "needs": [
