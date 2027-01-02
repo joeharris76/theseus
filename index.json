@@ -578,9 +578,9 @@
     },
     "review-callers-secrets-match-pinned-workflow-20270101": {
       "claim": {
-        "expires_at": "2027-01-02T21:54:59Z",
-        "generation": "26a5a6571a594efb810871eaa963b5b0",
-        "renewals": 0,
+        "expires_at": "2027-01-03T13:46:49Z",
+        "generation": "8c4d9b57d40f46f2929a4b9faffeb463",
+        "renewals": 1,
         "worker": "omp-caller-secrets-check"
       },
       "needs": [],
