@@ -913,15 +913,28 @@ def test_verdict_runs_refuses_when_one_second_holds_more_than_the_search_returns
         github.verdict_runs(REPO, "review-verdict.yml", now - timedelta(hours=48))
 
 
-def test_verdict_runs_counts_a_run_once_when_a_new_run_shifts_the_pages(monkeypatch: pytest.MonkeyPatch) -> None:
-    pages = [[{"id": index} for index in range(100, 0, -1)], [{"id": 1}, {"id": 0}]]
-    monkeypatch.setattr(
-        github,
-        "_gh",
-        lambda path, accept=None: json.dumps({"total_count": 101, "workflow_runs": pages["&page=2" in path]}),
-    )
-    listed = github.verdict_runs(REPO, "review-verdict.yml", datetime(2026, 10, 19, tzinfo=UTC))
-    assert [run["id"] for run in listed] == list(range(100, -1, -1))
+@pytest.mark.parametrize("existing", [101, 500, 900, 1000])
+def test_verdict_runs_lists_every_run_once_when_one_arrives_while_paging(
+    monkeypatch: pytest.MonkeyPatch, existing: int
+) -> None:
+    now = datetime.now(UTC)
+    stamps = [(now - timedelta(minutes=index + 1)).strftime("%Y-%m-%dT%H:%M:%SZ") for index in range(existing)]
+    runs = [{"id": index, "created_at": stamp} for index, stamp in enumerate(stamps)]
+
+    def fake_gh(path: str, accept: str | None = None) -> str:
+        query = parse_qs(urlsplit(path).query)
+        first, _, last = query["created"][0].removeprefix(">=").partition("..")
+        page = int(query.get("page", ["1"])[0])
+        found = [run for run in runs if first <= run["created_at"] and (not last or run["created_at"] <= last)]
+        reply = json.dumps({"total_count": len(found), "workflow_runs": found[:1000][(page - 1) * 100 : page * 100]})
+        if len(runs) == existing:
+            runs.insert(0, {"id": existing, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        return reply
+
+    monkeypatch.setattr(github, "_gh", fake_gh)
+    listed = [run["id"] for run in github.verdict_runs(REPO, "review-verdict.yml", now - timedelta(hours=48))]
+    assert len(listed) == len(set(listed))
+    assert set(listed) >= set(range(existing))
 
 
 def _listing(*titles: str, total: int | None = None) -> str:

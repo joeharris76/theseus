@@ -2738,6 +2738,11 @@ def _already_surfaced(
 def _tell_held_head_to_rerun(
     repo: str, number: int, head: str, status_context: str, bot_login: str, token: str
 ) -> None:
+    if not any(
+        str(status.get("description") or "").startswith(status_text.POLICY_RETRY_COMING)
+        for status in github.commit_statuses(repo, head)
+    ):
+        return
     mine = _own_statuses(repo, head, status_context, bot_login, number, github.base_changed_at(repo, number))
     if not mine:
         return

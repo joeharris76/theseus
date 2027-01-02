@@ -507,19 +507,20 @@ def _created_runs(listing: str, start: datetime, end: datetime | None) -> list[d
     created = f">={first}" if end is None else f"{first}..{end.strftime(RUN_TIME_FORMAT)}"
     query = f"{listing}?per_page={RUN_PAGE_SIZE}&created={quote(created, safe='')}"
     total, page = _run_page(query)
+    expected, runs, number = total, list(page), 1
+    while total <= RUN_SEARCH_LIMIT and len(page) == RUN_PAGE_SIZE and number * RUN_PAGE_SIZE < total:
+        number += 1
+        total, page = _run_page(f"{query}&page={number}")
+        runs.extend(page)
     if total > RUN_SEARCH_LIMIT:
         seconds = int(((end or datetime.now(UTC)) - start).total_seconds())
         if seconds < 1:
             raise RunListingCapped(f"gh api {query} matches {total} runs in a window that cannot be split")
         middle = start + timedelta(seconds=seconds // 2)
         return _created_runs(listing, middle + timedelta(seconds=1), end) + _created_runs(listing, start, middle)
-    runs = list(page)
-    for number in range(2, (total + RUN_PAGE_SIZE - 1) // RUN_PAGE_SIZE + 1):
-        _, page = _run_page(f"{query}&page={number}")
-        runs.extend(page)
     unique = list({run["id"]: run for run in runs}.values())
-    if len(unique) < total:
-        raise RunListingCapped(f"gh api {query} returned {len(unique)} of {total} runs")
+    if len(unique) < expected:
+        raise RunListingCapped(f"gh api {query} returned {len(unique)} of {expected} runs")
     return unique
 
 
