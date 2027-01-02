@@ -185,3 +185,28 @@ def test_an_unreadable_job_listing_dispatches_nothing(
     assert _sweep(monkeypatch, tmp_path, fake) == 0
     assert fake.dispatched == []
     assert "could not be read: down" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("narrow_listing_works", [True, False], ids=["recent-runs-listed", "no-runs-listed"])
+def test_a_sweep_that_cannot_list_the_runs_tells_a_held_head_to_rerun(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, narrow_listing_works: bool
+) -> None:
+    fake = FakeGitHub(_pull(), SOUNDNESS)
+    fake.runs = [_held_run(True)]
+    fake.runs_error = github.GitHubError("gh api failed: Bad Gateway")
+    fake.runs_error_wide_only = narrow_listing_works
+    fake.derive_verdict_statuses = False
+    fake.statuses = [
+        {
+            "context": "review-verdict",
+            "state": "pending",
+            "description": status_text.POLICY_RETRY_COMING + " [run 9]",
+            "target_url": "u",
+            "creator": {"login": "benchbox-review[bot]", "type": "Bot"},
+        }
+    ]
+    assert _sweep(monkeypatch, tmp_path, fake) == 1
+    assert fake.dispatched == []
+    ((_, posted),) = fake.posted
+    assert posted["description"] == status_text.POLICY_RETRY_MANUAL + " [run 9]"
+    assert posted["head_sha"] == HEAD and posted["target_url"] == "u"

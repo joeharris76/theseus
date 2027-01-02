@@ -2735,6 +2735,30 @@ def _already_surfaced(
     )
 
 
+def _tell_held_head_to_rerun(
+    repo: str, number: int, head: str, status_context: str, bot_login: str, token: str
+) -> None:
+    mine = _own_statuses(repo, head, status_context, bot_login, number, github.base_changed_at(repo, number))
+    if not mine:
+        return
+    newest = max(mine, key=lambda status: status.get("updated_at") or status.get("created_at") or "")
+    description = str(newest.get("description") or "")
+    if newest.get("state") != "pending" or not description.startswith(status_text.POLICY_RETRY_COMING):
+        return
+    github.post_status(
+        repo,
+        head,
+        {
+            "state": "pending",
+            "context": status_context,
+            "description": status_text.POLICY_RETRY_MANUAL + description.removeprefix(status_text.POLICY_RETRY_COMING),
+            "target_url": newest.get("target_url") or "",
+        },
+        token,
+    )
+    _summary(f"review-verdict #{number} {head}: {status_text.POLICY_RETRY_MANUAL}")
+
+
 def _bounded_retry(
     repo: str,
     number: int,
@@ -2838,6 +2862,10 @@ def command_sweep(args: argparse.Namespace) -> int:
                 full=full,
             )
             if reason is None:
+                if runs is None and number not in busy:
+                    _tell_held_head_to_rerun(
+                        repo, number, pull["head"]["sha"], policy.status_context, policy.bot_login, token
+                    )
                 continue
             if number in busy:
                 _summary(f"retry skipped for #{number}: a run is still in flight")

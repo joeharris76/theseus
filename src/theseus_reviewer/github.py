@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
@@ -460,6 +460,9 @@ def run_review_started(repo: str, run_id: int, pr: int, base: str) -> bool:
 
 RUN_LIST_ATTEMPTS = 2
 RUN_LIST_PAUSE_SECONDS = 10
+RUN_PAGE_SIZE = 100
+RUN_SEARCH_LIMIT = 1000
+RUN_TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 IN_FLIGHT_STATUSES = ("pending", "waiting", "requested", "queued", "in_progress")
 RUN_TITLE_PULL = re.compile(r"\bpr=(\d+)(?: head=([0-9a-f]{40}))?\)$")
 
@@ -479,23 +482,49 @@ def _complete_runs(query: str) -> list[dict[str, Any]]:
     return runs
 
 
-def verdict_runs(repo: str, workflow: str, since: datetime) -> list[dict[str, Any]]:
-    created = quote(f">={since.strftime('%Y-%m-%dT%H:%M:%SZ')}", safe="")
-    query = f"repos/{repo}/actions/workflows/{workflow}/runs?per_page=100&created={created}"
-    error: GitHubError | None = None
+def _run_page(path: str) -> tuple[int, list[dict[str, Any]]]:
+    error: GitHubError | json.JSONDecodeError | None = None
     for attempt in range(RUN_LIST_ATTEMPTS):
         if attempt:
             sleep(RUN_LIST_PAUSE_SECONDS)
         try:
-            return _complete_runs(query)
-        except RunListingCapped:
-            raise
+            payload = json.loads(_gh(path))
         except (GitHubError, json.JSONDecodeError) as exc:
             error = exc
+            continue
+        total = payload.get("total_count")
+        if not isinstance(total, int):
+            raise RunListingCapped(f"gh api {path} did not report a total run count")
+        return total, payload.get("workflow_runs", [])
     assert error is not None
     if isinstance(error, GitHubError):
         raise error
-    raise GitHubError(f"gh api {query} returned invalid JSON: {error}") from error
+    raise GitHubError(f"gh api {path} returned invalid JSON: {error}") from error
+
+
+def _created_runs(listing: str, start: datetime, end: datetime | None) -> list[dict[str, Any]]:
+    first = start.strftime(RUN_TIME_FORMAT)
+    created = f">={first}" if end is None else f"{first}..{end.strftime(RUN_TIME_FORMAT)}"
+    query = f"{listing}?per_page={RUN_PAGE_SIZE}&created={quote(created, safe='')}"
+    total, page = _run_page(query)
+    if total > RUN_SEARCH_LIMIT:
+        seconds = int(((end or datetime.now(UTC)) - start).total_seconds())
+        if seconds < 1:
+            raise RunListingCapped(f"gh api {query} matches {total} runs in a window that cannot be split")
+        middle = start + timedelta(seconds=seconds // 2)
+        return _created_runs(listing, middle + timedelta(seconds=1), end) + _created_runs(listing, start, middle)
+    runs = list(page)
+    for number in range(2, (total + RUN_PAGE_SIZE - 1) // RUN_PAGE_SIZE + 1):
+        _, page = _run_page(f"{query}&page={number}")
+        runs.extend(page)
+    found = len({run["id"] for run in runs})
+    if found < total:
+        raise RunListingCapped(f"gh api {query} returned {found} of {total} runs")
+    return runs
+
+
+def verdict_runs(repo: str, workflow: str, since: datetime) -> list[dict[str, Any]]:
+    return _created_runs(f"repos/{repo}/actions/workflows/{workflow}/runs", since.replace(microsecond=0), None)
 
 
 def in_flight_pulls(repo: str, workflow: str) -> frozenset[int]:

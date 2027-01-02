@@ -5,9 +5,10 @@ import os
 import subprocess
 import sys
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -814,9 +815,10 @@ def test_commit_statuses_lists_paginated_statuses_with_creator_metadata(
 def test_verdict_runs_retries_once_with_a_short_pause(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, ...]] = []
     pauses: list[float] = []
-    payload = [
-        {"total_count": 1, "workflow_runs": [{"id": 3, "display_title": "review-verdict (workflow_dispatch pr=7)"}]}
-    ]
+    payload = {
+        "total_count": 1,
+        "workflow_runs": [{"id": 3, "display_title": "review-verdict (workflow_dispatch pr=7)"}],
+    }
 
     def fake_gh(*args: str, accept: str | None = None) -> str:
         calls.append(args)
@@ -827,15 +829,14 @@ def test_verdict_runs_retries_once_with_a_short_pause(monkeypatch: pytest.Monkey
     monkeypatch.setattr(github, "_gh", fake_gh)
     monkeypatch.setattr(github, "sleep", pauses.append)
     assert (
-        github.verdict_runs(REPO, "review-verdict.yml", datetime(2026, 10, 19, tzinfo=UTC))
-        == payload[0]["workflow_runs"]
+        github.verdict_runs(REPO, "review-verdict.yml", datetime(2026, 10, 19, tzinfo=UTC)) == payload["workflow_runs"]
     )
-    assert len(calls) == 2 and all(call[:2] == ("--paginate", "--slurp") for call in calls)
+    assert len(calls) == 2 and calls[0] == calls[1]
     assert pauses == [github.RUN_LIST_PAUSE_SECONDS]
 
 
 def test_verdict_runs_retries_a_json_decode_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    replies = iter(["<html>Bad Gateway</html>", json.dumps([{"total_count": 1, "workflow_runs": [{"id": 3}]}])])
+    replies = iter(["<html>Bad Gateway</html>", json.dumps({"total_count": 1, "workflow_runs": [{"id": 3}]})])
     pauses: list[float] = []
     monkeypatch.setattr(github, "_gh", lambda *args, accept=None: next(replies))
     monkeypatch.setattr(github, "sleep", pauses.append)
@@ -864,6 +865,52 @@ def test_verdict_runs_raises_after_the_bounded_retries(monkeypatch: pytest.Monke
         github.verdict_runs(REPO, "review-verdict.yml", datetime(2026, 10, 19, tzinfo=UTC))
     assert len(calls) == github.RUN_LIST_ATTEMPTS
     assert pauses == [github.RUN_LIST_PAUSE_SECONDS]
+
+
+def _searchable_runs(monkeypatch: pytest.MonkeyPatch, created: list[datetime]) -> list[str]:
+    stamps = sorted((moment.strftime("%Y-%m-%dT%H:%M:%SZ") for moment in created), reverse=True)
+    runs = [{"id": index, "created_at": stamp} for index, stamp in enumerate(stamps)]
+    calls: list[str] = []
+
+    def fake_gh(*args: str, accept: str | None = None) -> str:
+        (path,) = args
+        calls.append(path)
+        query = parse_qs(urlsplit(path).query)
+        first, _, last = query["created"][0].removeprefix(">=").partition("..")
+        page = int(query.get("page", ["1"])[0])
+        found = [run for run in runs if first <= run["created_at"] and (not last or run["created_at"] <= last)]
+        return json.dumps({"total_count": len(found), "workflow_runs": found[:1000][(page - 1) * 100 : page * 100]})
+
+    monkeypatch.setattr(github, "_gh", fake_gh)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("ages", "requests"),
+    [
+        ([timedelta(seconds=index * 130 + 60) for index in range(250)], 3),
+        ([timedelta(seconds=index * 130 + 60) for index in range(1300)], 15),
+        ([timedelta(seconds=index + 60) for index in range(2500)], None),
+    ],
+    ids=["one-window", "above-the-search-limit", "crowded-into-one-hour"],
+)
+def test_verdict_runs_lists_every_run_in_a_window_of_any_size(
+    monkeypatch: pytest.MonkeyPatch, ages: list[timedelta], requests: int | None
+) -> None:
+    now = datetime.now(UTC)
+    calls = _searchable_runs(monkeypatch, [now - age for age in ages])
+    listed = github.verdict_runs(REPO, "review-verdict.yml", now - timedelta(hours=48))
+    assert sorted(run["id"] for run in listed) == list(range(len(ages)))
+    assert requests is None or len(calls) == requests
+
+
+def test_verdict_runs_refuses_when_one_second_holds_more_than_the_search_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime.now(UTC)
+    _searchable_runs(monkeypatch, [now - timedelta(hours=1)] * 1001)
+    with pytest.raises(github.RunListingCapped, match="cannot be split"):
+        github.verdict_runs(REPO, "review-verdict.yml", now - timedelta(hours=48))
 
 
 def _listing(*titles: str, total: int | None = None) -> str:
@@ -1097,11 +1144,11 @@ def _page(runs: int, total: int | None) -> dict[str, Any]:
     return page
 
 
-@pytest.mark.parametrize(("runs", "total"), [(1000, 1972), (2, 3), (0, 1)])
+@pytest.mark.parametrize(("runs", "total"), [(2, 3), (0, 1)])
 def test_a_capped_runs_listing_raises_without_retrying(monkeypatch: pytest.MonkeyPatch, runs: int, total: int) -> None:
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        github, "_gh", lambda *args, accept=None: (calls.append(args), json.dumps([_page(runs, total)]))[1]
+        github, "_gh", lambda *args, accept=None: (calls.append(args), json.dumps(_page(runs, total)))[1]
     )
     monkeypatch.setattr(github, "sleep", lambda seconds: None)
     with pytest.raises(github.GitHubError, match=f"{runs} of {total} runs"):
@@ -1110,23 +1157,10 @@ def test_a_capped_runs_listing_raises_without_retrying(monkeypatch: pytest.Monke
 
 
 def test_a_listing_without_a_total_count_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(github, "_gh", lambda *args, accept=None: json.dumps([_page(1, None)]))
+    monkeypatch.setattr(github, "_gh", lambda *args, accept=None: json.dumps(_page(1, None)))
     monkeypatch.setattr(github, "sleep", lambda seconds: None)
     with pytest.raises(github.GitHubError, match="total run count"):
         github.verdict_runs(REPO, "review-verdict.yml", datetime(2026, 10, 19, tzinfo=UTC))
-
-
-def test_a_complete_listing_across_pages_is_returned(monkeypatch: pytest.MonkeyPatch) -> None:
-    pages = [
-        {"total_count": 3, "workflow_runs": [{"id": 1}, {"id": 2}]},
-        {"total_count": 3, "workflow_runs": [{"id": 3}]},
-    ]
-    monkeypatch.setattr(github, "_gh", lambda *args, accept=None: json.dumps(pages))
-    assert github.verdict_runs(REPO, "review-verdict.yml", datetime(2026, 10, 19, tzinfo=UTC)) == [
-        {"id": 1},
-        {"id": 2},
-        {"id": 3},
-    ]
 
 
 @pytest.mark.parametrize(

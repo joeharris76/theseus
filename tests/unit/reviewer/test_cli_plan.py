@@ -259,14 +259,15 @@ class FakeGitHub:
         if accept == "application/vnd.github.v3.diff":
             raise github.GitHubError(self.api_diff_error)
         listing = f"repos/{REPO}/actions/workflows/{cli.WORKFLOW_FILE}/runs?"
-        assert args[:2] == ("--paginate", "--slurp") and args[2].startswith(listing), args
-        query = parse_qs(urlsplit(args[2]).query)
+        assert len(args) == 1 and args[0].startswith(listing), args
+        query = parse_qs(urlsplit(args[0]).query)
         assert query["per_page"] == ["100"]
         since = datetime.strptime(query["created"][0].removeprefix(">="), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-        self.listings.append(since)
+        page = int(query.get("page", ["1"])[0])
+        if page == 1:
+            self.listings.append(since)
         listed = [run for run in self.runs if datetime.fromisoformat(run["created_at"]) >= since]
-        pages = [listed[start : start + 100] for start in range(0, len(listed), 100)] or [[]]
-        return json.dumps([{"total_count": len(listed), "workflow_runs": page} for page in pages])
+        return json.dumps({"total_count": len(listed), "workflow_runs": listed[(page - 1) * 100 : page * 100]})
 
     def _threads(self, repo: str, pr: int) -> list[dict[str, Any]]:
         if self.threads is None:
@@ -833,24 +834,6 @@ def test_sweep_ignores_a_run_older_than_its_listing_window(monkeypatch: pytest.M
     fake.runs = [_verdict_run(7, status="in_progress", conclusion=None, age=sweep.RUN_WINDOW + timedelta(hours=1))]
     assert _sweep(monkeypatch, tmp_path, fake) == 0
     assert fake.dispatched == [7]
-
-
-def test_the_run_listing_follows_every_page(monkeypatch: pytest.MonkeyPatch) -> None:
-    pages = [{"total_count": 3, "workflow_runs": [{"id": index}]} for index in range(3)]
-    seen: list[tuple[str, ...]] = []
-
-    def fake_gh(*args: str, accept: str | None = None) -> str:
-        seen.append(args)
-        return json.dumps(pages)
-
-    monkeypatch.setattr(github, "_gh", fake_gh)
-    assert github.verdict_runs(REPO, "review-verdict.yml", datetime(2026, 10, 19, tzinfo=UTC)) == [
-        {"id": 0},
-        {"id": 1},
-        {"id": 2},
-    ]
-    assert seen[0][:2] == ("--paginate", "--slurp")
-    assert "created=%3E%3D2026-10-19T00%3A00%3A00Z" in seen[0][2]
 
 
 def _stateless_fake(*runs: dict[str, Any]) -> FakeGitHub:

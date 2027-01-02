@@ -92,7 +92,7 @@ class FakeGitHub:
         self.check_runs: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self.rulesets: list[dict[str, Any]] = []
         self.dispatches: list[dict[str, Any]] = []
-        self.run_listing_cap: int | None = None
+        self.run_listing_cap = 1000
         self.annotations: dict[int, list[dict[str, Any]]] = {}
         self.auto_merges: list[dict[str, Any]] = []
         self.failures: list[Failure] = []
@@ -714,19 +714,19 @@ class FakeGitHub:
 
     def _workflow_runs(self, request: Request, match: re.Match[str]) -> Response:
         name = self._workflow_name(match[1])
-        created = request.query.get("created", "").removeprefix(">=")
+        created, _, until = request.query.get("created", "").removeprefix(">=").partition("..")
         wanted = request.query.get("status")
         runs = [
             run
             for run in self.runs
             if run["path"].endswith(f"/{name}")
             and run["created_at"] >= created
+            and (not until or run["created_at"] <= until)
             and wanted in (None, run["status"], run["conclusion"])
         ]
         runs.sort(key=lambda run: (run["created_at"], run["id"]), reverse=True)
         total = len(runs)
-        if self.run_listing_cap is not None:
-            runs = runs[: self.run_listing_cap]
+        runs = runs[: self.run_listing_cap]
         return self._page(runs, request, "workflow_runs", total)
 
     def _workflow(self, request: Request, match: re.Match[str]) -> Response:
